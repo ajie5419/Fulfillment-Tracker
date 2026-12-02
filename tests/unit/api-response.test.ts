@@ -1,12 +1,15 @@
 import { createRequire } from 'node:module'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import apiErrorHandler from '../../server/api-error'
-import { defineApiHandler, defineFlowHandler, defineFileHandler } from '../../server/utils/api'
+import { defineApiHandler, defineFlowHandler, defineFileHandler, parseBody } from '../../server/utils/api'
 import { createApiFetch } from '../../app/utils/api-fetch'
 import { ClientRequestError } from '../../app/utils/transport'
 import { apiSuccess, unwrapApiResponse } from '../../shared/api-response'
 import { FlowHttpError } from '../../server/services/flow/errors'
+import { method, resetServiceDb, returns } from '../helpers/service-db'
 import { useApiFetch, useApiRequestFetch } from '../../app/composables/useApiFetch'
+
+vi.mock('../../server/utils/prisma', async () => ({ prisma: (await import('../helpers/service-db')).serviceDb }))
 
 const require = createRequire(import.meta.url)
 const nuxtRequire = createRequire(require.resolve('nuxt/package.json'))
@@ -52,15 +55,21 @@ describe('JSON wire contract through real H3 serialization', () => {
     expect(await response.json()).toEqual({ code, data: null, message: statusCode >= 500 ? '服务暂时不可用，请稍后重试' : 'denied' })
   })
 
-  it('reports a missing purchase line and a forbidden tech confirmation through the real endpoint', async () => {
+  it('enforces missing lines, current assignments and work-order scope at the tech confirmation endpoint', async () => {
     vi.stubGlobal('defineFlowHandler', defineFlowHandler)
     vi.stubGlobal('routeId', () => 'line')
     vi.stubGlobal('getRoleContext', () => ({ businessDept: 'PURCHASE', deptHeadOf: [], isAdmin: false }))
-    const findUnique = vi.fn().mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: 'line', workOrderNumber: 'WO', techOwnerId: 'another-user' })
-    vi.stubGlobal('prisma', { purchaseLine: { findUnique } })
+    vi.stubGlobal('parseBody', parseBody)
+    vi.stubGlobal('readBody', h3.readBody)
+    resetServiceDb()
+    returns('$queryRaw', [])
+    returns('purchaseLine.findUnique', { id: 'line', status: 'OPEN', stage: 'TECH_ALIGNMENT', workOrderNumber: 'WO', techOwnerId: 'another-user' })
+    method('purchaseLine.findUnique').mockResolvedValueOnce(null)
+    returns('notifyRole.findFirst', null)
+    returns('workOrderExt.findMany', [])
+    returns('todo.findFirst', null)
     const { default: confirm } = await import('../../server/api/purchases/[id]/tech-confirm.post')
-    const post = () => appFetch(confirm)('/api/example', { method: 'POST' })
+    const post = () => appFetch(confirm)('/api/example', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
 
     const missing = await post()
     expect(missing.status).toBe(404)
@@ -68,6 +77,20 @@ describe('JSON wire contract through real H3 serialization', () => {
     const denied = await post()
     expect(denied.status).toBe(403)
     expect(await denied.json()).toMatchObject({ code: 'FORBIDDEN', data: null })
+    expect(method('purchaseLine.update')).not.toHaveBeenCalled()
+
+    returns('todo.findFirst', { id: 'assigned-todo' })
+    returns('workOrderExt.findMany', [{ workOrderNumber: 'OTHER' }])
+    expect((await post()).status).toBe(403)
+    expect(method('purchaseLine.update')).not.toHaveBeenCalled()
+
+    returns('workOrderExt.findMany', [{ workOrderNumber: 'WO' }])
+    returns('purchaseLine.update', {})
+    returns('todo.updateMany', { count: 1 })
+    returns('notifyRole.findMany', [])
+    const allowed = await post()
+    expect(allowed.status).toBe(200)
+    expect(await allowed.json()).toEqual(apiSuccess({ id: 'line', stage: 'CONTRACT_SIGNED' }))
   })
 
   it('covers middleware rejection and missing routes before a business handler runs', async () => {

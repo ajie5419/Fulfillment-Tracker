@@ -14,7 +14,7 @@ import { recordSplit } from '../plan/split-submission'
  * 并发：沿用 R10 采购的做法——READ COMMITTED，加锁顺序 先工件（按 ID 排序）→ 再设计任务（FOR UPDATE）→ 发放单。
  */
 import type { DrawingTask, DrawingTaskStatus, DrawingTaskType, OutsourceDiscipline, Prisma, TechGroup } from '@prisma/client'
-import { TECH_GROUP_TEXT, drawingPresentation, drawingTypeLabel, inferTechGroup, isPurchasePlanTask } from '../../../shared/drawing'
+import { TECH_GROUP_TEXT, canLinkTaskRelease, drawingPresentation, drawingTypeLabel, inferTechGroup, isPurchasePlanTask } from '../../../shared/drawing'
 import { isPlanStartLate } from '../../../shared/plan-validation'
 import { prisma } from '../../utils/prisma'
 import { clearAlertKeys } from '../alerts/clear'
@@ -333,11 +333,13 @@ export async function undoCustomer(id: string) {
 
 /**
  * 建发放单时关联设计任务（releases.ts createRelease 在同一事务里调用，此前已 lockTask）：
- * 要求同一工单、设计完成、未取消；类型只能是图纸或设计变更。
+ * 要求同一工单、设计完成、未取消；采购计划发放仅关联采购类任务。
  */
 export function assertReleasable(task: TaskWithParts, workOrderNumber: string, type: string) {
   if (task.workOrderNumber !== workOrderNumber) throw new FlowError('设计任务不属于该工单')
-  if (type !== 'DRAWING' && type !== 'CHANGE') throw new FlowError('从设计任务发放时类型只能是图纸或设计变更')
+  if (!canLinkTaskRelease(task.taskType, type)) {
+    throw new FlowError(type === 'PURCHASE_PLAN' ? '只有采购计划类设计任务可以发放采购计划' : '设计任务可发放图纸或设计变更，采购计划类任务还可发放采购计划')
+  }
   if (!canReleaseFrom(task.status)) throw new FlowError(task.status === 'CANCELLED' ? '设计任务已取消' : '还没有完成设计，不能发放')
 }
 

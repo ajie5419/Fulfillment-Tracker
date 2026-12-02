@@ -1,8 +1,9 @@
 /** 我的待办：附上工单、工件、工序（或发放单）和下一步建议，页面拿到就能展示。 */
 import { describeReadyTodos } from '../purchases/purchases'
-import { describePurchaseTechTodos, PURCHASE_TECH_REF } from '../purchases/stage'
+import { describePurchaseTechTodos, lockTechAgreementLine, openTechTodo, PURCHASE_TECH_REF } from '../purchases/stage'
 import { prisma } from '../../utils/prisma'
 import { describeReleaseTodos, type Actor } from '../releases/releases'
+import { recordAudit } from '../audit/record'
 import { FlowError, FlowForbidden } from './errors'
 import type { Prisma, Todo } from '@prisma/client'
 import { canSee, resolveScope } from '../../utils/auth'
@@ -15,7 +16,7 @@ import { dateFieldDay, shanghaiDay } from '../alerts/rules'
 import { workBucket } from '../../../shared/workbench'
 import { myDesignWork } from '../drawings/workbench'
 import { myIssueWork } from '../issues/workbench'
-import { ARRANGE_SEND, PURCHASE_PLAN_ISSUED, SIGN_RELEASE, todoActionText } from '../../../shared/todo-actions'
+import { ARRANGE_SEND, CONFIRM_TECH_AGREEMENT, PURCHASE_PLAN_ISSUED, SIGN_RELEASE, todoActionText } from '../../../shared/todo-actions'
 
 /**
  * visibleWorkOrders：可见工单（undefined = 全部）；不可见工单上的步骤待办不列出。
@@ -200,9 +201,6 @@ async function transferWorkOrder(tx: Prisma.TransactionClient, todo: Todo): Prom
     case 'purchasePlan':
       workOrderNumber = (await tx.purchasePlan.findUnique({ where: { id: todo.refId }, select: { workOrderNumber: true } }))?.workOrderNumber
       break
-    case PURCHASE_TECH_REF:
-      workOrderNumber = (await tx.purchaseLine.findUnique({ where: { id: todo.refId }, select: { workOrderNumber: true } }))?.workOrderNumber
-      break
     case 'step':
       workOrderNumber = (await tx.routeStep.findUnique({ where: { id: todo.refId }, select: { part: { select: { workOrderNumber: true } } } }))?.part.workOrderNumber
       break
@@ -233,6 +231,10 @@ async function transferWorkOrder(tx: Prisma.TransactionClient, todo: Todo): Prom
  */
 export async function transferTodo(todoId: string, toUserId: string, actor: Actor, recipientIsAdmin = false) {
   return prisma.$transaction(async (tx) => {
+    // The target reference is immutable. Take the parent lock before the todo to match stage changes.
+    const ref = await tx.todo.findUnique({ where: { id: todoId }, select: { refType: true, refId: true, action: true } })
+    const techLine = ref?.refType === PURCHASE_TECH_REF && ref.action === CONFIRM_TECH_AGREEMENT
+      ? await lockTechAgreementLine(tx, ref.refId) : null
     await tx.$queryRaw`SELECT id FROM todo WHERE id = ${todoId} FOR UPDATE`
     const todo = await tx.todo.findUnique({ where: { id: todoId } })
     if (!todo) throw new FlowError('待办不存在')
@@ -244,7 +246,7 @@ export async function transferTodo(todoId: string, toUserId: string, actor: Acto
     if (todo.action === SIGN_RELEASE) throw new FlowError('签收待办不能转交：不是发给你的请拒收并写原因')
     const user = await tx.qmsUser.findFirst({ where: { id: toUserId, isDeleted: false, status: 'ACTIVE' }, select: { id: true } })
     if (!user) throw new FlowError('转交对象不存在或已停用')
-    const workOrderNumber = await transferWorkOrder(tx, todo)
+    const workOrderNumber = techLine?.workOrderNumber ?? await transferWorkOrder(tx, todo)
     const assignedVisibility = todo.refType === 'release' || todo.refType === PLAN_REF || todo.refType === PLAN_TASK_REF
     if (!assignedVisibility && !canSee(await resolveScope(actor.userId, actor.isAdmin, tx), workOrderNumber)) {
       throw new FlowForbidden('无权查看该工单的数据，不能转交待办')
@@ -252,11 +254,21 @@ export async function transferTodo(todoId: string, toUserId: string, actor: Acto
     if (!canSee(await resolveScope(toUserId, recipientIsAdmin, tx), workOrderNumber)) {
       throw new FlowForbidden('转交对象无权查看该工单的数据')
     }
+    if (techLine && (techLine.status !== 'OPEN' || techLine.stage !== 'TECH_ALIGNMENT')) throw new FlowError('采购行已离开技术对接阶段，不能转交')
     await tx.todo.update({ where: { id: todoId }, data: { status: 'TRANSFERRED', doneAt: new Date() } })
     // 部门任务转交 = 换负责人（总计划里显示新负责人）
     if (todo.refType === PLAN_TASK_REF) await transferPlanTaskOwner(tx, todo.refId, toUserId)
+    if (techLine) {
+      if (techLine.techOwnerId === actor.userId) {
+        await tx.purchaseLine.update({ where: { id: techLine.id }, data: { techOwnerId: toUserId } })
+      }
+      await recordAudit(tx, { action: 'purchase.tech.transfer', entityType: 'PurchaseLine', entityId: techLine.id,
+        actorId: actor.userId, metadata: { todoId, toUserId } })
+      const existing = await tx.todo.findFirst({ where: openTechTodo(techLine.id, toUserId) })
+      if (existing) return existing
+    }
     return tx.todo.create({
       data: { ownerId: toUserId, action: todo.action, refType: todo.refType, refId: todo.refId, dueAt: todo.dueAt },
     })
-  })
+  }, { isolationLevel: 'ReadCommitted' })
 }

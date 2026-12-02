@@ -7,6 +7,7 @@
  */
 import type { ClientOptions } from '../utils/transport'
 import type { UploadFile } from 'ant-design-vue'
+import { canLinkTaskRelease } from '#shared/drawing'
 import { formatUploadLimit } from '#shared/upload-policy'
 
 const props = defineProps<{ open: boolean; workOrderNumber?: string; prefill?: ReleasePrefill | null }>()
@@ -17,7 +18,12 @@ const { data: master, error: masterError, refresh: refreshMaster } = await useMa
 const { data: me } = await useMe()
 /** 工艺部只能发工艺文件 */
 const processOnly = computed(() => !!me.value?.can.releaseProcessOnly)
-const typeEntries = computed(() => Object.entries(RELEASE_TYPE_TEXT).filter(([k]) => processOnly.value ? k === 'PROCESS' : !props.prefill?.drawingTaskId || k !== 'PROCESS') as [ReleaseTypeKey, string][])
+const typeEntries = computed(() => {
+  const entries = Object.entries(RELEASE_TYPE_TEXT) as [ReleaseTypeKey, string][]
+  if (processOnly.value) return entries.filter(([type]) => type === 'PROCESS')
+  const task = props.prefill
+  return task?.drawingTaskId ? entries.filter(([type]) => canLinkTaskRelease(task.drawingTaskType, type)) : entries
+})
 
 const form = reactive({
   type: 'DRAWING' as ReleaseTypeKey,

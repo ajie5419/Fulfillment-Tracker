@@ -2,6 +2,7 @@ import type { ClientBodyArgs, ClientResponse, ClientFetch, ClientPath } from '..
 import { RELEASE_TYPE_TEXT as SHARED_RELEASE_TYPE_TEXT, RECEIPT_STATUS_TEXT as SHARED_RECEIPT_STATUS_TEXT } from '#shared/releases'
 /** 发放签收（R9）页面共用：文案、颜色、提交、上传附件。 */
 import { MAX_ATTACHMENT_BYTES as SHARED_MAX_ATTACHMENT_BYTES, MAX_RELEASE_ATTACHMENTS, MAX_FILES_PER_REQUEST } from '#shared/upload-policy'
+import type { DrawingTaskTypeKey } from '#shared/drawing'
 import { NOTIFY_ROLE_TEXT } from '#shared/notify-roles'
 
 export const RELEASE_TYPE_TEXT = SHARED_RELEASE_TYPE_TEXT
@@ -30,6 +31,7 @@ export interface ReleasePrefill {
   partIds?: string[]
   description?: string
   drawingTaskId?: string
+  drawingTaskType?: DrawingTaskTypeKey
   /** 弹窗标题里的说明，如"设计任务：主梁总图" */
   label?: string
 }

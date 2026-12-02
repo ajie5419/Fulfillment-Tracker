@@ -811,7 +811,7 @@ model PurchaseLine {
 
 }
 
-/// 每条 QMS 进货检验（INCOMING）只自动处理一次：MATCHED = 已确认到货；NO_CANDIDATE / MULTIPLE = 没对上 / 对上多条，留给手工确认
+/// QMS 进货检验固定匹配记录。TRACKING 跟进原采购行；MATCHED 已入库；SKIPPED 原行不再可用；NO_CANDIDATE / MULTIPLE 留给手工确认。
 model IncomingCheck {
   qmsInspectionId String   @id @db.VarChar(64)
   result          String   @db.VarChar(20)

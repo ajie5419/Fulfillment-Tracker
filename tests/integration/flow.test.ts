@@ -366,4 +366,31 @@ describe.skipIf(!DB)('外协主链路', () => {
     expect((await db.todo.findUniqueOrThrow({ where: { id: todo!.id } })).status).toBe('TRANSFERRED')
     await expect(s.todos.transferTodo(todo!.id, 'u-pm', actor)).rejects.toBeInstanceOf(s.errors.FlowError)
   })
+
+  it('技术协议待办并发转交只生效一次，并把实际确认权限交给新负责人', async () => {
+    const { confirmTechAgreement, updatePurchaseStage } = await import('../../server/services/purchases/stage')
+    const line = await db.purchaseLine.create({ data: { workOrderNumber: WO, materialName: '技术确认测试', quantity: 1, needDate: day('2026-12-01') } })
+    const original = { userId: 'u-pm', isAdmin: false }
+    const role = { isTech: false, isAdmin: false }
+    try {
+      await updatePurchaseStage(line.id, { stage: 'TECH_ALIGNMENT', techOwnerId: original.userId }, original.userId)
+      const where = { refType: 'purchase', refId: line.id, action: 'CONFIRM_TECH_AGREEMENT' }
+      const todo = await db.todo.findFirstOrThrow({ where: { ...where, status: 'OPEN' } })
+      const moved = await Promise.allSettled([1, 2].map(() => s.todos.transferTodo(todo.id, 'u-out', original)))
+      expect(moved.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+      expect(moved.find(r => r.status === 'rejected')).toMatchObject({ reason: { message: '这条待办已处理或已转交' } })
+      expect(await db.todo.findMany({ where: { ...where, status: 'OPEN' }, select: { ownerId: true } })).toEqual([{ ownerId: 'u-out' }])
+      expect((await db.purchaseLine.findUniqueOrThrow({ where: { id: line.id } })).techOwnerId).toBe('u-out')
+
+      await expect(confirmTechAgreement(line.id, null, original.userId, role)).rejects.toBeInstanceOf(s.errors.FlowForbidden)
+      await confirmTechAgreement(line.id, null, 'u-out', role)
+      expect(await db.purchaseLine.findUniqueOrThrow({ where: { id: line.id } })).toMatchObject({ techConfirmedBy: 'u-out', stage: 'CONTRACT_SIGNED' })
+      expect(await db.todo.count({ where: { ...where, status: 'OPEN' } })).toBe(0)
+      expect(await db.auditLog.count({ where: { entityId: line.id, action: 'purchase.tech.transfer' } })).toBe(1)
+    } finally {
+      await db.todo.deleteMany({ where: { refType: 'purchase', refId: line.id } })
+      await db.auditLog.deleteMany({ where: { entityId: line.id, entityType: 'PurchaseLine' } })
+      await db.purchaseLine.delete({ where: { id: line.id } })
+    }
+  })
 })

@@ -88,15 +88,21 @@ export async function lockParts(tx: Tx, ids: (string | null | undefined)[]) {
 }
 
 /** 先锁所属工件（及 alsoParts，比如要移到的新工件），再锁住采购行并读最新数据 */
-export async function lockLine(tx: Tx, id: string, alsoParts: (string | null | undefined)[] = []): Promise<PurchaseLine> {
+export async function lockExistingLine(tx: Tx, id: string, alsoParts: (string | null | undefined)[] = []): Promise<PurchaseLine | null> {
   const cur = await tx.purchaseLine.findUnique({ where: { id }, select: { partId: true } })
-  if (!cur) throw new FlowError('采购行不存在')
+  if (!cur) return null
   await lockParts(tx, [cur.partId, ...alsoParts])
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM purchase_line WHERE id = ${id} FOR UPDATE`
-  if (!rows.length) throw new FlowError('采购行不存在')
+  if (!rows.length) return null
   const line = await tx.purchaseLine.findUniqueOrThrow({ where: { id } })
   // 极少见：锁之前刚被移到别的工件
   if (line.partId && line.partId !== cur.partId) await lockParts(tx, [line.partId])
+  return line
+}
+
+export async function lockLine(tx: Tx, id: string, alsoParts: (string | null | undefined)[] = []): Promise<PurchaseLine> {
+  const line = await lockExistingLine(tx, id, alsoParts)
+  if (!line) throw new FlowError('采购行不存在')
   return line
 }
 

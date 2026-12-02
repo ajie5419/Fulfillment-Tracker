@@ -316,11 +316,16 @@ describe.skipIf(!DB)('关键物料到货与付款（R10）', () => {
     expect(r).toEqual([{ inspectionId: 'INS-1', result: 'MATCHED', purchaseLineId: brg.id }])
     const matchedLine = () => db.purchaseLine.findUniqueOrThrow({ where: { id: brg.id } })
     expect(await matchedLine()).toMatchObject({ status: 'OPEN', stage: 'ARRIVED_INSPECTING', arrivedDate: null })
+    const check = () => db.incomingCheck.findUniqueOrThrow({ where: { qmsInspectionId: 'INS-1' } })
+    expect(await check()).toMatchObject({ result: 'TRACKING', purchaseLineId: brg.id })
     await db.qmsInspection.update({ where: { id: 'INS-1' }, data: { status: 'INSPECTING', inspectionResult: 'FAIL' } })
     await s.incoming.matchIncomingInspections()
     expect(await matchedLine()).toMatchObject({ status: 'OPEN', stage: 'UNQUALIFIED_REWORK', arrivedDate: null })
+    expect(await check()).toMatchObject({ result: 'TRACKING', purchaseLineId: brg.id })
     await db.qmsInspection.update({ where: { id: 'INS-1' }, data: { status: 'CLOSED', inspectionResult: 'PASS', closedAt: new Date() } })
-    await s.incoming.matchIncomingInspections()
+    const finalizations = await Promise.all([s.incoming.matchIncoming('INS-1'), s.incoming.matchIncoming('INS-1')])
+    expect(finalizations.map(x => x.result).sort()).toEqual(['MATCHED', 'SKIPPED'])
+    expect(await check()).toMatchObject({ result: 'MATCHED', purchaseLineId: brg.id })
     expect(await matchedLine()).toMatchObject({ status: 'ARRIVED', stage: 'QUALIFIED_STORED', arrivalSource: 'QMS_INSPECTION', qmsInspectionId: 'INS-1', arrivedBy: null, arrivedDate: today() })
     // 幂等：再跑不重复处理
     expect(await s.incoming.matchIncomingInspections()).toEqual([])
@@ -360,6 +365,29 @@ describe.skipIf(!DB)('关键物料到货与付款（R10）', () => {
     await incomingInspection('INS-7', { workOrderNumber: 'WO-ELSEWHERE', workOrderNumbers: ['WO-ELSEWHERE'] })
     expect(await s.incoming.matchIncomingInspections()).toEqual([])
     expect(await db.incomingCheck.findUnique({ where: { qmsInspectionId: 'INS-7' } })).toBeNull()
+  })
+
+  it.each(['manual', 'cancelled', 'deleted'] as const)('报检在首次匹配后始终绑定原采购行，包括原行 %s', async action => {
+    const inspectionId = `INS-BOUND-${action}`
+    const materialName = `已匹配物料-${action}`
+    const original = await line({ materialName, supplierId: 'S-BRG' })
+    await incomingInspection(inspectionId, { partName: materialName })
+    await Promise.all([s.incoming.matchIncoming(inspectionId), s.incoming.matchIncoming(inspectionId)])
+
+    // 同名行出现后，同一检验的返修仍只通知最初绑定的采购行。
+    const replacement = await line({ materialName, supplierId: 'S-BRG' })
+    await db.qmsInspection.update({ where: { id: inspectionId }, data: { status: 'INSPECTING', inspectionResult: 'FAIL' } })
+    expect(await s.incoming.matchIncoming(inspectionId)).toEqual({ inspectionId, result: 'MATCHED', purchaseLineId: original.id })
+    expect(await db.purchaseLine.findUniqueOrThrow({ where: { id: original.id } })).toMatchObject({ stage: 'UNQUALIFIED_REWORK' })
+    if (action === 'manual') await s.pur.confirmArrival(original.id, { source: 'PC' }, 'u-wh')
+    if (action === 'cancelled') await s.pur.updateLine(original.id, { status: 'CANCELLED' }, 'u-buyer')
+    if (action === 'deleted') await s.pur.deleteLine(original.id)
+
+    await db.qmsInspection.update({ where: { id: inspectionId }, data: { status: 'CLOSED', inspectionResult: 'PASS', closedAt: new Date() } })
+    expect(await s.incoming.matchIncomingInspections()).toContainEqual({ inspectionId, result: 'SKIPPED' })
+    expect(await db.incomingCheck.findUniqueOrThrow({ where: { qmsInspectionId: inspectionId } })).toMatchObject({ result: 'SKIPPED', purchaseLineId: original.id })
+    expect(await s.incoming.matchIncomingInspections()).not.toContainEqual(expect.objectContaining({ inspectionId }))
+    expect(await db.purchaseLine.findUniqueOrThrow({ where: { id: replacement.id } })).toMatchObject({ status: 'OPEN', stage: 'PLAN_RECEIVED', arrivedDate: null, qmsInspectionId: null })
   })
 
   it('W6：承诺日已过 → 黄（采购负责人、采购部负责人、项目经理；卡交期付款没付时加财务）→ 红（加项目部负责人、分管领导），不转异常；到货后消除', async () => {

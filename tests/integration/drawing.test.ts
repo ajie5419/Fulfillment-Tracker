@@ -124,6 +124,16 @@ describe.skipIf(!DB)('设计任务（R11）', () => {
   const readyTodos = (partId: string) => db.todo.findMany({ where: { refType: 'part', refId: partId, action: 'READY_TO_START' }, orderBy: { createdAt: 'asc' } })
   const statusOf = async (id: string) => (await db.drawingTask.findUniqueOrThrow({ where: { id } })).status
 
+  it.each(['PURCHASE_RAW', 'PURCHASE_OUTSOURCE'] as const)('采购任务 %s 的采购计划可以发放并签收', async (taskType) => {
+    const t = await task({ taskType })
+    await expect(release(t.id, { type: 'PURCHASE_PLAN' })).rejects.toThrow('还没有完成设计')
+    await s.dr.markDrawn(t.id, null, DESIGNER)
+    const issued = await release(t.id, { type: 'PURCHASE_PLAN' })
+    const receipt = await db.releaseReceipt.findFirstOrThrow({ where: { releaseId: issued.id, userId: 'u-worker' } })
+    await s.rel.signReceipt(receipt.id, 'u-worker')
+    expect(await db.releaseReceipt.findUniqueOrThrow({ where: { id: receipt.id } })).toMatchObject({ status: 'SIGNED' })
+  })
+
   it('创建 → 设计完成 → 发放 → 可以开工：物料齐了也要等图纸；发放单作废回退、再发放再发', async () => {
     const part = await makePart()
     const line = await s.pur.createLine({ workOrderNumber: WO, partId: part.id, materialName: '回转支承', quantity: 1, needDate: dayOff(20) }, 'u-pm')
@@ -154,6 +164,7 @@ describe.skipIf(!DB)('设计任务（R11）', () => {
 
     // 发放：工单要一致、类型只能图纸 / 设计变更
     await expect(release(t.id, { workOrderNumber: OTHER_WO })).rejects.toThrow('不属于该工单')
+    await expect(release(t.id, { type: 'PURCHASE_PLAN' })).rejects.toThrow('只有采购计划类设计任务')
     await expect(release(t.id, { type: 'PROCESS' })).rejects.toThrow('图纸或设计变更')
     const r1 = await release(t.id, { partIds: [part.id] })
     expect(r1.drawing).toMatchObject({ status: 'DONE', readySent: 0 })

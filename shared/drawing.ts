@@ -50,6 +50,10 @@ export function drawingTypeLabel(taskType: DrawingTaskTypeKey, subType?: Outsour
 export const isPurchasePlanTask = (taskType?: string | null) =>
   taskType === 'PURCHASE_OUTSOURCE' || taskType === 'PURCHASE_RAW'
 
+export function canLinkTaskRelease(taskType: DrawingTaskTypeKey | undefined, releaseType: string) {
+  return releaseType === 'DRAWING' || releaseType === 'CHANGE' || (releaseType === 'PURCHASE_PLAN' && isPurchasePlanTask(taskType))
+}
+
 /** Keep lifecycle facts separate from schedule warnings; callers supply factory-local today. */
 export function drawingPresentation(task: {
   status: string; planDate: string; drawnDate: string | null; released: boolean;

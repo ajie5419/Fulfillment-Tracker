@@ -4,15 +4,31 @@
  * - 进入 TECH_ALIGNMENT（技术对接）时，自动反挂技术部生成「确认技术协议」待办（refType = 'purchase'）。
  * - 技术部确认技术协议后，记录确认人/时间/备注，消掉待办，自动推进到 CONTRACT_SIGNED（合同签订），并提醒采购员。
  */
-import type { DelayReason, PurchaseStage } from '@prisma/client'
+import type { DelayReason, PurchaseLine, PurchaseStage } from '@prisma/client'
 import { prisma } from '../../utils/prisma'
-import { FlowError } from '../flow/errors'
+import { recordAudit } from '../audit/record'
+import { FlowError, FlowForbidden } from '../flow/errors'
+import { canSee, resolveScope } from '../auth/scope'
 import { loadNames } from '../flow/names'
 import { dateFieldDay } from '../alerts/rules'
 import { CONFIRM_TECH_AGREEMENT } from '../../../shared/todo-actions'
 import { applyArrival, lockLine, purchaseTx, refreshPartReady, type Tx } from './purchases'
 
 export const PURCHASE_TECH_REF = 'purchase'
+
+// Confirmation and delegation both take the purchase-line lock before touching its todos.
+export async function lockTechAgreementLine(tx: Tx, id: string) {
+  await tx.$queryRaw`SELECT id FROM purchase_line WHERE id = ${id} FOR UPDATE`
+  const line = await tx.purchaseLine.findUnique({ where: { id }, select: {
+    id: true, workOrderNumber: true, materialName: true, status: true, stage: true, techOwnerId: true, techConfirmedBy: true, buyerId: true,
+  } })
+  if (!line) throw new FlowError('采购行不存在', 'NOT_FOUND')
+  return line
+}
+
+export function openTechTodo(lineId: string, ownerId: string) {
+  return { action: CONFIRM_TECH_AGREEMENT, refType: PURCHASE_TECH_REF, refId: lineId, ownerId, status: 'OPEN' as const }
+}
 
 async function closeTechTodos(tx: Tx, lineId: string, now: Date) {
   await tx.todo.updateMany({
@@ -49,73 +65,92 @@ export async function updatePurchaseStage(id: string, input: StageUpdateInput, a
   return purchaseTx(async (tx) => {
     const line = await lockLine(tx, id)
     if (line.status === 'CANCELLED') throw new FlowError('这一项已取消，不能切换阶段')
-    const now = new Date()
-
-    if (input.stage === 'QUALIFIED_STORED') {
-      await closeTechTodos(tx, line.id, now)
-      if (line.status === 'OPEN') {
-        const r = await applyArrival(
-          tx,
-          line,
-          { arrivedDate: input.arrivedDate, delayReason: input.delayReason, delayNote: input.delayNote, source: 'PC', qmsInspectionId: null },
-          actorId,
-        )
-        return { id: line.id, stage: 'QUALIFIED_STORED' as PurchaseStage, readySent: r.readySent }
-      }
-      await tx.purchaseLine.update({ where: { id: line.id }, data: { stage: 'QUALIFIED_STORED' } })
-      return { id: line.id, stage: 'QUALIFIED_STORED' as PurchaseStage, readySent: false }
-    }
-
-    // 从「合格入库」退回未入库阶段：撤回到货并重算齐套
-    const wasArrived = line.status === 'ARRIVED'
-    const baseData = wasArrived
-      ? { status: 'OPEN' as const, arrivedDate: null, arrivalSource: null, arrivedBy: null, arrivedAt: null }
-      : {}
-
-    if (input.stage === 'TECH_ALIGNMENT') {
-      const owners = await resolveTechOwners(tx, input.techOwnerId ?? line.techOwnerId, line.workOrderNumber)
-      const primaryOwner = owners[0] ?? null
-      await closeTechTodos(tx, line.id, now)
-      await tx.purchaseLine.update({
-        where: { id: line.id },
-        data: {
-          ...baseData,
-          stage: 'TECH_ALIGNMENT',
-          techOwnerId: primaryOwner,
-          techConfirmedBy: null,
-          techConfirmedAt: null,
-          techConfirmNote: null,
-        },
-      })
-      if (owners.length) {
-        await tx.todo.createMany({
-          data: owners.map((ownerId) => ({
-            ownerId,
-            action: CONFIRM_TECH_AGREEMENT,
-            refType: PURCHASE_TECH_REF,
-            refId: line.id,
-            dueAt: line.needDate,
-          })),
-        })
-      }
-      if (wasArrived) await refreshPartReady(tx, line.partId, false)
-      return { id: line.id, stage: 'TECH_ALIGNMENT' as PurchaseStage, readySent: false, techOwnerId: primaryOwner }
-    }
-
-    await closeTechTodos(tx, line.id, now)
-    await tx.purchaseLine.update({
-      where: { id: line.id },
-      data: { ...baseData, stage: input.stage },
+    const result = await applyStage(tx, line, input, actorId)
+    await recordAudit(tx, {
+      action: 'purchase.stage', entityType: 'PurchaseLine', entityId: line.id, actorId,
+      metadata: {
+        fromStage: line.stage, toStage: result.stage, fromStatus: line.status,
+        toStatus: result.stage === 'QUALIFIED_STORED' ? 'ARRIVED' : 'OPEN',
+      },
     })
-    if (wasArrived) await refreshPartReady(tx, line.partId, false)
-    return { id: line.id, stage: input.stage, readySent: false }
+    return result
   })
 }
 
+async function applyStage(tx: Tx, line: PurchaseLine, input: StageUpdateInput, actorId: string) {
+  const now = new Date()
+
+  if (input.stage === 'QUALIFIED_STORED') {
+    await closeTechTodos(tx, line.id, now)
+    if (line.status === 'OPEN') {
+      const r = await applyArrival(
+        tx,
+        line,
+        { arrivedDate: input.arrivedDate, delayReason: input.delayReason, delayNote: input.delayNote, source: 'PC', qmsInspectionId: null },
+        actorId,
+      )
+      return { id: line.id, stage: 'QUALIFIED_STORED' as PurchaseStage, readySent: r.readySent }
+    }
+    await tx.purchaseLine.update({ where: { id: line.id }, data: { stage: 'QUALIFIED_STORED' } })
+    return { id: line.id, stage: 'QUALIFIED_STORED' as PurchaseStage, readySent: false }
+  }
+
+  // 从「合格入库」退回未入库阶段：撤回到货并重算齐套
+  const wasArrived = line.status === 'ARRIVED'
+  const baseData = wasArrived
+    ? { status: 'OPEN' as const, arrivedDate: null, arrivalSource: null, arrivedBy: null, arrivedAt: null }
+    : {}
+
+  if (input.stage === 'TECH_ALIGNMENT') {
+    const owners = await resolveTechOwners(tx, input.techOwnerId ?? line.techOwnerId, line.workOrderNumber)
+    const primaryOwner = owners[0] ?? null
+    await closeTechTodos(tx, line.id, now)
+    await tx.purchaseLine.update({
+      where: { id: line.id },
+      data: {
+        ...baseData,
+        stage: 'TECH_ALIGNMENT',
+        techOwnerId: primaryOwner,
+        techConfirmedBy: null,
+        techConfirmedAt: null,
+        techConfirmNote: null,
+      },
+    })
+    if (owners.length) {
+      await tx.todo.createMany({
+        data: owners.map((ownerId) => ({
+          ownerId,
+          action: CONFIRM_TECH_AGREEMENT,
+          refType: PURCHASE_TECH_REF,
+          refId: line.id,
+          dueAt: line.needDate,
+        })),
+      })
+    }
+    if (wasArrived) await refreshPartReady(tx, line.partId, false)
+    return { id: line.id, stage: 'TECH_ALIGNMENT' as PurchaseStage, readySent: false, techOwnerId: primaryOwner }
+  }
+
+  await closeTechTodos(tx, line.id, now)
+  await tx.purchaseLine.update({
+    where: { id: line.id },
+    data: { ...baseData, stage: input.stage },
+  })
+  if (wasArrived) await refreshPartReady(tx, line.partId, false)
+  return { id: line.id, stage: input.stage, readySent: false }
+}
+
 /** 技术部确认技术协议：消掉待办、记录确认人/时间、自动推进至「合同签订」并通知采购员 */
-export async function confirmTechAgreement(id: string, note: string | null | undefined, actorId: string) {
+export async function confirmTechAgreement(id: string, note: string | null | undefined, actorId: string, role: { isAdmin: boolean; isTech: boolean }) {
   return purchaseTx(async (tx) => {
-    const line = await lockLine(tx, id)
+    const line = await lockTechAgreementLine(tx, id)
+    if (!role.isAdmin && line.techOwnerId !== actorId) {
+      const scope = await resolveScope(actorId, false, tx)
+      if (!canSee(scope, line.workOrderNumber)) throw new FlowForbidden('无权查看该工单的数据')
+      if (!role.isTech && (line.stage !== 'TECH_ALIGNMENT' || !await tx.todo.findFirst({ where: openTechTodo(id, actorId), select: { id: true } }))) {
+        throw new FlowForbidden('仅技术部人员或指定的技术确认人可确认技术协议')
+      }
+    }
     if (line.status === 'CANCELLED') throw new FlowError('这一项已取消，无需确认技术协议')
     if (line.status === 'ARRIVED') throw new FlowError('这一项已合格入库，无需确认技术协议')
     const now = new Date()
@@ -148,6 +183,10 @@ export async function confirmTechAgreement(id: string, note: string | null | und
         })),
       })
     }
+    await recordAudit(tx, {
+      action: 'purchase.techConfirm', entityType: 'PurchaseLine', entityId: line.id, actorId,
+      metadata: { fromStage: line.stage, toStage: nextStage, previousConfirmer: line.techConfirmedBy },
+    })
     return { id: line.id, stage: nextStage }
   })
 }

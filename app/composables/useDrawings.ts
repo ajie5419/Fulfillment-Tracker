@@ -57,6 +57,7 @@ export function releasePrefillOf(r: DrawingRow): ReleasePrefill {
     partIds: r.partIds,
     description: `${r.componentName} ${suffix}${r.drawnDate ? `（${dayText(r.drawnDate)} 完成）` : ''}${r.parts.length ? `；工件：${r.parts.map((p) => p.name).join('、')}` : ''}`,
     drawingTaskId: r.id,
+    drawingTaskType: r.taskType,
     label: `${r.typeLabel}：${r.componentName}`,
   }
 }

@@ -5,7 +5,9 @@ import { FlowForbidden } from '../../server/services/flow/errors'
 const db = vi.hoisted(() => ({
   $transaction: vi.fn(),
   $queryRaw: vi.fn(),
-  todo: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
+  todo: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), create: vi.fn() },
+  purchaseLine: { findUnique: vi.fn(), update: vi.fn() },
+  auditLog: { create: vi.fn() },
   qmsUser: { findFirst: vi.fn() },
   notifyRole: { findFirst: vi.fn() },
   workOrderExt: { findMany: vi.fn() },
@@ -35,6 +37,7 @@ function noWrites() {
   expect(db.todo.update).not.toHaveBeenCalled()
   expect(db.todo.create).not.toHaveBeenCalled()
   expect(db.planTask.updateMany).not.toHaveBeenCalled()
+  expect(db.purchaseLine.update).not.toHaveBeenCalled()
 }
 
 beforeEach(() => {
@@ -129,6 +132,42 @@ describe('todo transfer authorization', () => {
     Object.assign(todo, { refType, action })
     managed.owner = ['OTHER']
     await expect(transferTodo(todo.id, 'recipient', owner)).resolves.toMatchObject({ ownerId: 'recipient' })
+  })
+
+  describe('technical agreements', () => {
+    const line = { id: 'object', workOrderNumber: 'WO', stage: 'TECH_ALIGNMENT', status: 'OPEN', techOwnerId: owner.userId }
+    beforeEach(() => {
+      Object.assign(todo, { refType: 'purchase', action: 'CONFIRM_TECH_AGREEMENT' })
+      db.purchaseLine.findUnique.mockResolvedValue(line)
+    })
+
+    it('locks the line before the todo and transfers the primary assignment in the same transaction', async () => {
+      await expect(transferTodo(todo.id, 'recipient', owner)).resolves.toMatchObject({ ownerId: 'recipient', status: 'OPEN' })
+      const locks = db.$queryRaw.mock.calls.map(([sql]) => sql.join('?'))
+      expect(locks).toEqual(['SELECT id FROM purchase_line WHERE id = ? FOR UPDATE', 'SELECT id FROM todo WHERE id = ? FOR UPDATE'])
+      expect(db.purchaseLine.update).toHaveBeenCalledWith({ where: { id: 'object' }, data: { techOwnerId: 'recipient' } })
+      expect(db.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'purchase.tech.transfer', entityId: 'object', actorId: owner.userId }) })
+    })
+
+    it('coalesces a secondary assignment with an existing recipient todo and preserves the primary owner', async () => {
+      db.purchaseLine.findUnique.mockResolvedValue({ ...line, techOwnerId: 'primary' })
+      const existing = { ...todo, id: 'existing', ownerId: 'recipient' }
+      db.todo.findFirst.mockResolvedValue(existing)
+      await expect(transferTodo(todo.id, 'recipient', owner)).resolves.toEqual(existing)
+      expect(todo.status).toBe('TRANSFERRED')
+      expect(db.todo.findFirst).toHaveBeenCalledWith({ where: { ownerId: 'recipient', action: todo.action, refId: 'object', refType: 'purchase', status: 'OPEN' } })
+      expect(db.purchaseLine.update).not.toHaveBeenCalled()
+      expect(db.todo.create).not.toHaveBeenCalled()
+    })
+
+    it('forbids assignment outside the work-order scope or after the stage has changed', async () => {
+      managed.recipient = ['OTHER']
+      await expect(transferTodo(todo.id, 'recipient', owner)).rejects.toBeInstanceOf(FlowForbidden)
+      managed.recipient = []
+      db.purchaseLine.findUnique.mockResolvedValue({ ...line, stage: 'CONTRACT_SIGNED' })
+      await expect(transferTodo(todo.id, 'recipient', owner)).rejects.toThrow('离开技术对接阶段')
+      noWrites()
+    })
   })
 
   it('rejects a signature todo even for its owner', async () => {
