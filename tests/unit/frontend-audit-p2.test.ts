@@ -40,6 +40,16 @@ describe('Frontend audit P2: accessibility, motion preferences, narrow-screen dr
     expect(layout).toContain("e.key === 'Escape'")
   })
 
+  it('shows the release and a short build ID while preserving the full ID in the title', () => {
+    const buildId = '4e379f3a-aecc-4444-8846-8109ad2ee2d1'
+    vi.stubGlobal('useAppConfig', () => ({ releaseVersion: '1.2.3' }))
+    vi.stubGlobal('useRuntimeConfig', () => ({ app: { buildId } }))
+    const version = mount(loadComponent('app/components/AppVersion.vue'))
+    expect(version.text()).toBe('v1.2.3 · 4e379f3a')
+    expect(version.attributes('title')).toBe(`版本 v1.2.3 · 构建 ${buildId}`)
+    version.unmount()
+  })
+
   it('shares neutral surface tokens across cards without nested panel elevation', () => {
     const baseCss = readFileSync('app/assets/base.css', 'utf8')
     expect(baseCss).toContain('--card-hairline-top:')

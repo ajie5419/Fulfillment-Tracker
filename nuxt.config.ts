@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url'
+import releases from './.release-please-manifest.json'
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -36,7 +37,10 @@ export default defineNuxtConfig({
     scheduledTasks: process.env.NUXT_SANDBOX === '1' ? {} : { '*/5 * * * *': ['sync-qms'], '*/15 * * * *': ['scan-rules'] },
   },
 
-  appConfig: { sandbox: process.env.NUXT_SANDBOX === '1' },
+  appConfig: {
+    sandbox: process.env.NUXT_SANDBOX === '1',
+    releaseVersion: releases['.'],
+  },
 
   app: {
     head: {
