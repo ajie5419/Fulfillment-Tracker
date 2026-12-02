@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { readFile, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { parseEnv } from 'node:util'
 import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { productionConfigErrors } from '../shared/production-config.mjs'
@@ -12,11 +13,9 @@ const MONITORS = ['alloy', 'loki', 'grafana', 'prometheus', 'alertmanager', 'bla
 
 export function validateDeployment(env) {
   const errors = productionConfigErrors(env)
-  for (const key of ['GRAFANA_ADMIN_PASSWORD', 'ALERT_SMTP_PASSWORD']) {
-    if (!env[key] || env[key].includes('CHANGE_ME')) errors.push(key)
-  }
-  if ((env.GRAFANA_ADMIN_PASSWORD ?? '').length < 16) errors.push('GRAFANA_ADMIN_PASSWORD')
-  try { monitoringConfig(env) } catch { errors.push('ALERT_EMAIL / ALERT_SMTP configuration') }
+  const grafanaPassword = env.GRAFANA_ADMIN_PASSWORD ?? ''
+  if (grafanaPassword.length < 16 || grafanaPassword.includes('CHANGE_ME')) errors.push('GRAFANA_ADMIN_PASSWORD')
+  try { monitoringConfig(env) } catch (error) { errors.push(error.message) }
   try {
     const health = new URL(env.ALERT_PUBLIC_HEALTH_URL)
     const callback = new URL(env.NUXT_QMS_CALLBACK_URL)
@@ -70,19 +69,28 @@ export async function main(mode = process.argv[2], configFile = process.argv[3] 
   run([...compose, 'config', '--quiet'])
   console.log('PASS production fields, Compose configuration, Docker and QMS network')
   if (mode === 'check') return
-  await renderMonitoring(config)
   run([...compose, 'build', 'fulfillment'])
   run([...compose, 'pull', ...MONITORS])
-  run([...compose, 'run', '--rm', '--no-deps', '--entrypoint', '/bin/amtool', 'alertmanager', 'check-config', '/etc/alertmanager/alertmanager.yaml'])
+  const staging = await mkdtemp(resolve(tmpdir(), 'fulfillment-alertmanager-'))
+  try {
+    await renderMonitoring(config, staging)
+    run([...compose, 'run', '--rm', '--no-deps', '--volume', `${staging}:/etc/alertmanager:ro`, '--entrypoint', '/bin/amtool', 'alertmanager', 'check-config', '/etc/alertmanager/alertmanager.yaml'])
+  } finally {
+    await rm(staging, { recursive: true, force: true })
+  }
   run([...compose, 'run', '--rm', '--no-deps', 'fulfillment', 'node', 'scripts/check-production.mjs'])
   // Schema compatibility must be reviewed before a manual rollback to this saved image.
   const old = spawnSync('docker', ['inspect', '--format', '{{.Image}}', 'fulfillment'], { env, encoding: 'utf8' })
   if (old.status === 0) run(['tag', old.stdout.trim(), 'fulfillment-tracker:prev'])
   run([...compose, 'run', '--rm', '--no-deps', 'fulfillment', 'prisma', 'migrate', 'deploy'])
   run([...compose, 'run', '--rm', '--no-deps', 'fulfillment', 'prisma', 'migrate', 'status'])
+  await renderMonitoring(config)
+  // Compose cannot detect updates to files in the generated configuration bind mount.
+  run([...compose, 'up', '-d', '--no-deps', '--force-recreate', 'alertmanager'])
   run([...compose, 'up', '-d'])
   await verify(config)
-  console.log('Infrastructure acceptance passed. Complete real QMS login, business initialization, mail delivery and external-host acceptance before opening production.')
+  console.log('Infrastructure acceptance passed. Complete real QMS login, business initialization and external-host acceptance before opening production.')
+  if (config.ALERT_EMAIL_ENABLED !== '0') console.log('Verify delivery of the alert and recovery emails.')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

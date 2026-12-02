@@ -17,6 +17,25 @@ describe('first production deployment policy', () => {
     expect(productionConfigErrors(env)).toEqual([])
     expect(() => validateDeployment(env)).not.toThrow()
   })
+  it.each([undefined, '1'])('requires usable SMTP credentials with email switch %s', ALERT_EMAIL_ENABLED => {
+    expect(() => validateDeployment({ ...env, ALERT_EMAIL_ENABLED })).not.toThrow()
+    for (const password of [undefined, 'CHANGE_ME']) {
+      expect(() => validateDeployment({ ...env, ALERT_EMAIL_ENABLED, ALERT_SMTP_PASSWORD: password })).toThrow()
+    }
+    expect(() => validateDeployment({ ...env, ALERT_EMAIL_ENABLED, ALERT_SMTP_USERNAME: 'CHANGE_ME' })).toThrow()
+  })
+  it('allows a deployment without mail settings only when email is explicitly disabled', () => {
+    const noMail = Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('ALERT_EMAIL_') && !key.startsWith('ALERT_SMTP_')))
+    expect(() => validateDeployment(noMail)).toThrow()
+    const disabled = { ...noMail, ALERT_EMAIL_ENABLED: '0' }
+    expect(() => validateDeployment(disabled)).not.toThrow()
+    expect(() => validateDeployment({ ...disabled, ALERT_SMTP_PASSWORD: 'CHANGE_ME' })).not.toThrow()
+    expect(() => validateDeployment({ ...disabled, ALERT_PUBLIC_HEALTH_URL: undefined })).toThrow('ALERT_PUBLIC_HEALTH_URL')
+    expect(() => validateDeployment({ ...disabled, GRAFANA_ADMIN_PASSWORD: '' })).toThrow('GRAFANA_ADMIN_PASSWORD')
+  })
+  it('rejects an unrecognized email switch even with complete SMTP settings', () => {
+    expect(() => validateDeployment({ ...env, ALERT_EMAIL_ENABLED: 'typo' })).toThrow()
+  })
   it.each(['NUXT_DEV_TOOLS', 'NUXT_ISOLATED_DEMO', 'NUXT_SANDBOX'])('rejects enabled or omitted %s', key => {
     expect(productionConfigErrors({ ...env, [key]: '1' })).toContain(key)
     expect(productionConfigErrors({ ...env, [key]: undefined })).toContain(key)
