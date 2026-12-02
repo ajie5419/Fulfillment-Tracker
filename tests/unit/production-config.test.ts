@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { parseEnv } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { productionConfigErrors } from '../../shared/production-config.mjs'
 import { healthy, validateDeployment } from '../../scripts/production.mjs'
@@ -13,6 +15,10 @@ const env = {
   ALERT_PUBLIC_HEALTH_URL: 'https://ft.example.invalid/api/health',
 }
 describe('first production deployment policy', () => {
+  it('preserves the QMS authorization route when parsing the production template', () => {
+    const template = readFileSync(new URL('../../deploy/production.env.example', import.meta.url), 'utf8')
+    expect(parseEnv(template).NUXT_QMS_AUTHORIZE_URL).toContain('/#/identity/authorize')
+  })
   it('accepts isolated production credentials and HTTPS identity callbacks', () => {
     expect(productionConfigErrors(env)).toEqual([])
     expect(() => validateDeployment(env)).not.toThrow()
