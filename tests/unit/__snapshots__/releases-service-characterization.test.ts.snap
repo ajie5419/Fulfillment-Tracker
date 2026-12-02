@@ -240,6 +240,23 @@ exports[`releases service 搬移前特征 > CHANGE 新建的锁、编号、数�
       },
     ],
     [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W2:step:step",
+              "W3:step:step",
+            ],
+          },
+          "status": "ACTIVE",
+        },
+      },
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -254,6 +271,22 @@ exports[`releases service 搬移前特征 > CHANGE 新建的锁、编号、数�
             ],
           },
           "status": "ACTIVE",
+        },
+      },
+    ],
+    [
+      "reminder.updateMany",
+      {
+        "data": {
+          "readAt": 2026-11-01T04:00:00.000Z,
+        },
+        "where": {
+          "alertId": {
+            "in": [
+              "release-alert",
+            ],
+          },
+          "readAt": null,
         },
       },
     ],
@@ -773,6 +806,22 @@ exports[`releases service 搬移前特征 > confirm 状态流转及副作用顺�
       },
     ],
     [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W5:release:release",
+            ],
+          },
+          "status": "ACTIVE",
+        },
+      },
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -786,6 +835,22 @@ exports[`releases service 搬移前特征 > confirm 状态流转及副作用顺�
             ],
           },
           "status": "ACTIVE",
+        },
+      },
+    ],
+    [
+      "reminder.updateMany",
+      {
+        "data": {
+          "readAt": 2026-11-01T04:00:00.000Z,
+        },
+        "where": {
+          "alertId": {
+            "in": [
+              "release-alert",
+            ],
+          },
+          "readAt": null,
         },
       },
     ],
@@ -1412,6 +1477,22 @@ exports[`releases service 搬移前特征 > reject 状态流转及副作用顺�
       },
     ],
     [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W5:receipt:receipt",
+            ],
+          },
+          "status": "ACTIVE",
+        },
+      },
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -1425,6 +1506,22 @@ exports[`releases service 搬移前特征 > reject 状态流转及副作用顺�
             ],
           },
           "status": "ACTIVE",
+        },
+      },
+    ],
+    [
+      "reminder.updateMany",
+      {
+        "data": {
+          "readAt": 2026-11-01T04:00:00.000Z,
+        },
+        "where": {
+          "alertId": {
+            "in": [
+              "release-alert",
+            ],
+          },
+          "readAt": null,
         },
       },
     ],
@@ -1526,6 +1623,22 @@ exports[`releases service 搬移前特征 > sign 状态流转及副作用顺序 
       },
     ],
     [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W5:receipt:receipt",
+            ],
+          },
+          "status": "ACTIVE",
+        },
+      },
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -1539,6 +1652,22 @@ exports[`releases service 搬移前特征 > sign 状态流转及副作用顺序 
             ],
           },
           "status": "ACTIVE",
+        },
+      },
+    ],
+    [
+      "reminder.updateMany",
+      {
+        "data": {
+          "readAt": 2026-11-01T04:00:00.000Z,
+        },
+        "where": {
+          "alertId": {
+            "in": [
+              "release-alert",
+            ],
+          },
+          "readAt": null,
         },
       },
     ],
@@ -1601,6 +1730,22 @@ exports[`releases service 搬移前特征 > sign 状态流转及副作用顺序 
       },
     ],
     [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W5:release:release",
+            ],
+          },
+          "status": "ACTIVE",
+        },
+      },
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -1614,6 +1759,22 @@ exports[`releases service 搬移前特征 > sign 状态流转及副作用顺序 
             ],
           },
           "status": "ACTIVE",
+        },
+      },
+    ],
+    [
+      "reminder.updateMany",
+      {
+        "data": {
+          "readAt": 2026-11-01T04:00:00.000Z,
+        },
+        "where": {
+          "alertId": {
+            "in": [
+              "release-alert",
+            ],
+          },
+          "readAt": null,
         },
       },
     ],
@@ -2123,6 +2284,23 @@ exports[`releases service 搬移前特征 > void 状态流转及副作用顺序 
       },
     ],
     [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W5:receipt:receipt",
+              "W5:release:release",
+            ],
+          },
+          "status": "ACTIVE",
+        },
+      },
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -2137,6 +2315,22 @@ exports[`releases service 搬移前特征 > void 状态流转及副作用顺序 
             ],
           },
           "status": "ACTIVE",
+        },
+      },
+    ],
+    [
+      "reminder.updateMany",
+      {
+        "data": {
+          "readAt": 2026-11-01T04:00:00.000Z,
+        },
+        "where": {
+          "alertId": {
+            "in": [
+              "release-alert",
+            ],
+          },
+          "readAt": null,
         },
       },
     ],

@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import { MAX_ATTACHMENTS, MAX_RECIPIENTS } from '../services/releases/constants'
 
-export const releaseType = z.enum(['DRAWING', 'CHANGE', 'PROCESS'], { message: '请选择类型' })
+export const releaseType = z.enum(['DRAWING', 'CHANGE', 'PURCHASE_PLAN', 'PROCESS'], { message: '请选择类型' })
 const id = z.string().min(1).max(191)
 const notifyRole = z.enum(['OUTSOURCE_COORDINATOR', 'DEPT_HEAD', 'PROJECT_DEPT_HEAD', 'LEADER'])
 

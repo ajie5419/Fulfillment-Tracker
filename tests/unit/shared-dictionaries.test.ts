@@ -83,7 +83,7 @@ describe('共享状态字典保持搬家前全部键值', () => {
   })
 
   it('RELEASE_TYPE_TEXT', () => {
-    expect(RELEASE_TYPE_TEXT).toEqual({ DRAWING: '图纸', CHANGE: '设计变更', PROCESS: '工艺文件' })
+    expect(RELEASE_TYPE_TEXT).toEqual({ DRAWING: '图纸', CHANGE: '设计变更', PURCHASE_PLAN: '采购计划', PROCESS: '工艺文件' })
   })
 
   it('RECEIPT_STATUS_TEXT', () => {

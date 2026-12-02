@@ -2,12 +2,11 @@
  * QMS 进货检验（INCOMING）→ 采购行自动确认到货（R10）。同步任务每轮报检同步成功后调用，演示工具也调用。
  *
  * 匹配规则见 constants.ts findPurchaseCandidates（工单 + 物料名称，两边都有 QMS 供应商 ID 时还要供应商相同，报检不早于登记日）。
- * 恰好一条 → 记到货（到货日 = 报检提交日，来源 QMS 进货检验）；零条或多条 → 不动，留给手工确认。
- * 每条报检只自动处理一次（incoming_check 记结果），所以手工处理过多候选之后，同一条报检不会再"对上剩下那条"。
+ * 唯一匹配时，待检或返修的采购行随报检结果更新；合格结案后记到货并完成匹配。
+ * 无候选、多候选和已入库结果由 incoming_check 记录；同一条报检不会再分配给其他采购行。
  *
  * 只看有采购行的工单上的报检：QMS 全量同步过来的其他报检不处理、也不记录（之后建了采购行，登记前的报检本来也不算）。
  * 撤销（CANCELLED）的报检不处理；已经自动到货后 QMS 再撤销报检的，到货不回退（实物已到，有问题人工撤销到货）。
- * 只按"报检提交"认定到货，不看检验结论、不看数量（关键物料一般整批到，分批到的以第一批为准）。
  */
 import { prisma } from '../../utils/prisma'
 import type { LeaseGuard } from '../jobs/lease'
@@ -49,8 +48,23 @@ export async function matchIncoming(inspectionId: string, lease?: LeaseGuard): P
         await tx.incomingCheck.create({ data: { qmsInspectionId: inspectionId, result: 'NO_CANDIDATE' } })
         return { inspectionId, result: 'NO_CANDIDATE' }
       }
-      // 到货日 = 报检提交那天（工厂时区）
-      const arrivedDate = todayDate(ins.submittedAt)
+      // 按 QMS 进货检验结论驱动采购阶段：检验中 → 到货已报检；不合格 → 不合格返修；结案合格 → 合格入库（确认到货）
+      const failed = ins.inspectionResult === 'FAIL' || Boolean(ins.linkedIssueId || ins.linkedIssueNo)
+      const passed = !failed && ins.status === 'CLOSED' && ins.inspectionResult === 'PASS'
+      if (failed) {
+        if (line.stage !== 'UNQUALIFIED_REWORK') {
+          await tx.purchaseLine.update({ where: { id: line.id }, data: { stage: 'UNQUALIFIED_REWORK' } })
+        }
+        return { inspectionId, result: 'MATCHED', purchaseLineId: line.id }
+      }
+      if (!passed) {
+        if (line.stage !== 'ARRIVED_INSPECTING') {
+          await tx.purchaseLine.update({ where: { id: line.id }, data: { stage: 'ARRIVED_INSPECTING' } })
+        }
+        return { inspectionId, result: 'MATCHED', purchaseLineId: line.id }
+      }
+      // 检验合格结案：到货日 = 结案日（无则取报检提交日）
+      const arrivedDate = todayDate(ins.closedAt ?? ins.submittedAt)
       await tx.incomingCheck.create({ data: { qmsInspectionId: inspectionId, result: 'MATCHED', purchaseLineId: line.id } })
       try {
         await applyArrival(tx, line, { arrivedDate, source: 'QMS_INSPECTION', qmsInspectionId: ins.id }, null)

@@ -1,3 +1,4 @@
+import { recordSplit } from '../plan/split-submission'
 /**
  * 设计任务（R11）：按部件拆设计任务，标记设计完成、客户确认（独立节点）、一键生成 R9 发放单、设计负荷。
  *
@@ -12,8 +13,8 @@
  *
  * 并发：沿用 R10 采购的做法——READ COMMITTED，加锁顺序 先工件（按 ID 排序）→ 再设计任务（FOR UPDATE）→ 发放单。
  */
-import type { DrawingTask, DrawingTaskStatus, Prisma } from '@prisma/client'
-import { drawingPresentation } from '../../../shared/drawing'
+import type { DrawingTask, DrawingTaskStatus, DrawingTaskType, OutsourceDiscipline, Prisma, TechGroup } from '@prisma/client'
+import { TECH_GROUP_TEXT, drawingPresentation, drawingTypeLabel, inferTechGroup, isPurchasePlanTask } from '../../../shared/drawing'
 import { isPlanStartLate } from '../../../shared/plan-validation'
 import { prisma } from '../../utils/prisma'
 import { clearAlertKeys } from '../alerts/clear'
@@ -38,9 +39,13 @@ export interface Actor {
 }
 
 export interface TaskInput {
+  splitReason?: string
   startDate?: Date | null
   partIds?: string[]
   componentName: string
+  taskType?: DrawingTaskType
+  subType?: OutsourceDiscipline | null
+  techGroup?: TechGroup | null
   ownerId?: string | null
   planDate: Date
   /** 所属总计划节点（R14） */
@@ -161,15 +166,25 @@ export async function createTask(input: NewTaskInput, actorId: string) {
   assertCustomerPlan(needs, input.customerPlanDate)
   return drawingTx(async (tx) => {
     await lockParts(tx, partIds)
-    const wo = await tx.qmsWorkOrder.findFirst({ where: { workOrderNumber: input.workOrderNumber, isDeleted: false }, select: { workOrderNumber: true } })
+    const wo = await tx.qmsWorkOrder.findFirst({
+      where: { workOrderNumber: input.workOrderNumber, isDeleted: false },
+      select: { workOrderNumber: true, division: true, projectName: true },
+    })
     if (!wo) throw new FlowError('工单不存在或已删除')
     await assertParts(tx, partIds, wo.workOrderNumber)
     await assertOwner(tx, input.ownerId)
     const link = await resolvePlanNode(tx, wo.workOrderNumber, input.planNodeId, { creating: true })
+    await recordSplit(tx, link.value, actorId, input.splitReason, input.componentName)
+    const taskType: DrawingTaskType = input.taskType ?? 'DRAWING'
+    const subType: OutsourceDiscipline | null = taskType === 'PURCHASE_OUTSOURCE' ? (input.subType ?? null) : null
+    const techGroup: TechGroup | null = input.techGroup ?? inferTechGroup(wo.division, wo.projectName)
     const task = await tx.drawingTask.create({
       data: {
         workOrderNumber: wo.workOrderNumber,
         componentName: input.componentName.trim(),
+        taskType,
+        subType,
+        techGroup,
         ownerId: input.ownerId || null,
         planDate: input.planDate,
         startDate: input.startDate ?? null,
@@ -205,6 +220,15 @@ export async function updateTask(id: string, input: PatchTaskInput, actorId: str
     const before = { status: old.status, partIds: old.parts.map((p) => p.partId) }
     const data: Prisma.DrawingTaskUncheckedUpdateInput = {}
     if (input.componentName !== undefined) data.componentName = input.componentName.trim()
+    if (input.taskType !== undefined) {
+      data.taskType = input.taskType
+      if (input.taskType !== 'PURCHASE_OUTSOURCE') data.subType = null
+    }
+    if (input.subType !== undefined) {
+      const effectiveType = input.taskType ?? old.taskType
+      data.subType = effectiveType === 'PURCHASE_OUTSOURCE' ? input.subType : null
+    }
+    if (input.techGroup !== undefined) data.techGroup = input.techGroup
     if (input.ownerId !== undefined) {
       await assertOwner(tx, input.ownerId)
       data.ownerId = input.ownerId || null
@@ -212,6 +236,7 @@ export async function updateTask(id: string, input: PatchTaskInput, actorId: str
     if (input.planDate !== undefined) data.planDate = input.planDate
     if (input.startDate !== undefined) data.startDate = input.startDate
     const link = await resolvePlanNode(tx, old.workOrderNumber, input.planNodeId, { creating: false, oldNodeId: old.planNodeId })
+    await recordSplit(tx, link.value, actorId, input.splitReason, input.componentName ?? old.componentName, old.planNodeId)
     if (link.value !== undefined) data.planNodeId = link.value
     const needs = input.needsCustomerConfirm ?? old.needsCustomerConfirm
     if (input.needsCustomerConfirm !== undefined) data.needsCustomerConfirm = needs
@@ -379,7 +404,9 @@ async function techHeadText() {
 async function describeTasks(rows: TaskWithParts[], now: Date, viewer?: Actor) {
   const partIds = uniq(rows.flatMap((r) => r.parts.map((p) => p.partId)))
   const ids = rows.map((r) => r.id)
-  const [parts, names, releases, alerts, deptHead, planNodes] = await Promise.all([
+  const wos = uniq(rows.map((r) => r.workOrderNumber))
+  const planIds = uniq(rows.map((r) => r.purchasePlanId).filter((x): x is string => !!x))
+  const [parts, names, releases, alerts, deptHead, planNodes, woInfos, purchasePlans] = await Promise.all([
     partIds.length ? prisma.part.findMany({ where: { id: { in: partIds } }, select: { id: true, name: true, drawingNo: true } }) : [],
     loadNames({ user: rows.flatMap((r) => [r.ownerId, r.drawnBy, r.customerConfirmedBy]) }),
     ids.length
@@ -388,16 +415,27 @@ async function describeTasks(rows: TaskWithParts[], now: Date, viewer?: Actor) {
     ids.length ? prisma.alert.findMany({ where: { activeKey: { in: ids.map(w7Key) } }, select: { activeKey: true, level: true } }) : [],
     techHeadText(),
     planNodeLabels(rows.map((r) => r.planNodeId)),
+    wos.length ? prisma.qmsWorkOrder.findMany({ where: { workOrderNumber: { in: wos } }, select: { workOrderNumber: true, division: true, projectName: true } }) : [],
+    planIds.length ? prisma.purchasePlan.findMany({ where: { id: { in: planIds } }, select: { id: true, title: true, status: true } }) : [],
   ])
   const partOf = new Map(parts.map((p) => [p.id, p]))
+  const woOf = new Map(woInfos.map((w) => [w.workOrderNumber, w]))
+  const planOf = new Map(purchasePlans.map((p) => [p.id, p]))
   const levelOf = new Map(alerts.flatMap((a) => (a.activeKey ? [[a.activeKey, a.level] as const] : [])))
   const user = (id: string | null) => (id ? (names.user.get(id) ?? id) : null)
   return rows.map(({ parts: links, ...t }) => {
     const mine = releases.filter((r) => r.drawingTaskId === t.id)
     const isOwner = !!viewer && !!t.ownerId && t.ownerId === viewer.userId
     const drawable = !!viewer && (viewer.isAdmin || isOwner)
+    const woInfo = woOf.get(t.workOrderNumber)
+    const resolvedTechGroup = t.techGroup ?? inferTechGroup(woInfo?.division, woInfo?.projectName)
+    const linkedPlan = t.purchasePlanId ? (planOf.get(t.purchasePlanId) ?? null) : null
     return {
       ...t,
+      techGroup: resolvedTechGroup,
+      techGroupText: resolvedTechGroup ? TECH_GROUP_TEXT[resolvedTechGroup] : null,
+      typeLabel: drawingTypeLabel(t.taskType, t.subType),
+      purchasePlan: linkedPlan,
       statusText: DRAWING_STATUS_TEXT[t.status],
       presentation: drawingPresentation({
         ...t, planDate: dateFieldDay(t.planDate), drawnDate: t.drawnDate ? dateFieldDay(t.drawnDate) : null,
@@ -470,6 +508,32 @@ export async function listTasks(filter: TaskFilter, viewer: Actor, now = new Dat
     taskStats(scope, now),
   ])
   return { rows: await describeTasks(found, now, viewer), total, stats }
+}
+
+/** 采购计划类设计任务一键生成/关联采购计划（用于下发给采购部，同时仍走发放单签收） */
+export async function ensureDrawingPurchasePlan(taskId: string, actorId: string) {
+  return drawingTx(async (tx) => {
+    const task = await lockTask(tx, taskId)
+    if (!isPurchasePlanTask(task.taskType)) throw new FlowError('只有外购件或原材料采购计划任务才能关联采购计划')
+    if (task.purchasePlanId) {
+      const existing = await tx.purchasePlan.findUnique({ where: { id: task.purchasePlanId }, select: { id: true, title: true, status: true } })
+      if (existing) return existing
+    }
+    const category = drawingTypeLabel(task.taskType, task.subType)
+    const plan = await tx.purchasePlan.create({
+      data: {
+        workOrderNumber: task.workOrderNumber,
+        title: task.componentName,
+        category,
+        planNodeId: task.planNodeId,
+        createdBy: actorId,
+        note: task.note,
+      },
+      select: { id: true, title: true, status: true },
+    })
+    await tx.drawingTask.update({ where: { id: task.id }, data: { purchasePlanId: plan.id } })
+    return plan
+  })
 }
 
 /** 单个任务（编辑、从提醒跳转） */

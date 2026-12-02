@@ -65,6 +65,26 @@ export function useWorkbenchTodoActions(options: { afterTodo: () => Promise<void
     })
   }
 
+  /** 技术部确认采购技术协议：消掉待办并自动推进采购阶段至「合同签订」 */
+  function confirmPurchaseTech(t: WorkbenchTodo) {
+    const p = t.purchaseTech
+    if (!p) return
+    Modal.confirm({
+      title: `确认技术协议：${p.workOrderNumber} · ${p.materialName}？`,
+      content: '确认后将自动通知采购员，并将该物料推进至「合同签订」阶段。',
+      okText: '确认技术协议',
+      onOk: async () => {
+        try {
+          await apiFetch(`/api/purchases/${encodeURIComponent(p.id)}/tech-confirm`, { method: 'POST', body: {} })
+          message.success('技术协议已确认，已推进至「合同签订」')
+          await afterTodo()
+        } catch (e) {
+          message.error(apiError(e))
+        }
+      },
+    })
+  }
+
   /** 发放签收、确认变更影响：打开发放单详情抽屉处理 */
   const releaseId = ref<string | null>(null)
 
@@ -83,5 +103,5 @@ export function useWorkbenchTodoActions(options: { afterTodo: () => Promise<void
     }
   }
 
-  return { sending, openSend, start, finishing, finish, finishPlanTask, releaseId, transferring, transferTo, transfer }
+  return { sending, openSend, start, finishing, finish, finishPlanTask, confirmPurchaseTech, releaseId, transferring, transferTo, transfer }
 }

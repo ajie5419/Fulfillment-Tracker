@@ -71,10 +71,26 @@ export async function clientRequest(url: string, options?: unknown, fetcher: Cli
 
 /** 供领域函数重载的实现使用：返回 unknown，不能由调用点指定响应类型。 */
 export async function sendClientRequest(url: string, options?: unknown, fetcher: ClientFetch = apiFetch): Promise<unknown> {
+  const request = options as NitroFetchOptions<string> | undefined
   try {
-    return await fetcher<unknown, string>(url, options as NitroFetchOptions<string> | undefined)
+    return await fetcher<unknown, string>(url, request)
   } catch (error) {
     if (record(error)?.name === 'AbortError') throw error
-    throw error instanceof ClientRequestError ? error : new ClientRequestError(error)
+    const failure = error instanceof ClientRequestError ? error : new ClientRequestError(error)
+    const body = record(request?.body)
+    // A task can cross its deadline while a specialist form is open. This specific
+    // rejection rolls back the write; only retry it after the user supplies a reason.
+    if (failure.code === 'SPLIT_REASON_REQUIRED' && failure.statusCode === 422 && body && typeof window !== 'undefined') {
+      const reason = window.prompt(failure.message)?.trim()
+      if (reason) {
+        try {
+          return await fetcher<unknown, string>(url, { ...request, body: { ...body, splitReason: reason } })
+        } catch (retryError) {
+          if (record(retryError)?.name === 'AbortError') throw retryError
+          throw retryError instanceof ClientRequestError ? retryError : new ClientRequestError(retryError)
+        }
+      }
+    }
+    throw failure
   }
 }

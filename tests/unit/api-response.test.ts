@@ -52,6 +52,24 @@ describe('JSON wire contract through real H3 serialization', () => {
     expect(await response.json()).toEqual({ code, data: null, message: statusCode >= 500 ? '服务暂时不可用，请稍后重试' : 'denied' })
   })
 
+  it('reports a missing purchase line and a forbidden tech confirmation through the real endpoint', async () => {
+    vi.stubGlobal('defineFlowHandler', defineFlowHandler)
+    vi.stubGlobal('routeId', () => 'line')
+    vi.stubGlobal('getRoleContext', () => ({ businessDept: 'PURCHASE', deptHeadOf: [], isAdmin: false }))
+    const findUnique = vi.fn().mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'line', workOrderNumber: 'WO', techOwnerId: 'another-user' })
+    vi.stubGlobal('prisma', { purchaseLine: { findUnique } })
+    const { default: confirm } = await import('../../server/api/purchases/[id]/tech-confirm.post')
+    const post = () => appFetch(confirm)('/api/example', { method: 'POST' })
+
+    const missing = await post()
+    expect(missing.status).toBe(404)
+    expect(await missing.json()).toMatchObject({ code: 'NOT_FOUND', data: null })
+    const denied = await post()
+    expect(denied.status).toBe(403)
+    expect(await denied.json()).toMatchObject({ code: 'FORBIDDEN', data: null })
+  })
+
   it('covers middleware rejection and missing routes before a business handler runs', async () => {
     const business = vi.fn(() => 'never')
     const response = await appFetch(defineApiHandler(business), h3.defineEventHandler(() => {

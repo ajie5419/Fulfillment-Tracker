@@ -7,11 +7,17 @@
  */
 import type { Prisma } from '@prisma/client'
 
-type Db = Pick<Prisma.TransactionClient, 'alert'>
+type Db = Pick<Prisma.TransactionClient, 'alert'> & Partial<Pick<Prisma.TransactionClient, 'reminder'>>
 
 export async function clearAlertKeys(db: Db, keys: string[]) {
   if (!keys.length) return 0
+  const active = db.reminder
+    ? await db.alert.findMany({ where: { activeKey: { in: keys }, status: 'ACTIVE' }, select: { id: true } })
+    : []
   const cleared = await db.alert.updateMany({ where: { activeKey: { in: keys }, status: 'ACTIVE' }, data: { status: 'CLEARED', activeKey: null } })
+  if (db.reminder && active.length) {
+    await db.reminder.updateMany({ where: { alertId: { in: active.map((a) => a.id) }, readAt: null }, data: { readAt: new Date() } })
+  }
   await db.alert.updateMany({ where: { activeKey: { in: keys }, status: 'CONVERTED' }, data: { activeKey: null } })
   return cleared.count
 }

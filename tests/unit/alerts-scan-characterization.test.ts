@@ -90,7 +90,16 @@ describe('alerts scan 搬移前特征', () => {
     returns('alert.update', { ...existing, level: 'RED' })
     returns('alert.updateMany', { count: 1 })
     returns('reminder.createMany', { count: 2 })
+    returns('reminder.updateMany', { count: 1 })
     expect({ result: await scanRules(now), calls: serviceCalls }).toMatchSnapshot()
+  })
+
+  it('清理未读提醒失败时回滚预警消除，允许下一轮重试', async () => {
+    returns('alert.findMany', [{ id: 'gone', activeKey: 'gone', status: 'ACTIVE' }])
+    returns('alert.updateMany', { count: 1 })
+    method('reminder.updateMany').mockRejectedValueOnce(new Error('reminder update failed'))
+    await expect(scanRules(now)).rejects.toThrow('reminder update failed')
+    expect(serviceCalls.slice(-3).map(([name]) => name)).toEqual(['transaction.begin', 'alert.updateMany', 'transaction.rollback'])
   })
 
   it('租约未获得直接跳过；查询失败向上传播', async () => {

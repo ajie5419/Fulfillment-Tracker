@@ -191,11 +191,12 @@ async function submit() {
 </script>
 
 <template>
-  <a-modal :open="open" title="新建发放单" ok-text="确认发放" :confirm-loading="submitting" width="760px" :style="{ top: '24px' }" :body-style="{ maxHeight: 'calc(100dvh - 160px)', overflowY: 'auto', paddingRight: '4px' }" @ok="submit" @cancel="emit('close')">
-    <a-form layout="vertical" class="release-form">
-      <UiSectionCard flat title="发放内容">
-        <p v-if="prefill?.label" class="task-context">{{ prefill.label }}</p>
-        <div class="field-grid">
+  <a-modal :open="open" title="新建发放单" ok-text="确认发放" :confirm-loading="submitting" width="680px" :style="{ top: '24px' }" @ok="submit" @cancel="emit('close')">
+    <a-form layout="vertical" class="ft-modal-stack release-form">
+      <div class="ft-modal-card">
+        <div class="ft-modal-sec">发放内容</div>
+        <div v-if="prefill?.label" class="task-context">{{ prefill.label }}</div>
+        <div class="ft-modal-grid">
           <a-form-item label="工单" required>
             <a-select v-model:value="form.workOrderNumber" :disabled="!!prefill?.drawingTaskId || !!workOrdersError" show-search option-filter-prop="label" placeholder="选择工单" :options="workOrders.map(w => ({ value: w.workOrderNumber, label: w.workOrderNumber + '　' + (w.projectName ?? w.customerName) }))" />
             <div v-if="workOrdersError" class="error">工单加载失败 <a-button type="link" size="small" @click="refreshWorkOrders()">重试</a-button></div>
@@ -203,18 +204,24 @@ async function submit() {
           <a-form-item label="发放类型" required>
             <a-segmented v-model:value="form.type" :options="typeEntries.map(([value, label]) => ({ value, label }))" />
           </a-form-item>
+          <a-form-item label="图纸 / 文件版本">
+            <a-input v-model:value="form.version" :maxlength="64" placeholder="如 A、B、V2（可选）" />
+          </a-form-item>
+          <a-form-item label="图纸 / 文件附件（可选）">
+            <a-upload :file-list="files" :before-upload="beforeUpload" accept=".pdf,image/jpeg,image/png,image/webp" multiple @remove="removeFile"><a-button>上传 PDF / 照片</a-button></a-upload>
+            <div class="ft-modal-hint">纸质图纸可直接登记；单文件 ≤ {{ formatUploadLimit(MAX_ATTACHMENT_BYTES) }}，最多 {{ MAX_ATTACHMENTS }} 个</div>
+          </a-form-item>
+          <a-form-item label="发放说明" required class="ft-modal-span2">
+            <a-textarea v-model:value="form.description" :rows="2" :maxlength="2000" show-count placeholder="说明发放内容；设计变更请注明修改位置与内容" />
+          </a-form-item>
         </div>
-        <p v-if="form.type === 'CHANGE'" class="muted">已开工工件将通知相关人员确认变更影响；未开工工序将暂停并等待变更确认。</p>
-        <a-form-item label="图纸 / 文件版本"><a-input v-model:value="form.version" :maxlength="64" placeholder="如 A、B、V2（可选）" /></a-form-item>
-        <a-form-item label="发放说明" required><a-textarea v-model:value="form.description" :rows="2" :maxlength="2000" show-count placeholder="说明发放内容；设计变更请注明修改位置与内容" /></a-form-item>
-        <a-form-item label="图纸 / 文件附件（可选）">
-          <a-upload :file-list="files" :before-upload="beforeUpload" accept=".pdf,image/jpeg,image/png,image/webp" multiple @remove="removeFile"><a-button>上传 PDF / 照片</a-button></a-upload>
-          <div class="muted">纸质图纸可直接登记发放。每个附件不超过 {{ formatUploadLimit(MAX_ATTACHMENT_BYTES) }}，最多 {{ MAX_ATTACHMENTS }} 个。</div>
-        </a-form-item>
-      </UiSectionCard>
-      <UiSectionCard flat :title="form.type === 'DRAWING' ? '生产明细（BOM）' : '关联生产工件'">
+        <p v-if="form.type === 'CHANGE'" class="ft-modal-hint">已开工工件将通知相关人员确认变更影响；未开工工序将暂停并等待变更确认。</p>
+      </div>
+
+      <div class="ft-modal-card">
+        <div class="ft-modal-sec">{{ form.type === 'DRAWING' ? '生产明细（BOM）' : '关联生产工件' }}</div>
         <template v-if="form.type === 'DRAWING'">
-          <p class="muted">可选。发放后按 BOM 创建或匹配生产工件；原理图、技术协议等可不附 BOM。</p>
+          <p class="ft-modal-hint bom-tip">可选。发放后按 BOM 创建或匹配生产工件；原理图、技术协议等可不附 BOM。</p>
           <ReleaseBomField :key="openSeq" ref="bomField" v-model:attached="bomAttached" v-model:blocked="bomBlocked" :work-order-number="form.workOrderNumber" />
         </template>
         <a-checkbox v-if="form.type === 'DRAWING'" v-model:checked="showExistingParts" class="existing-toggle">补充关联已有工件（补发图纸时使用）</a-checkbox>
@@ -222,9 +229,11 @@ async function submit() {
           <a-select v-model:value="form.partIds" mode="multiple" allow-clear option-filter-prop="label" :disabled="!form.workOrderNumber || !!partsError" placeholder="选择本次发放涉及的已有工件" :options="partOptions" />
           <div v-if="partsError" class="error">工件加载失败 <a-button type="link" size="small" @click="refreshParts()">重试</a-button></div>
         </a-form-item>
-        <p v-else-if="form.partIds.length" class="muted">已关联 {{ form.partIds.length }} 个已有工件，展开后可调整。</p>
-      </UiSectionCard>
-      <UiSectionCard flat title="接收范围">
+        <p v-else-if="form.partIds.length" class="ft-modal-hint">已关联 {{ form.partIds.length }} 个已有工件，展开后可调整。</p>
+      </div>
+
+      <div class="ft-modal-card">
+        <div class="ft-modal-sec">接收范围</div>
         <a-form-item label="接收人员 / 部门 / 角色" required>
           <a-select v-model:value="recipientSelection" mode="multiple" show-search option-filter-prop="label" :disabled="!!masterError" placeholder="搜索并选择人员、部门或角色，可组合选择" :options="recipientOptions" />
           <div v-if="masterError" class="error">人员加载失败 <a-button type="link" size="small" @click="refreshMaster()">重试</a-button></div>
@@ -232,26 +241,20 @@ async function submit() {
         <div class="release-summary" aria-live="polite">
           <span v-if="recipientLoading">正在核对接收范围…</span>
           <span v-else-if="recipientError" class="error">{{ recipientError }} <a-button type="link" size="small" @click="previewRecipients">重试</a-button></span>
-          <span v-else-if="recipientCount !== null">本次发放：{{ recipientCount }} 人待签收<span v-if="form.partIds.length">，另选 {{ form.partIds.length }} 个已有工件</span>。</span>
+          <span v-else-if="recipientCount !== null">本次发放：<b>{{ recipientCount }}</b> 人待签收<span v-if="form.partIds.length">，另选 {{ form.partIds.length }} 个已有工件</span>。</span>
           <span v-else>选择接收范围后显示实际签收人数。</span>
-          <div class="muted">重复人员只生成一条签收待办；按部门或角色选择时不包含发放人本人。</div>
-          <div v-if="form.type === 'DRAWING' && !bomAttached" class="muted">未附 BOM，本次不会创建生产工件。</div>
+          <div class="ft-modal-hint">重复人员只生成一条签收待办；按部门或角色选择时不包含发放人本人。</div>
+          <div v-if="form.type === 'DRAWING' && !bomAttached" class="ft-modal-hint">未附 BOM，本次不会创建生产工件。</div>
         </div>
-      </UiSectionCard>
+      </div>
     </a-form>
   </a-modal>
 </template>
 
 <style scoped>
-.release-form { display: grid; gap: 12px; }
-.release-form :deep(.ant-form-item) { margin-bottom: 14px; }
-.release-form :deep(.ft-section + .ft-section) { border-top: 1px solid var(--ft-border); padding-top: 12px; }
-.field-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
-.field-grid > * { min-width: 0; }
-.task-context { margin: 0 0 16px; font-weight: 600; }
-.muted { color: var(--ft-text-2); font-size: 12px; line-height: 1.6; }
-.error { color: var(--ft-late-text); }
-.existing-toggle { margin: 16px 0; }
-.release-summary { padding: 12px; background: var(--ft-fill); border-radius: 8px; line-height: 1.8; }
-@media (max-width: 600px) { .field-grid { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+.task-context { display: inline-flex; align-items: center; margin-bottom: 10px; padding: 3px 10px; border-radius: 6px; background: var(--ft-fill); border: 1px solid var(--card-hairline); font-size: 12.5px; font-weight: 600; color: var(--ft-text); }
+.bom-tip { margin: 0 0 8px; }
+.error { color: var(--ft-late-text); font-size: 12px; }
+.existing-toggle { margin: 10px 0 4px; display: inline-flex; }
+.release-summary { padding: 10px 12px; background: var(--ft-fill); border: 1px solid var(--card-border-subtle); border-radius: 8px; font-size: 12.5px; line-height: 1.6; }
 </style>

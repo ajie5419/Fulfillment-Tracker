@@ -1,3 +1,4 @@
+import { splitReasonField } from './split-reason'
 /** 接口请求体的 zod 片段（多个路由共用）。放在 api/ 外面，避免被当成路由。 */
 import { z } from 'zod'
 import { parseDay } from '../services/flow/dates'
@@ -22,6 +23,7 @@ export const stepFields = {
   /** 应开工日 */
   planStartDate: day.nullish(),
   /** 所属总计划节点（R14）；工单已发布总计划时新加工序必填 */
+  splitReason: splitReasonField,
   planNodeId: z.string().max(191).nullish(),
 }
 

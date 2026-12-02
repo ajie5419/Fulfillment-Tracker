@@ -187,7 +187,10 @@ const groupColumns = columns.filter((c) => c.key !== 'wo')
         </template>
         <template v-else-if="column.key === 'wo'"><WoLink :no="record.workOrderNumber" /></template>
         <template v-else-if="column.key === 'lines'">
-          <div class="muted">付款编号 {{ record.paymentNo }}</div>
+          <div class="muted">
+            <a-tag v-if="record.kind !== 'OTHER'" class="small-tag" style="margin-left: 0; margin-right: 6px">{{ record.kindText }}</a-tag>
+            付款编号 {{ record.paymentNo }}
+          </div>
           <UiStatusTag v-if="record.workOrderDeleted" tone="risk">工单已删除</UiStatusTag>
           <div v-if="!record.lines.length" class="muted">未关联物料（无供应商、规格及需求日记录）</div>
           <div v-for="l in record.lines" :key="l.id" class="line">

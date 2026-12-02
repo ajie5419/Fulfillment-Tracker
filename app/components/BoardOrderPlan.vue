@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { DAY_MS, todayDay } from '#shared/dates'
 import { PLAN_STATUS_TEXT, planDisplayState } from '#shared/plan'
+import { phaseExecutionStatus } from '#shared/status'
 import type { PlanData } from '../composables/usePlanData'
 import type { GanttRange } from './BoardPlanBranch.vue'
 
@@ -114,6 +115,9 @@ const monthTicks = computed(() => {
   return out
 })
 
+const conflictsOpen = ref(false)
+watch(() => props.wo, () => { conflictsOpen.value = false })
+
 const rulerStats = computed(() => {
   const nodes = allNodes.value
   const starts = nodes.map((n) => n.startDate ?? n.planDate).filter(Boolean).sort()
@@ -126,8 +130,19 @@ const rulerStats = computed(() => {
   if (!Number.isFinite(sMs) || !Number.isFinite(dMs) || dMs <= sMs) return null
   const totalDays = Math.max(1, Math.round((dMs - sMs) / DAY_MS))
   const usedDays = Math.max(0, Math.round((tMs - sMs) / DAY_MS))
+  const remainDays = Math.max(0, totalDays - usedDays)
+  const overDays = Math.max(0, usedDays - totalDays)
   const usedPct = Math.max(0, Math.min(100, Math.round((usedDays / totalDays) * 100)))
-  return { startDay, dueDay, todayStr, totalDays, usedDays, usedPct }
+  const donePct = totalProgress.value.pct
+  const diff = donePct - usedPct
+  const paceTone = diff >= 0 ? 'done' : diff <= -15 ? 'late' : 'risk'
+  const paceText = diff > 3
+    ? `节点完成 ${donePct}% · 领先工期进度（已过 ${usedPct}%）`
+    : diff < -3
+      ? `节点完成 ${donePct}% · 慢于工期进度（已过 ${usedPct}%）`
+      : `节点完成 ${donePct}% · 与工期进度同步（已过 ${usedPct}%）`
+  const bubbleShift = usedPct < 15 ? '0%' : usedPct > 85 ? '-100%' : '-50%'
+  return { startDay, dueDay, todayStr, shortToday: todayStr.slice(5), totalDays, usedDays, remainDays, overDays, usedPct, donePct, paceTone, paceText, bubbleShift }
 })
 
 const phaseSummaries = computed(() => {
@@ -140,7 +155,8 @@ const phaseSummaries = computed(() => {
   }
   return [...groups.value.phases.entries()].map(([phase, roots]) => {
     const pool = byPhase.get(phase) ?? roots
-    const { done, total, pct } = progressOf(pool.filter(countsForProgress))
+    const phaseProgressNodes = pool.filter(countsForProgress)
+    const { done, total, pct } = progressOf(phaseProgressNodes)
     const hasSource = published.value && pool.some((n) => n.source)
     const hasUpstream = published.value && pool.some((n) => n.upstream)
     const tone = hasSource ? 'late' : hasUpstream ? 'risk' : total > 0 && done === total ? 'done' : 'primary'
@@ -171,6 +187,7 @@ const phaseSummaries = computed(() => {
       tone,
       hasSource,
       hasUpstream,
+      execBadge: phaseExecutionStatus(phaseProgressNodes, published.value),
       bar,
       deptText: roots[0]?.deptText ?? '',
     }
@@ -213,42 +230,80 @@ const blockedChain = computed(() => {
   <p v-if="error" role="alert">工单计划加载失败 · {{ apiError(error) }} <button @click="refresh()">重试</button></p>
   <p v-else-if="!data">正在读取总计划…</p>
   <div v-else class="progress-board">
-    <!-- A1：工单摘要 + 工期时间标尺 -->
+    <!-- A1：工单摘要 + 双轨进度标尺（方案 1） -->
     <section class="root">
       <div class="heading">
-        <div class="title-group">
-          <h2>{{ data.workOrder.projectName || wo }}</h2>
-          <NuxtLink :to="mobile ? { path: '/m/plan', query: { wo } } : '/wo/' + encodeURIComponent(wo)" class="wo-link">{{ wo }}</NuxtLink>
-          <strong v-if="published && data.dateConflicts.length" class="state-pill risk">交期待核实</strong>
-          <strong v-else-if="(data.deliveryDelayDays ?? 0) > 0 && published" class="state-pill late">预计晚 {{ data.deliveryDelayDays }} 天</strong>
-          <strong v-else class="state-pill" :class="published && data.expectedDelivery ? 'done' : 'none'">{{ published && data.expectedDelivery ? '预计按期' : PLAN_STATUS_TEXT[state] }}</strong>
+        <div class="id-block">
+          <div class="title-group">
+            <h2>{{ data.workOrder.projectName || wo }}</h2>
+            <NuxtLink :to="mobile ? { path: '/m/plan', query: { wo } } : '/wo/' + encodeURIComponent(wo)" class="wo-cap">{{ wo }}</NuxtLink>
+            <strong v-if="published && data.dateConflicts.length" class="state-pill risk">交期待核实</strong>
+            <strong v-else-if="(data.deliveryDelayDays ?? 0) > 0 && published" class="state-pill late">预计晚 {{ data.deliveryDelayDays }} 天</strong>
+            <strong v-else class="state-pill" :class="published && data.expectedDelivery ? 'done' : 'none'">{{ published && data.expectedDelivery ? '预计按期' : PLAN_STATUS_TEXT[state] }}</strong>
+          </div>
+          <div v-if="data.workOrder.customerName || data.workOrder.projectManagerName" class="sub-meta">
+            <span v-if="data.workOrder.customerName">{{ data.workOrder.customerName }}</span>
+            <span v-if="data.workOrder.customerName && data.workOrder.projectManagerName" class="sep">·</span>
+            <span v-if="data.workOrder.projectManagerName">项目经理：{{ data.workOrder.projectManagerName }}</span>
+          </div>
         </div>
-        <div class="progress-num">
-          <span>节点完成 <b>{{ totalProgress.done }} / {{ totalProgress.total }}</b></span>
-          <span class="pct-pill">{{ totalProgress.pct }}%</span>
+
+        <div class="metric-dock">
+          <div class="dock-cell">
+            <span class="dk-label">合同交期</span>
+            <span class="dk-val">{{ data.workOrder.deliveryDate || '—' }}</span>
+          </div>
+          <div class="dock-cell">
+            <span class="dk-label">预计交期</span>
+            <button
+              v-if="published && data.dateConflicts.length"
+              type="button"
+              class="dk-val dk-btn risk"
+              @click="conflictsOpen = !conflictsOpen"
+            >
+              待核实 <small>{{ conflictsOpen ? '▾' : '▸' }} {{ data.dateConflicts.length }}项冲突</small>
+            </button>
+            <span v-else class="dk-val" :class="{ late: published && (data.deliveryDelayDays ?? 0) > 0 }">
+              {{ published ? (data.expectedDelivery || '—') : '发布后计算' }}
+            </span>
+          </div>
+          <div class="dock-cell">
+            <span class="dk-label">节点完成</span>
+            <span class="dk-val">
+              {{ totalProgress.done }} / {{ totalProgress.total }}
+              <span class="state-pill done">{{ totalProgress.pct }}%</span>
+            </span>
+          </div>
         </div>
       </div>
 
-      <div class="meta">
-        <span v-if="data.workOrder.customerName">客户 {{ data.workOrder.customerName }}</span>
-        <span v-if="data.workOrder.projectManagerName">项目经理 {{ data.workOrder.projectManagerName }}</span>
-        <span>合同交期 <b>{{ data.workOrder.deliveryDate || '—' }}</b></span>
-        <span>预计交期 <b :class="{ risk: published && data.dateConflicts.length, late: published && (data.deliveryDelayDays ?? 0) > 0 }">{{ published ? (data.dateConflicts.length ? '待核实' : data.expectedDelivery || '—') : '发布后计算' }}</b></span>
-        <details v-if="data.dateConflicts.length" class="review">
-          <summary>查看日期问题（{{ data.dateConflicts.length }}）</summary>
-          <ul><li v-for="c in data.dateConflicts" :key="c.nodeId + c.code + c.message">{{ c.message }}</li></ul>
-        </details>
+      <div v-if="conflictsOpen && data.dateConflicts.length" class="conflict-box" role="alert">
+        <ul>
+          <li v-for="c in data.dateConflicts" :key="c.nodeId + c.code + c.message">{{ c.message }}</li>
+        </ul>
       </div>
 
       <div v-if="rulerStats" class="ruler">
-        <div class="ruler-labels">
-          <span>开工 {{ rulerStats.startDay }}</span>
-          <span><b>今天 {{ rulerStats.todayStr }}</b>（已过 {{ rulerStats.usedDays }} / {{ rulerStats.totalDays }} 天）</span>
-          <span>合同交期 {{ rulerStats.dueDay }}</span>
+        <div class="ruler-top">
+          <span>工期与节点进度对照</span>
+          <span class="pace-text" :class="`text-${rulerStats.paceTone}`">{{ rulerStats.paceText }}</span>
         </div>
-        <div class="ruler-track">
-          <span class="ruler-fill" :style="{ width: `${rulerStats.usedPct}%` }" />
-          <span class="ruler-today" :style="{ left: `${rulerStats.usedPct}%` }" />
+        <div class="dual-stage">
+          <div class="dual-track">
+            <span class="dual-done" :class="`fill-${rulerStats.paceTone}`" :style="{ width: `${rulerStats.donePct}%` }" />
+            <span class="dual-today-pin" :style="{ left: `${rulerStats.usedPct}%` }" />
+            <span
+              class="dual-today-bubble"
+              :style="{ left: `${rulerStats.usedPct}%`, transform: `translateX(${rulerStats.bubbleShift})` }"
+            >
+              今天 {{ rulerStats.shortToday }} · 已过 {{ rulerStats.usedDays }}/{{ rulerStats.totalDays }} 天
+            </span>
+          </div>
+        </div>
+        <div class="ruler-foot">
+          <span>开工 {{ rulerStats.startDay }}</span>
+          <span v-if="rulerStats.overDays > 0" class="late">已超合同交期 <b>{{ rulerStats.overDays }} 天</b>（{{ rulerStats.dueDay }}）</span>
+          <span v-else>距合同交期还剩 <b>{{ rulerStats.remainDays }} 天</b>（{{ rulerStats.dueDay }}）</span>
         </div>
       </div>
     </section>
@@ -330,7 +385,7 @@ const blockedChain = computed(() => {
               <div class="p-name"><b>{{ p.phase || '计划节点' }}</b> <small>{{ p.done }}/{{ p.total }}</small></div>
               <div class="p-dept">{{ p.deptText }}</div>
               <div>
-                <span class="state-pill" :class="p.tone === 'primary' ? 'none' : p.tone">{{ p.hasSource ? '有延误' : p.hasUpstream ? '受影响' : p.done === p.total && p.total > 0 ? '已完成' : '按计划' }}</span>
+                <span class="state-pill" :class="p.execBadge.tone">{{ p.execBadge.text }}</span>
               </div>
               <div v-if="ganttRange" class="p-gantt">
                 <span v-for="m in monthTicks" :key="m.label" class="g-grid" :style="{ left: `${m.left}%` }" />
@@ -338,7 +393,7 @@ const blockedChain = computed(() => {
                 <span v-if="ganttRange.duePct != null" class="g-due" :style="{ left: `${ganttRange.duePct}%` }" />
                 <template v-if="p.bar">
                   <span class="bar-plan" :style="{ left: `${p.bar.planLeft}%`, width: `${p.bar.planWidth}%` }" />
-                  <span class="bar-real" :class="`fill-${p.tone}`" :style="{ left: `${p.bar.planLeft}%`, width: `${p.bar.realWidth}%` }" />
+                  <span class="bar-real" :class="`fill-${p.execBadge.tone}`" :style="{ left: `${p.bar.planLeft}%`, width: `${p.bar.realWidth}%` }" />
                 </template>
               </div>
             </summary>
@@ -363,26 +418,38 @@ const blockedChain = computed(() => {
 
 <style scoped>
 .progress-board { display: flex; flex-direction: column; gap: 12px; }
-.root { background: var(--card-surface-bg); border: 1px solid var(--card-border); border-radius: 14px; padding: 14px 18px; box-shadow: var(--card-shadow); }
-.heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.root { background: var(--card-surface-bg); border: 1px solid var(--card-border); border-radius: 14px; padding: 16px 20px; box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: 14px; }
+.heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.id-block { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .title-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-h2 { font-size: 17px; font-weight: 700; margin: 0; color: var(--ft-text); }
-.wo-link { color: var(--ft-primary-text); font-weight: 600; font-size: 13px; }
-.progress-num { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ft-text-2); font-variant-numeric: tabular-nums; }
-.pct-pill { padding: 2px 8px; border-radius: 999px; background: var(--ft-fill); border: 1px solid var(--ft-border); font-weight: 600; color: var(--ft-text); }
-.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 6px; font-size: 12.5px; color: var(--ft-text-2); font-variant-numeric: tabular-nums; }
-.meta b { color: var(--ft-text); font-weight: 600; }
-.meta b.risk, .risk { color: var(--ft-risk-text); }
-.meta b.late, .late, .reason { color: var(--ft-late-text); }
-.review summary { cursor: pointer; color: var(--ft-risk-text); font-weight: 500; font-size: 12px; }
-.review ul { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--ft-text-2); }
+h2 { font-size: 18px; font-weight: 700; margin: 0; color: var(--ft-text); letter-spacing: -0.02em; }
+.wo-cap { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 6px; background: var(--ft-fill); border: 1px solid var(--card-hairline); color: var(--ft-primary-text); font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sub-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--ft-text-3); }
+.sep { color: var(--ft-border-hover); }
 
-.ruler { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--card-border-subtle); }
-.ruler-labels { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ft-text-3); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
-.ruler-labels b { color: var(--ft-text); }
-.ruler-track { position: relative; height: 7px; border-radius: 999px; background: var(--ft-fill); border: 1px solid var(--ft-border); overflow: hidden; }
-.ruler-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ft-done); border-radius: 999px; }
-.ruler-today { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ft-text); }
+.metric-dock { display: inline-flex; align-items: stretch; flex-wrap: wrap; background: var(--ft-fill); border: 1px solid var(--card-hairline); border-radius: 10px; overflow: hidden; font-variant-numeric: tabular-nums; }
+.dock-cell { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 7px 14px; position: relative; }
+.dock-cell + .dock-cell::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 1px; background: var(--ft-border); }
+.dk-label { font-size: 11px; color: var(--ft-text-3); line-height: 1.25; }
+.dk-val { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--ft-text); line-height: 1.35; }
+.dk-btn { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.dk-btn small { font-size: 11px; font-weight: 500; }
+.risk { color: var(--ft-risk-text); }
+.late, .reason { color: var(--ft-late-text); }
+
+.conflict-box { padding: 8px 12px; background: var(--ft-risk-bg); border: 1px solid var(--ft-risk); border-radius: 8px; font-size: 12px; color: var(--ft-text-2); }
+.conflict-box ul { margin: 0; padding-left: 16px; }
+
+.ruler { padding-top: 12px; border-top: 1px solid var(--card-border-subtle); display: flex; flex-direction: column; gap: 8px; font-variant-numeric: tabular-nums; }
+.ruler-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 11.5px; color: var(--ft-text-3); }
+.pace-text { font-weight: 500; }
+.dual-stage { padding-top: 22px; }
+.dual-track { position: relative; height: 9px; border-radius: 999px; background: var(--ft-fill); border: 1px solid var(--ft-border); }
+.dual-done { position: absolute; left: 0; top: -1px; bottom: -1px; border-radius: 999px; transition: width 0.25s ease; }
+.dual-today-pin { position: absolute; top: -4px; bottom: -4px; width: 2px; border-radius: 2px; background: var(--ft-text); }
+.dual-today-bubble { position: absolute; bottom: 15px; background: var(--ft-text); color: var(--ft-card-bg); font-size: 10.5px; font-weight: 500; padding: 2px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
+.ruler-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 11.5px; color: var(--ft-text-3); }
+.ruler-foot b { color: var(--ft-text); font-weight: 600; }
 
 .pipeline { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 .stage-card { text-align: left; background: var(--card-surface-bg); border: 1px solid var(--card-hairline); border-radius: 11px; padding: 10px 11px; box-shadow: var(--card-shadow); cursor: pointer; display: flex; flex-direction: column; gap: 6px; transition: border-color 0.14s, box-shadow 0.14s, transform 0.14s; }
@@ -398,6 +465,7 @@ h2 { font-size: 17px; font-weight: 700; margin: 0; color: var(--ft-text); }
 .fill-late { background: var(--ft-late); }
 .fill-risk { background: var(--ft-risk); }
 .fill-primary { background: var(--ft-primary); }
+.fill-none { background: var(--ft-border-hover); }
 .text-done { color: var(--ft-done-text); }
 .text-late { color: var(--ft-late-text); }
 .text-risk { color: var(--ft-risk-text); }
@@ -432,12 +500,12 @@ h2 { font-size: 17px; font-weight: 700; margin: 0; color: var(--ft-text); }
 .arrow { color: var(--ft-text-3); font-weight: 700; }
 .clean-tip { font-size: 12.5px; color: var(--ft-text-3); padding: 8px 0; }
 
-.gantt-head { display: grid; grid-template-columns: minmax(170px, 28%) 82px 92px minmax(180px, 1fr); gap: 8px; padding: 8px 12px; font-size: 11.5px; font-weight: 600; color: var(--ft-text-3); background: var(--ft-fill); border-bottom: 1px solid var(--card-border-subtle); }
+.gantt-head { display: grid; grid-template-columns: minmax(160px, 26%) 76px 128px minmax(180px, 1fr); gap: 8px; padding: 8px 12px; font-size: 11.5px; font-weight: 600; color: var(--ft-text-3); background: var(--ft-fill); border-bottom: 1px solid var(--card-border-subtle); }
 .months { position: relative; height: 16px; }
 .tick { position: absolute; top: 0; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .phase { border-bottom: 1px solid var(--card-border-subtle); }
 .phase:last-child { border-bottom: none; }
-.phase > summary { display: grid; grid-template-columns: minmax(170px, 28%) 82px 92px minmax(180px, 1fr); align-items: center; gap: 8px; padding: 9px 12px; cursor: pointer; list-style: none; font-size: 13px; }
+.phase > summary { display: grid; grid-template-columns: minmax(160px, 26%) 76px 128px minmax(180px, 1fr); align-items: center; gap: 8px; padding: 9px 12px; cursor: pointer; list-style: none; font-size: 13px; }
 .phase > summary:hover { background: color-mix(in srgb, var(--ft-fill) 65%, transparent); }
 .p-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .p-name::before { content: '▸'; font-size: 11px; color: var(--ft-text-3); }
@@ -452,7 +520,8 @@ h2 { font-size: 17px; font-weight: 700; margin: 0; color: var(--ft-text); }
 .bar-plan { position: absolute; top: 3px; height: 12px; border-radius: 4px; background: var(--ft-fill); border: 1px solid var(--ft-border); }
 .bar-real { position: absolute; top: 5px; height: 8px; border-radius: 4px; }
 
-.state-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; white-space: nowrap; }
+.state-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.state-pill.primary { background: var(--ft-primary-bg); color: var(--ft-primary-text); }
 .state-pill.risk { background: var(--ft-risk-bg); color: var(--ft-risk-text); }
 .state-pill.late { background: var(--ft-late-bg); color: var(--ft-late-text); }
 .state-pill.done { background: var(--ft-done-bg); color: var(--ft-done-text); }

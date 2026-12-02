@@ -7,6 +7,7 @@
  *   viewOnly = true（项目计划页）：只看；任务负责人仍能在这里标完成 / 撤销（待办会跳过来）。
  * 后端各接口自己再校验权限，这里只决定显示。
  */
+import { SPLIT_REASON_LIMIT } from '#shared/plan-split'
 import dayjs, { type Dayjs } from 'dayjs'
 import { factoryDay } from '#shared/mobile-todo'
 import { isPlanStartLate } from '#shared/plan-validation'
@@ -39,7 +40,7 @@ const splitItems = computed<{ key: SplitKey; label: string }[]>(() => {
   const n = props.node
   const items: { key: SplitKey; label: string }[] = []
   if (n.dept === 'TECH' && c.drawing) items.push({ key: 'drawing', label: '＋ 新建设计任务' })
-  if (n.dept === 'PURCHASE' && c.purchase) items.push({ key: 'purchase', label: '＋ 新建采购行' })
+  if (n.dept === 'PURCHASE' && c.purchase) items.push({ key: 'purchase', label: '＋ 新建物料采购' })
   if (n.dept === 'PRODUCTION' && c.route) items.push({ key: 'steps', label: '＋ 关联已有工序 / 外协' })
   if (n.dept === 'PRODUCTION' && c.kitting) items.push({ key: 'assembly', label: '＋ 新建装配节点' })
   return items
@@ -51,14 +52,18 @@ const splitOptions = computed(() => [
 ])
 const directTask = computed(() => taskKind.value === 'drawing' || taskKind.value === 'task')
 const savingTask = ref(false)
+const splitReason = ref('')
+const splitOverdue = ref(false)
 const taskStart = ref<string | null>()
 const taskFinish = computed({ get: () => taskForm.planDate?.format('YYYY-MM-DD'), set: (value: string | null | undefined) => { taskForm.planDate = value ? dayjs(value) : undefined } })
 function openSplit() {
+  splitReason.value = ''
+  splitOverdue.value = !!props.node.splitDeadline && Date.now() >= Date.parse(props.node.splitDeadline)
   openTask(null)
   taskKind.value = splitOptions.value[0]?.value ?? 'task'
   taskStart.value = props.node.startDate
 }
-const presetNode = computed(() => ({ id: props.node.id, planDate: props.node.planDate }))
+const presetNode = computed(() => ({ id: props.node.id, planDate: props.node.planDate, splitReason: splitReason.value.trim() || undefined }))
 const recordOpen = ref<'drawing' | 'purchase' | 'assembly' | null>(null)
 function onSplit(key: SplitKey) {
   if (key === 'steps') return openSteps()
@@ -92,6 +97,10 @@ const ownerOptions = computed(() =>
 const taskLate = computed(() => !!taskForm.planDate && taskForm.planDate.format('YYYY-MM-DD') > props.node.planDate)
 async function saveTask() {
   if (savingTask.value) return
+  if (!taskEditing.value && props.node.splitDeadline && Date.now() >= Date.parse(props.node.splitDeadline)) {
+    splitOverdue.value = true
+    if (!splitReason.value.trim()) return message.warning('已过分解截止时间，请填写追加原因')
+  }
   if (!directTask.value && taskKind.value !== 'task' && taskKind.value !== 'drawing') {
     taskOpen.value = false
     return onSplit(taskKind.value)
@@ -105,8 +114,8 @@ async function saveTask() {
   savingTask.value = true
   const ok = await act(
     () => taskKind.value === 'drawing'
-      ? send('/api/drawings', { method: 'POST', body: { workOrderNumber: props.wo, planNodeId: props.node.id, componentName: body.name, ownerId: body.ownerId, startDate: taskStart.value ?? null, planDate: body.planDate, note: body.note, partIds: [], needsCustomerConfirm: false } })
-      : (t ? send(`/api/plan/tasks/${t.id}`, { method: 'PATCH', body }) : send(`/api/plan/nodes/${props.node.id}/tasks`, { method: 'POST', body })),
+      ? send('/api/drawings', { method: 'POST', body: { workOrderNumber: props.wo, planNodeId: props.node.id, componentName: body.name, ownerId: body.ownerId, startDate: taskStart.value ?? null, planDate: body.planDate, note: body.note, partIds: [], needsCustomerConfirm: false, splitReason: splitReason.value || undefined } })
+      : (t ? send(`/api/plan/tasks/${t.id}`, { method: 'PATCH', body }) : send(`/api/plan/nodes/${props.node.id}/tasks`, { method: 'POST', body: { ...body, splitReason: splitReason.value || undefined } })),
     t ? '已保存' : '已分解并指派责任人',
   )
   savingTask.value = false
@@ -163,7 +172,7 @@ async function openSteps() {
 const stepNew = computed(() => stepPicked.value.filter((id) => stepList.value.find((x) => x.id === id)?.planNodeId !== props.node.id))
 async function saveSteps() {
   if (!stepNew.value.length) return message.warning('请勾选要挂到这个节点的工序')
-  const ok = await act(() => send(`/api/plan/nodes/${props.node.id}/steps`, { method: 'POST', body: { stepIds: stepNew.value } }), (r) => `已关联 ${r.linked} 道工序`)
+  const ok = await act(() => send(`/api/plan/nodes/${props.node.id}/steps`, { method: 'POST', body: { stepIds: stepNew.value, splitReason: splitReason.value || undefined } }), (r) => `已关联 ${r.linked} 道工序`)
   if (ok) stepsOpen.value = false
 }
 const stepColumns = [
@@ -238,6 +247,9 @@ const stepSelection = computed(() => ({
           <a-select v-model:value="taskKind" :options="splitOptions" :disabled="savingTask" />
           <div class="muted" v-if="taskKind === 'drawing'">保存后显示在本节点、设计任务和责任人的工作台；图纸关联、客户确认要求可在设计任务中补充。</div>
           <div class="muted" v-else-if="taskKind === 'task'">用于会议、资料整理等辅助工作，不进入设计、采购等专项流程。</div>
+        </a-form-item>
+        <a-form-item v-if="!taskEditing && splitOverdue" label="追加原因" required>
+          <a-textarea v-model:value="splitReason" :maxlength="SPLIT_REASON_LIMIT" placeholder="说明为什么在分解截止后录入" />
         </a-form-item>
         <template v-if="directTask">
         <a-form-item label="任务名称" required><a-input v-model:value="taskForm.name" :maxlength="191" placeholder="如：坡口加工、BOM 编制" /></a-form-item>

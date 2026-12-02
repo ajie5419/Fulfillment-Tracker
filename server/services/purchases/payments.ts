@@ -6,12 +6,12 @@
  * 状态只有财务（设置页"人员与角色"里的 财务）或管理员能改，可附一句处理意见。
  * 列表按影响排序（comparePayments）：没付的在前 → 卡交期的在前 → 离需求日最近的在前。
  */
-import type { PaymentStatus, Prisma } from '@prisma/client'
+import type { PaymentKind, PaymentStatus, Prisma } from '@prisma/client'
 import { prisma } from '../../utils/prisma'
 import { recordAudit } from '../audit/record'
 import { FlowError, FlowForbidden } from '../flow/errors'
 import { loadNames } from '../flow/names'
-import { MAX_PAYMENT_LINES, PAYMENT_STATUS_TEXT, comparePayments, lineProgress, num } from './constants'
+import { MAX_PAYMENT_LINES, PAYMENT_KIND_TEXT, PAYMENT_STATUS_TEXT, comparePayments, lineProgress, num } from './constants'
 
 export interface Actor {
   userId: string
@@ -22,6 +22,7 @@ export interface NewPaymentInput {
   purchaseLineIds: string[]
   amount: number
   requestDate: Date
+  kind?: PaymentKind
   blocksDelivery: boolean
   note?: string | null
 }
@@ -49,12 +50,14 @@ export async function workOrderOfLines(ids: string[]): Promise<string> {
 export async function createPayment(input: NewPaymentInput, requesterId: string) {
   const workOrderNumber = await workOrderOfLines(input.purchaseLineIds)
   const ids = [...new Set(input.purchaseLineIds)]
+  const kind: PaymentKind = input.kind ?? 'OTHER'
   return prisma.$transaction(async tx => {
     const result = await tx.paymentRequest.create({
       data: {
         workOrderNumber,
         amount: input.amount,
         requestDate: input.requestDate,
+        kind,
         blocksDelivery: input.blocksDelivery,
         note: input.note?.trim() || null,
         requesterId,
@@ -62,7 +65,19 @@ export async function createPayment(input: NewPaymentInput, requesterId: string)
       },
       select: { id: true },
     })
-    await recordAudit(tx, { action: 'payment.create', entityType: 'PaymentRequest', entityId: result.id, actorId: requesterId, metadata: { status: 'PENDING', amount: input.amount } })
+    // 申请付款时按款项类型自动推进关联采购行阶段（跳过处于技术对接中或更靠后阶段的行）
+    if (kind === 'PREPAYMENT') {
+      await tx.purchaseLine.updateMany({
+        where: { id: { in: ids }, status: 'OPEN', stage: { in: ['PLAN_RECEIVED', 'CONTRACT_REVIEW', 'CONTRACT_SIGNED'] } },
+        data: { stage: 'PREPAYMENT' },
+      })
+    } else if (kind === 'DELIVERY_PAYMENT') {
+      await tx.purchaseLine.updateMany({
+        where: { id: { in: ids }, status: 'OPEN', stage: { in: ['PLAN_RECEIVED', 'CONTRACT_REVIEW', 'CONTRACT_SIGNED', 'PREPAYMENT', 'PRODUCTION'] } },
+        data: { stage: 'DELIVERY_PAYMENT' },
+      })
+    }
+    await recordAudit(tx, { action: 'payment.create', entityType: 'PaymentRequest', entityId: result.id, actorId: requesterId, metadata: { status: 'PENDING', kind, amount: input.amount } })
     return result
   })
 }
@@ -83,6 +98,15 @@ export async function setPaymentStatus(id: string, status: PaymentStatus, note: 
       await tx.purchaseLine.updateMany({
         where: { delayReason: 'PAYMENT', payments: { some: { paymentId: id }, none: { payment: { status: { not: 'PAID' } } } } },
         data: { delayReason: null, delayNote: null },
+      })
+      // 付款完成联动推进采购阶段：预付款 → 生产中；付款提货 → 已发货（当无其他未付款申请阻塞时）
+      await tx.purchaseLine.updateMany({
+        where: { status: 'OPEN', stage: 'PREPAYMENT', payments: { some: { paymentId: id }, none: { payment: { status: { not: 'PAID' } } } } },
+        data: { stage: 'PRODUCTION' },
+      })
+      await tx.purchaseLine.updateMany({
+        where: { status: 'OPEN', stage: 'DELIVERY_PAYMENT', payments: { some: { paymentId: id }, none: { payment: { status: { not: 'PAID' } } } } },
+        data: { stage: 'SHIPPED' },
       })
     }
     await recordAudit(tx, { action: 'payment.status', entityType: 'PaymentRequest', entityId: id, actorId: actor.userId, metadata: { status } })
@@ -179,6 +203,8 @@ export async function listPayments(filter: PaymentFilter, viewer: Actor, now = n
       workOrderNumber: r.workOrderNumber,
       amount: !filter.amountVisible || filter.amountVisible(r.workOrderNumber) ? num(r.amount) : null,
       requestDate: r.requestDate,
+      kind: r.kind,
+      kindText: PAYMENT_KIND_TEXT[r.kind],
       blocksDelivery: r.blocksDelivery,
       status: r.status,
       statusText: PAYMENT_STATUS_TEXT[r.status],

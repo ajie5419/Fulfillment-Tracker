@@ -1,3 +1,4 @@
+import { recordSplit } from '../plan/split-submission'
 /**
  * 齐套（R12）：装配节点的增删改、节点清单（工件 + 关键物料）、齐套率、缺件清单（卡在哪一步）。
  *
@@ -17,6 +18,7 @@ import { DAY_MS, type RuleThreshold, alertKey, dateFieldDay, dayDiff, shanghaiDa
 import { OPEN_DRAWING_STATUSES } from '../drawings/constants'
 import { FlowError, FlowForbidden } from '../flow/errors'
 import { loadNames } from '../flow/names'
+import { PURCHASE_STAGE_TEXT } from '../../../shared/purchases'
 import { PURCHASE_STATUS_TEXT, num, todayDate } from '../purchases/constants'
 import { planNodeLabels, planWarning, resolvePlanNode } from '../plan/links'
 import {
@@ -45,6 +47,7 @@ export interface Actor {
 }
 
 export interface NodeInput {
+  splitReason?: string
   name: string
   needDate: Date
   /** 所属总计划节点（R14） */
@@ -160,6 +163,7 @@ export async function createNode(input: NewNodeInput, actor: Actor) {
     await assertOwner(tx, input.ownerId)
     await assertItems(tx, wo.workOrderNumber, partIds, purchaseIds)
     const link = await resolvePlanNode(tx, wo.workOrderNumber, input.planNodeId, { creating: true })
+    await recordSplit(tx, link.value, actor.userId, input.splitReason, input.name)
     // 不填排序时排在该工单最后
     const sortOrder =
       input.sortOrder ?? ((await tx.assemblyNode.aggregate({ where: { workOrderNumber: wo.workOrderNumber }, _max: { sortOrder: true } }))._max.sortOrder ?? 0) + 1
@@ -191,6 +195,7 @@ export async function updateNode(id: string, input: Partial<NodeInput>, actor: A
     if (input.name !== undefined) data.name = input.name.trim()
     if (input.needDate !== undefined) data.needDate = input.needDate
     const link = await resolvePlanNode(tx, old.workOrderNumber, input.planNodeId, { creating: false, oldNodeId: old.planNodeId })
+    await recordSplit(tx, link.value, actor.userId, input.splitReason, input.name ?? old.name, old.planNodeId)
     if (link.value !== undefined) data.planNodeId = link.value
     if (input.ownerId !== undefined) {
       await assertOwner(tx, input.ownerId)
@@ -293,7 +298,7 @@ export async function loadKits(nodes: NodeWithLinks[], now: Date): Promise<Map<s
     lineIds.length
       ? prisma.purchaseLine.findMany({
           where: { id: { in: lineIds } },
-          select: { id: true, materialName: true, spec: true, quantity: true, unit: true, status: true, needDate: true, promisedDate: true, supplierName: true },
+          select: { id: true, materialName: true, spec: true, quantity: true, unit: true, status: true, stage: true, needDate: true, promisedDate: true, supplierName: true },
         })
       : [],
   ])
@@ -369,7 +374,7 @@ export async function loadKits(nodes: NodeWithLinks[], now: Date): Promise<Map<s
         id: l.id,
         name: lineName(l),
         stage: m.text,
-        reason: PURCHASE_STATUS_TEXT[l.status],
+        reason: l.status === 'OPEN' ? PURCHASE_STAGE_TEXT[l.stage] : PURCHASE_STATUS_TEXT[l.status],
         reasonCode: 'NOT_ARRIVED',
         detail: [qty != null ? `${qty}${l.unit ?? ''}` : '', l.supplierName ?? ''].filter(Boolean).join(' · ') || null,
         needDate: dateFieldDay(l.needDate),
@@ -495,7 +500,7 @@ export async function nodeOptions(workOrderNumber: string) {
       where: { workOrderNumber },
       orderBy: [{ needDate: 'asc' }, { createdAt: 'asc' }],
       take: 1000,
-      select: { id: true, materialName: true, spec: true, status: true, needDate: true },
+      select: { id: true, materialName: true, spec: true, status: true, stage: true, needDate: true },
     }),
   ])
   return {
@@ -504,7 +509,7 @@ export async function nodeOptions(workOrderNumber: string) {
       id: l.id,
       label: `${l.spec ? `${l.materialName}（${l.spec}）` : l.materialName} · 需求 ${dateFieldDay(l.needDate)}`,
       status: l.status,
-      statusText: PURCHASE_STATUS_TEXT[l.status],
+      statusText: l.status === 'CANCELLED' ? PURCHASE_STATUS_TEXT.CANCELLED : PURCHASE_STAGE_TEXT[l.stage],
     })),
   }
 }

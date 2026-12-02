@@ -57,7 +57,7 @@ watch([pending, restoring, changingPage], async ([loading, restore, changing]) =
     <div class="m-list">
       <MCard v-for="r in rows" :key="r.id" :tone="toneOfVant(PURCHASE_PROGRESS_TYPE[r.progressText])" link @click="navigateTo(`/m/arrival?id=${encodeURIComponent(r.id)}`)">
         <div class="m-row">
-          <van-tag :type="PURCHASE_PROGRESS_TYPE[r.progressText] ?? 'default'">{{ r.progressText }}</van-tag>
+          <van-tag :type="PURCHASE_PROGRESS_TYPE[r.progressText] ?? 'default'">{{ r.stageText || r.progressText }}</van-tag>
           <van-tag v-if="r.blockedByPayment && r.status === 'OPEN'" type="primary" plain>卡付款</van-tag>
           <span v-if="r.lateDays" class="late m-text-late">晚 {{ r.lateDays }} 天</span>
         </div>

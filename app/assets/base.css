@@ -234,3 +234,129 @@ html, body { margin: 0; background: var(--ft-page-bg); color: var(--ft-text); fo
 /* 卡片内的工具栏：左边状态切换，右边搜索 / 次要筛选 / 显示方式，一行放不下时自动换行 */
 .ft-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 14px; }
 .ft-toolbar-left, .ft-toolbar-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* ───── 全站弹窗统一质感（方案 1：双列分组托盘风格，覆盖所有 <a-modal>） ───── */
+.ant-modal:not(.ant-modal-confirm) .ant-modal-content {
+  padding: 0;
+  border-radius: 16px;
+  border: 1px solid var(--card-hairline);
+  background: var(--card-surface-bg);
+  overflow: hidden;
+  box-shadow: 0 20px 48px color-mix(in srgb, var(--ft-text) 12%, transparent), 0 2px 6px color-mix(in srgb, var(--ft-text) 5%, transparent);
+}
+.ant-modal:not(.ant-modal-confirm) .ant-modal-header {
+  margin: 0;
+  padding: 16px 20px 14px;
+  background: var(--card-surface-bg);
+  border-bottom: 1px solid var(--card-border-subtle);
+}
+.ant-modal:not(.ant-modal-confirm) .ant-modal-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ft-text);
+  letter-spacing: -0.01em;
+}
+.ant-modal:not(.ant-modal-confirm) .ant-modal-close {
+  top: 13px;
+  inset-inline-end: 14px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--ft-text-3);
+}
+.ant-modal:not(.ant-modal-confirm) .ant-modal-close:hover {
+  background: var(--ft-fill);
+  color: var(--ft-text);
+}
+.ant-modal:not(.ant-modal-confirm) .ant-modal-body {
+  padding: 14px 16px;
+  background: var(--card-tray-bg);
+  max-height: min(74vh, 720px);
+  overflow-y: auto;
+}
+.ant-modal:not(.ant-modal-confirm) .ant-modal-footer {
+  margin: 0;
+  padding: 12px 20px;
+  background: var(--card-surface-bg);
+  border-top: 1px solid var(--card-border-subtle);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ant-modal:not(.ant-modal-confirm) .ant-modal-footer .ant-btn {
+  border-radius: 8px;
+  font-weight: 500;
+}
+.ant-modal:not(.ant-modal-confirm) .ant-modal-footer .ant-btn-primary:not(:disabled):not(.ant-btn-dangerous) {
+  background: var(--btn-ink-surface);
+  background-clip: padding-box;
+  border-color: var(--ft-text);
+  color: var(--ft-card-bg);
+  box-shadow: var(--btn-ink-shadow);
+}
+.ant-modal:not(.ant-modal-confirm) .ant-modal-footer .ant-btn-primary:not(:disabled):not(.ant-btn-dangerous):hover {
+  background: var(--btn-ink-surface-hover);
+  border-color: var(--ft-text);
+  color: var(--ft-card-bg);
+}
+.ant-modal:not(.ant-modal-confirm) .ant-form-item { margin-bottom: 12px; }
+.ant-modal:not(.ant-modal-confirm) .ant-form-item:last-child { margin-bottom: 0; }
+.ant-modal:not(.ant-modal-confirm) .ant-form-item-label > label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ft-text-2);
+}
+.ant-modal:not(.ant-modal-confirm) .ant-form-vertical .ant-form-item-label { padding-bottom: 4px; }
+.ant-modal:not(.ant-modal-confirm) .ant-modal-body > .ant-form:not(.ft-modal-stack) {
+  background: var(--card-surface-bg);
+  border: 1px solid var(--card-hairline);
+  border-radius: var(--card-radius-inner);
+  box-shadow: var(--card-shadow);
+  padding: 14px 16px;
+}
+
+/* 方案 1 弹窗内分组卡片与双列网格 */
+.ft-modal-stack { display: flex; flex-direction: column; gap: 10px; }
+.ft-modal-card {
+  background: var(--card-surface-bg);
+  border: 1px solid var(--card-hairline);
+  border-radius: var(--card-radius-inner);
+  box-shadow: var(--card-shadow);
+  padding: 12px 14px;
+}
+.ft-modal-sec {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ft-text-3);
+  letter-spacing: 0.02em;
+  margin-bottom: 10px;
+}
+.ft-modal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+.ft-modal-span2 { grid-column: 1 / -1; }
+.ft-modal-fold {
+  background: var(--card-surface-bg);
+  border: 1px dashed var(--ft-border-hover);
+  border-radius: var(--card-radius-inner);
+  overflow: hidden;
+}
+.ft-modal-fold > summary {
+  padding: 9px 14px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ft-text-2);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+.ft-modal-fold > summary::-webkit-details-marker { display: none; }
+.ft-modal-fold > summary::before { content: '▸'; margin-right: 6px; color: var(--ft-text-3); }
+.ft-modal-fold[open] > summary::before { content: '▾'; }
+.ft-modal-fold[open] > summary { border-bottom: 1px solid var(--card-border-subtle); }
+.ft-modal-fold-body { padding: 12px 14px; }
+.ft-modal-hint { color: var(--ft-text-3); font-size: 11.5px; margin-top: 3px; line-height: 1.4; }
+@media (max-width: 640px) {
+  .ft-modal-grid { grid-template-columns: minmax(0, 1fr); }
+}

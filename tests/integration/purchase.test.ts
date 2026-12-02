@@ -306,7 +306,7 @@ describe.skipIf(!DB)('关键物料到货与付款（R10）', () => {
     await expect(s.imp.importPurchases(await s.imp.buildTemplate(), 'u-buyer', canSee)).rejects.toThrow('没有数据')
   })
 
-  it('QMS 进货检验（INCOMING）：恰好一条对上 → 自动到货；多条 / 供应商不同不自动；每条只处理一次；不进外协"待确认匹配"', async () => {
+  it('QMS 进货检验（INCOMING）：唯一匹配后跟进检验，合格结案才入库；多条或不同供应商不自动；不进外协"待确认匹配"', async () => {
     await db.paymentRequest.deleteMany()
     await db.purchaseLine.deleteMany()
     const { part } = await makePart() // 工单下有工件：外协返厂匹配会处理这个工单的报检
@@ -314,7 +314,14 @@ describe.skipIf(!DB)('关键物料到货与付款（R10）', () => {
     await incomingInspection('INS-1')
     const r = await s.incoming.matchIncomingInspections()
     expect(r).toEqual([{ inspectionId: 'INS-1', result: 'MATCHED', purchaseLineId: brg.id }])
-    expect(await db.purchaseLine.findUniqueOrThrow({ where: { id: brg.id } })).toMatchObject({ status: 'ARRIVED', arrivalSource: 'QMS_INSPECTION', qmsInspectionId: 'INS-1', arrivedBy: null, arrivedDate: today() })
+    const matchedLine = () => db.purchaseLine.findUniqueOrThrow({ where: { id: brg.id } })
+    expect(await matchedLine()).toMatchObject({ status: 'OPEN', stage: 'ARRIVED_INSPECTING', arrivedDate: null })
+    await db.qmsInspection.update({ where: { id: 'INS-1' }, data: { status: 'INSPECTING', inspectionResult: 'FAIL' } })
+    await s.incoming.matchIncomingInspections()
+    expect(await matchedLine()).toMatchObject({ status: 'OPEN', stage: 'UNQUALIFIED_REWORK', arrivedDate: null })
+    await db.qmsInspection.update({ where: { id: 'INS-1' }, data: { status: 'CLOSED', inspectionResult: 'PASS', closedAt: new Date() } })
+    await s.incoming.matchIncomingInspections()
+    expect(await matchedLine()).toMatchObject({ status: 'ARRIVED', stage: 'QUALIFIED_STORED', arrivalSource: 'QMS_INSPECTION', qmsInspectionId: 'INS-1', arrivedBy: null, arrivedDate: today() })
     // 幂等：再跑不重复处理
     expect(await s.incoming.matchIncomingInspections()).toEqual([])
     // 进货检验不是外协返厂：不进"待确认匹配"
@@ -347,7 +354,7 @@ describe.skipIf(!DB)('关键物料到货与付款（R10）', () => {
     await incomingInspection('INS-4', { partName: '密封件', supplierId: 'S-BRG' })
     await incomingInspection('INS-5', { partName: '密封件', supplierId: 'S-HYD', category: null, status: 'CANCELLED' })
     expect(await s.incoming.matchIncomingInspections()).toEqual([{ inspectionId: 'INS-4', result: 'NO_CANDIDATE' }])
-    await incomingInspection('INS-6', { partName: '密封件', supplierId: 'S-HYD', category: null })
+    await incomingInspection('INS-6', { partName: '密封件', supplierId: 'S-HYD', category: null, status: 'CLOSED', inspectionResult: 'PASS' })
     expect(await s.incoming.matchIncomingInspections()).toEqual([{ inspectionId: 'INS-6', result: 'MATCHED', purchaseLineId: hyd.id }])
     // 别的工单（没有采购行）的进货检验不处理、不记录
     await incomingInspection('INS-7', { workOrderNumber: 'WO-ELSEWHERE', workOrderNumbers: ['WO-ELSEWHERE'] })
@@ -519,7 +526,11 @@ describe.skipIf(!DB)('关键物料到货与付款（R10）', () => {
     await line({ materialName: '自动到货件', partId: p5.part.id, supplierId: 'S-BRG' })
     await incomingInspection('INS-READY', { partName: '自动到货件' })
     await s.incoming.matchIncomingInspections()
-    expect(await db.todo.count({ where: { refType: 'part', refId: p5.part.id, status: 'OPEN', ownerId: 'u-out' } })).toBe(1)
+    const readyForInspectedPart = () => db.todo.count({ where: { refType: 'part', refId: p5.part.id, status: 'OPEN', ownerId: 'u-out' } })
+    expect(await readyForInspectedPart()).toBe(0)
+    await db.qmsInspection.update({ where: { id: 'INS-READY' }, data: { status: 'CLOSED', inspectionResult: 'PASS', closedAt: new Date() } })
+    await s.incoming.matchIncomingInspections()
+    expect(await readyForInspectedPart()).toBe(1)
     // 同一工件的最后两项同时确认：恰好发一条（不会因为事务快照谁都不发，也不会发两条）
     for (let round = 0; round < 3; round++) {
       const p6 = await makePart('u-out')

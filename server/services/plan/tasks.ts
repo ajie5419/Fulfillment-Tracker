@@ -1,3 +1,4 @@
+import { recordSplit } from './split-submission'
 /**
  * 部门计划二次分解（zhao 10-22 确认）：总计划发布后，各部门在节点下分解部门任务。
  *   设计任务 / 采购行 / 工序 / 装配节点照旧用原来的记录（挂节点），这里只管它们覆盖不到的"其他任务"（plan_task）和"把工序挂到节点"。
@@ -18,6 +19,7 @@ import { clearAlertKeys } from '../alerts/clear'
 type Tx = Prisma.TransactionClient
 
 export interface PlanTaskInput {
+  splitReason?: string
   name: string
   ownerId: string
   planDate: Date
@@ -52,6 +54,7 @@ export async function createPlanTask(nodeId: string, input: PlanTaskInput, actor
     const node = await tx.planNode.findUnique({ where: { id: nodeId }, select: { id: true, workOrderNumber: true, name: true, planDate: true } })
     if (!node) throw new FlowError('总计划节点不存在')
     await assertUser(tx, input.ownerId)
+    await recordSplit(tx, node.id, actorId, input.splitReason, input.name)
     const task = await tx.planTask.create({
       data: {
         workOrderNumber: node.workOrderNumber,
@@ -135,13 +138,15 @@ export async function transferPlanTaskOwner(tx: Tx, id: string, toUserId: string
  * 把工序挂到节点（节点"分解"里的"挂工序"）：只能挂同一工单的工序；已挂别的节点的改挂到这个节点。
  * 工序日期晚于节点照样挂（总计划里标红）。
  */
-export async function linkStepsToNode(nodeId: string, stepIds: string[]) {
+export async function linkStepsToNode(nodeId: string, stepIds: string[], actorId?: string, splitReason?: string) {
   return prisma.$transaction(async (tx) => {
     const node = await tx.planNode.findUnique({ where: { id: nodeId }, select: { id: true, workOrderNumber: true } })
     if (!node) throw new FlowError('总计划节点不存在')
     const ids = [...new Set(stepIds)]
-    const steps = await tx.routeStep.findMany({ where: { id: { in: ids } }, select: { id: true, part: { select: { workOrderNumber: true } } } })
+    const steps = await tx.routeStep.findMany({ where: { id: { in: ids } }, select: { id: true, planNodeId: true, seq: true, part: { select: { name: true, workOrderNumber: true } } } })
     if (steps.length !== ids.length || steps.some((s) => s.part.workOrderNumber !== node.workOrderNumber)) throw new FlowError('有工序不存在或不属于该工单')
+    const added = steps.filter(s => s.planNodeId !== nodeId)
+    await recordSplit(tx, nodeId, actorId, splitReason, added.map(step => `${step.part.name} · 第 ${step.seq} 道工序`))
     const r = await tx.routeStep.updateMany({ where: { id: { in: ids } }, data: { planNodeId: node.id } })
     await clearAlertKeys(tx, [w9SplitKey(node.id)])
     return { linked: r.count }

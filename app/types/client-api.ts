@@ -25,6 +25,7 @@ export interface ClientApi {
   '/api/dev/sync': { POST: Endpoint<typeof import('../../server/api/dev/sync.post').default, never, never> }
   '/api/drawings/:id/confirm': { POST: Endpoint<typeof import('../../server/api/drawings/[id]/confirm.post').default, z.input<typeof import('../../server/schemas/drawings').confirmBody>, never> }
   '/api/drawings/:id/drawn': { POST: Endpoint<typeof import('../../server/api/drawings/[id]/drawn.post').default, z.input<typeof import('../../server/schemas/drawings').dateBody>, never> }
+  '/api/drawings/:id/purchase-plan': { POST: Endpoint<typeof import('../../server/api/drawings/[id]/purchase-plan.post').default, never, never> }
   '/api/drawings/:id/undo-confirm': { POST: Endpoint<typeof import('../../server/api/drawings/[id]/undo-confirm.post').default, never, never> }
   '/api/drawings/:id/undo-drawn': { POST: Endpoint<typeof import('../../server/api/drawings/[id]/undo-drawn.post').default, never, never> }
   '/api/drawings/:id': { GET: Endpoint<typeof import('../../server/api/drawings/[id].get').default, never, never>; PATCH: Endpoint<typeof import('../../server/api/drawings/[id].patch').default, z.input<typeof import('../../server/schemas/drawings').patchTaskBody>, never> }
@@ -78,6 +79,8 @@ export interface ClientApi {
   '/api/purchase-plans/:id': { GET: Endpoint<typeof import('../../server/api/purchase-plans/[id].get').default, never, never>; PATCH: Endpoint<typeof import('../../server/api/purchase-plans/[id].patch').default, z.input<typeof import('../../server/schemas/purchase-plans').planHeadBody>, never> }
   '/api/purchase-plans': { GET: Endpoint<typeof import('../../server/api/purchase-plans/index.get').default, never, z.input<typeof import('../../server/schemas/purchase-plans').planListQuery>>; POST: Endpoint<typeof import('../../server/api/purchase-plans/index.post').default, z.input<typeof import('../../server/schemas/purchase-plans').newPlanBody>, never> }
   '/api/purchases/:id/arrive': { POST: Endpoint<typeof import('../../server/api/purchases/[id]/arrive.post').default, z.input<typeof import('../../server/schemas/purchases').arriveBody>, never> }
+  '/api/purchases/:id/stage': { POST: Endpoint<typeof import('../../server/api/purchases/[id]/stage.post').default, z.input<typeof import('../../server/schemas/purchases').stageBody>, never> }
+  '/api/purchases/:id/tech-confirm': { POST: Endpoint<typeof import('../../server/api/purchases/[id]/tech-confirm.post').default, z.input<typeof import('../../server/schemas/purchases').techConfirmBody>, never> }
   '/api/purchases/:id/undo-arrival': { POST: Endpoint<typeof import('../../server/api/purchases/[id]/undo-arrival.post').default, never, never> }
   '/api/purchases/:id': { DELETE: Endpoint<typeof import('../../server/api/purchases/[id].delete').default, never, never>; GET: Endpoint<typeof import('../../server/api/purchases/[id].get').default, never, never>; PATCH: Endpoint<typeof import('../../server/api/purchases/[id].patch').default, z.input<typeof import('../../server/schemas/purchases').patchLineBody>, never> }
   '/api/purchases/import': { POST: Endpoint<typeof import('../../server/api/purchases/import.post').default, FormData, never> }

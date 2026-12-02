@@ -161,6 +161,23 @@ exports[`plan service 搬移前特征 > complete 命令的完整副作用顺序 
       },
     ],
     [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W9:planNode:n1",
+              "W9:planSplit:n1",
+            ],
+          },
+          "status": "ACTIVE",
+        },
+      },
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -265,6 +282,22 @@ exports[`plan service 搬移前特征 > confirm 命令的完整副作用顺序 1
           "refId": "n1",
           "refType": "planNode",
           "status": "OPEN",
+        },
+      },
+    ],
+    [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W9:planConfirm:n1",
+            ],
+          },
+          "status": "ACTIVE",
         },
       },
     ],
@@ -480,6 +513,22 @@ exports[`plan service 搬移前特征 > create 命令的完整副作用顺序 1`
           "refId": "n1",
           "refType": "planNode",
           "status": "OPEN",
+        },
+      },
+    ],
+    [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W9:planConfirm:n1",
+            ],
+          },
+          "status": "ACTIVE",
         },
       },
     ],
@@ -806,6 +855,24 @@ exports[`plan service 搬移前特征 > delete 命令的完整副作用顺序 1`
       },
     ],
     [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W9:planNode:n1",
+              "W9:planConfirm:n1",
+              "W9:planSplit:n1",
+            ],
+          },
+          "status": "ACTIVE",
+        },
+      },
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -991,6 +1058,22 @@ exports[`plan service 搬移前特征 > reject 命令的完整副作用顺序 1`
           "refId": "n1",
           "refType": "planNode",
           "status": "OPEN",
+        },
+      },
+    ],
+    [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W9:planConfirm:n1",
+            ],
+          },
+          "status": "ACTIVE",
         },
       },
     ],
@@ -1214,12 +1297,14 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
         },
         "select": {
           "arrivedDate": true,
+          "buyerId": true,
           "id": true,
           "materialName": true,
           "needDate": true,
           "planNodeId": true,
           "promisedDate": true,
           "spec": true,
+          "stage": true,
           "status": true,
         },
         "where": {
@@ -1499,12 +1584,14 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
         },
         "select": {
           "arrivedDate": true,
+          "buyerId": true,
           "id": true,
           "materialName": true,
           "needDate": true,
           "planNodeId": true,
           "promisedDate": true,
           "spec": true,
+          "stage": true,
           "status": true,
         },
         "where": {
@@ -1826,6 +1913,7 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
           "workOrderNumber": "WO 1",
         },
       ],
+      "offDays": Set {},
       "publishedAt": 2026-11-01T04:00:00.000Z,
       "status": "PUBLISHED",
       "tasks": [
@@ -1861,7 +1949,11 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
           "link": "/purchases?id=purchase",
           "name": "钢板（10mm）",
           "nodeId": "n2",
-          "statusText": "未到货",
+          "owner": {
+            "id": "owner",
+            "name": "负责人",
+          },
+          "statusText": "已发货",
         },
         {
           "dateLabel": "承诺返回日",
@@ -2004,6 +2096,7 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
         "slackDays": -2,
         "source": false,
         "splitAlertLevel": null,
+        "splitDeadline": "2026-11-04T04:00:00.000Z",
         "startDate": null,
         "taskCount": 1,
         "tasks": [
@@ -2085,6 +2178,7 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
         "slackDays": -2,
         "source": true,
         "splitAlertLevel": null,
+        "splitDeadline": "2026-11-04T04:00:00.000Z",
         "startDate": null,
         "taskCount": 4,
         "tasks": [
@@ -2104,10 +2198,10 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
             "name": "钢板（10mm）",
             "note": null,
             "overdue": false,
-            "ownerId": null,
-            "ownerName": null,
+            "ownerId": "owner",
+            "ownerName": "负责人",
             "planDate": "2026-11-05",
-            "statusText": "未到货",
+            "statusText": "已发货",
           },
           {
             "canDone": false,
@@ -2361,12 +2455,14 @@ exports[`plan service 搬移前特征 > 发布：先锁计划、逐节点锁基�
         },
         "select": {
           "arrivedDate": true,
+          "buyerId": true,
           "id": true,
           "materialName": true,
           "needDate": true,
           "planNodeId": true,
           "promisedDate": true,
           "spec": true,
+          "stage": true,
           "status": true,
         },
         "where": {
@@ -2525,6 +2621,22 @@ exports[`plan service 搬移前特征 > 发布：先锁计划、逐节点锁基�
           "refId": "n2",
           "refType": "planNode",
           "status": "OPEN",
+        },
+      },
+    ],
+    [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W9:planConfirm:n2",
+            ],
+          },
+          "status": "ACTIVE",
         },
       },
     ],
@@ -2753,6 +2865,22 @@ exports[`plan service 搬移前特征 > 已发布节点改日期：锁、校验�
       },
     ],
     [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W9:planConfirm:n1",
+            ],
+          },
+          "status": "ACTIVE",
+        },
+      },
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -2838,6 +2966,22 @@ exports[`plan service 搬移前特征 > 已发布节点改日期：锁、校验�
         },
         "where": {
           "workOrderNumber": "WO 1",
+        },
+      },
+    ],
+    [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W9:planNode:n1",
+            ],
+          },
+          "status": "ACTIVE",
         },
       },
     ],
@@ -2962,12 +3106,14 @@ exports[`plan service 搬移前特征 > 已发布节点改日期：锁、校验�
         },
         "select": {
           "arrivedDate": true,
+          "buyerId": true,
           "id": true,
           "materialName": true,
           "needDate": true,
           "planNodeId": true,
           "promisedDate": true,
           "spec": true,
+          "stage": true,
           "status": true,
         },
         "where": {
@@ -3448,12 +3594,14 @@ exports[`plan service 搬移前特征 > 模板生成：取消旧任务、逐节�
         },
         "select": {
           "arrivedDate": true,
+          "buyerId": true,
           "id": true,
           "materialName": true,
           "needDate": true,
           "planNodeId": true,
           "promisedDate": true,
           "spec": true,
+          "stage": true,
           "status": true,
         },
         "where": {

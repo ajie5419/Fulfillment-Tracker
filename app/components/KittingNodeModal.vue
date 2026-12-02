@@ -4,7 +4,7 @@
  * 以及节点清单：需要的工件（可多选）和关键物料（同一工单，可多选）。同一工件 / 物料可以挂在多个节点上。
  * presetNode：从工单详情"总计划"页签的节点"分解"打开时传入，新建时预选所属节点，日期默认取节点计划日。
  */
-const props = defineProps<{ open: boolean; node: KitNode | null; workOrderNumber?: string; presetNode?: { id: string; planDate: string } | null }>()
+const props = defineProps<{ open: boolean; node: KitNode | null; workOrderNumber?: string; presetNode?: { id: string; planDate: string; splitReason?: string } | null }>()
 const emit = defineEmits<{ close: []; done: [id: string] }>()
 
 const { data: workOrders } = await useWorkOrders()
@@ -108,6 +108,7 @@ async function submit() {
     name: form.name.trim(),
     needDate: form.needDate,
     planNodeId: form.planNodeId ?? null,
+    ...(props.presetNode?.id === form.planNodeId && props.presetNode?.splitReason ? { splitReason: props.presetNode.splitReason } : {}),
     ownerId: form.ownerId ?? null,
     sortOrder: form.sortOrder ?? null,
     note: form.note.trim() || null,

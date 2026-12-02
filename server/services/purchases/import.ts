@@ -374,7 +374,7 @@ export async function importPurchases(
       planNodeId: l.planNodeId,
       note: l.note,
       createdBy: actorId,
-      ...(l.arrivedDate ? { status: 'ARRIVED' as const, arrivedDate: parseDay(l.arrivedDate), arrivalSource: 'PC' as const, arrivedBy: actorId, arrivedAt: now } : {}),
+      ...(l.arrivedDate ? { status: 'ARRIVED' as const, stage: 'QUALIFIED_STORED' as const, arrivedDate: parseDay(l.arrivedDate), arrivalSource: 'PC' as const, arrivedBy: actorId, arrivedAt: now } : {}),
     }))
     await tx.purchaseLine.createMany({ data })
     // 挂上节点的：节点已分解，清掉"未分解"提醒

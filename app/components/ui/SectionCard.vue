@@ -20,8 +20,9 @@ withDefaults(
 </script>
 
 <template>
-  <section class="ft-section" :class="[{ flat, tray: tray && !flat, headless: !(title || $slots.title || $slots.extra) }]">
-    <header v-if="title || $slots.title || $slots.extra" class="head">
+  <section class="ft-section" :class="[{ flat, tray: tray && !flat, headless: !(title || $slots.title || $slots.extra || $slots.header) }]">
+    <header v-if="$slots.header" class="head head-custom"><slot name="header" /></header>
+    <header v-else-if="title || $slots.title || $slots.extra" class="head">
       <div class="titles">
         <div v-if="title || $slots.title" class="title-line">
           <span v-if="icon" class="head-ico" aria-hidden="true">

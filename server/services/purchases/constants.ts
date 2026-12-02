@@ -1,9 +1,14 @@
-import { PURCHASE_STATUS_TEXT as SHARED_PURCHASE_STATUS_TEXT, DELAY_REASON_TEXT as SHARED_DELAY_REASON_TEXT, PAYMENT_STATUS_TEXT as SHARED_PAYMENT_STATUS_TEXT } from '../../../shared/purchases'
+import {
+  PURCHASE_STATUS_TEXT as SHARED_PURCHASE_STATUS_TEXT,
+  DELAY_REASON_TEXT as SHARED_DELAY_REASON_TEXT,
+  PAYMENT_STATUS_TEXT as SHARED_PAYMENT_STATUS_TEXT,
+  PAYMENT_KIND_TEXT as SHARED_PAYMENT_KIND_TEXT,
+} from '../../../shared/purchases'
 /**
  * 关键物料与付款（R10）的常量与纯函数：文案、到货进度、W6 判定、进货检验匹配、付款排序、延误统计。
  * 不碰数据库，便于单测。
  */
-import type { AlertLevel, DelayReason, PaymentStatus, PurchaseStatus, QmsInspection } from '@prisma/client'
+import type { AlertLevel, DelayReason, PaymentKind, PaymentStatus, PurchaseStatus, QmsInspection } from '@prisma/client'
 import { type RuleThreshold, dateFieldDay, dayDiff, overdueDaysExcludingOffDays, shanghaiDay } from '../alerts/rules'
 import { inspectionWorkOrders } from '../flow/inspection'
 import { BUSINESS_DEPT_NAME } from '../../../shared/business-depts'
@@ -17,6 +22,7 @@ export { READY_TO_START } from '../../../shared/todo-actions'
 export const PURCHASE_STATUS_TEXT: Record<PurchaseStatus, string> = SHARED_PURCHASE_STATUS_TEXT
 export const DELAY_REASON_TEXT: Record<DelayReason, string> = SHARED_DELAY_REASON_TEXT
 export const PAYMENT_STATUS_TEXT: Record<PaymentStatus, string> = SHARED_PAYMENT_STATUS_TEXT
+export const PAYMENT_KIND_TEXT: Record<PaymentKind, string> = SHARED_PAYMENT_KIND_TEXT
 
 /** 一次导入最多多少行；一张付款申请最多关联多少采购行 */
 export const MAX_IMPORT_ROWS = 500

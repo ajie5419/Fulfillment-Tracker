@@ -36,7 +36,7 @@ async function saveItem() { await action(async () => { const body = { ...itemFor
 async function changeStatus(actionName: 'issue' | 'withdraw') {
   await action(async () => {
     const r = await mutate(`${url.value}/${actionName}`, { method: 'POST' })
-    message.success(actionName === 'withdraw' ? '已撤回，可继续编辑后再下发；已转入的采购行保留' : ('notified' in r && r.notified) ? `已下发，已通知 ${'notified' in r ? r.notified : 0} 位采购部负责人` : '已下发，但未设置采购部负责人，请到设置中指定')
+    message.success(actionName === 'withdraw' ? '已撤回，可继续编辑后再下发；已转入的物料采购保留' : ('notified' in r && r.notified) ? `已下发，已通知 ${'notified' in r ? r.notified : 0} 位采购部负责人` : '已下发，但未设置采购部负责人，请到设置中指定')
   })
 }
 async function convert(itemId?: string) {
@@ -47,7 +47,7 @@ async function convert(itemId?: string) {
   })
 }
 async function removeItem(itemId: string) { await action(() => mutate(`${url.value}/items/${itemId}`, { method: 'DELETE' })) }
-const statusText = (item: Item) => !item.convertedLineId ? '未转入' : `已转采购行 · ${{ OPEN: '待到货', ARRIVED: '已到货', CANCELLED: '已取消' }[item.convertedLine?.status ?? 'OPEN']}`
+const statusText = (item: Item) => !item.convertedLineId ? '未转入' : `已转物料采购 · ${{ OPEN: '待到货', ARRIVED: '已到货', CANCELLED: '已取消' }[item.convertedLine?.status ?? 'OPEN']}`
 </script>
 <template>
   <div class="purchase-plans-page">
@@ -62,8 +62,8 @@ const statusText = (item: Item) => !item.convertedLineId ? '未转入' : `已转
           <span>已转入 {{ plan.progress.converted }}/{{ plan.progress.total }}</span><span>已到货 {{ plan.progress.arrived }}/{{ plan.progress.total }}</span>
           <a-button v-if="editable" :disabled="busy" @click="editHead">编辑计划头</a-button>
           <a-popconfirm v-if="editable" title="确认下发给采购部？下发后锁定明细。" @confirm="changeStatus('issue')"><a-button type="primary" :loading="busy">下发</a-button></a-popconfirm>
-          <a-popconfirm v-if="plan.status === 'ISSUED' && me?.can.purchasePlan" title="撤回后可编辑，已经转入的采购行保留，且不允许修改对应明细。" @confirm="changeStatus('withdraw')"><a-button :disabled="busy">撤回</a-button></a-popconfirm>
-          <a-button v-if="plan.status === 'ISSUED' && me?.can.purchasePlanConvert" type="primary" :loading="busy" :disabled="plan.progress.converted === plan.progress.total" @click="convert()">整单转采购行</a-button>
+          <a-popconfirm v-if="plan.status === 'ISSUED' && me?.can.purchasePlan" title="撤回后可编辑，已经转入的物料采购保留，且不允许修改对应明细。" @confirm="changeStatus('withdraw')"><a-button :disabled="busy">撤回</a-button></a-popconfirm>
+          <a-button v-if="plan.status === 'ISSUED' && me?.can.purchasePlanConvert" type="primary" :loading="busy" :disabled="plan.progress.converted === plan.progress.total" @click="convert()">整单转物料采购</a-button>
         </a-space>
         <p class="muted">总计划节点：{{ plan.planNode ? `${plan.planNode.seq}. ${plan.planNode.name}` : '未关联' }}<br>创建人：{{ plan.createdBy }}<template v-if="plan.issuedAt"><br>最近下发：{{ plan.issuedAt.slice(0, 10) }}（{{ plan.issuedBy }}）</template><br>{{ plan.note || '无备注' }}</p>
       </UiSectionCard>
@@ -77,7 +77,7 @@ const statusText = (item: Item) => !item.convertedLineId ? '未转入' : `已转
             <template #extra><a-space wrap>
               <a-button v-if="editable && !item.convertedLineId" size="small" :disabled="busy" @click="editItem(item)">编辑</a-button>
               <a-popconfirm v-if="editable && !item.convertedLineId" title="删除这项明细？" @confirm="removeItem(item.id)"><a-button size="small" danger :disabled="busy">删除</a-button></a-popconfirm>
-              <a-button v-if="plan.status === 'ISSUED' && me?.can.purchasePlanConvert && !item.convertedLineId" size="small" type="primary" :loading="busy" @click="convert(item.id)">转采购行</a-button>
+              <a-button v-if="plan.status === 'ISSUED' && me?.can.purchasePlanConvert && !item.convertedLineId" size="small" type="primary" :loading="busy" @click="convert(item.id)">转物料采购</a-button>
             </a-space></template>
           </UiListItem>
           <p v-if="!plan.items.length" class="muted">暂无明细，请添加。</p>

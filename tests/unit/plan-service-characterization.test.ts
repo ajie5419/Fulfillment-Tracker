@@ -57,7 +57,7 @@ describe('plan service 搬移前特征', () => {
     returns('planNode.findMany', [node('n2', { seq: 2, dept: 'PRODUCTION', planDate: d('2026-11-03'), parentId: 'n1', customDeps: true }), n])
     returns('planNodeDep.findMany', [{ nodeId: 'n2', predId: 'n1' }])
     returns('drawingTask.findMany', [{ id: 'drawing', planNodeId: 'n1', componentName: '图纸', status: 'DRAWN', planDate: d('2026-11-01'), drawnDate: d('2026-10-31'), needsCustomerConfirm: true, customerPlanDate: d('2026-11-04'), customerConfirmedDate: null, materialStatus: 'NOT_STARTED', processStatus: 'NONE' }])
-    returns('purchaseLine.findMany', [{ id: 'purchase', planNodeId: 'n2', materialName: '钢板', spec: '10mm', status: 'OPEN', needDate: d('2026-11-03'), promisedDate: d('2026-11-05'), arrivedDate: null }])
+    returns('purchaseLine.findMany', [{ id: 'purchase', planNodeId: 'n2', materialName: '钢板', spec: '10mm', status: 'OPEN', stage: 'SHIPPED', buyerId: 'owner', needDate: d('2026-11-03'), promisedDate: d('2026-11-05'), arrivedDate: null }])
     returns('routeStep.findMany', [{ id: 'step', planNodeId: 'n2', part: { name: '工件' }, processId: 'process', mode: 'EXTERNAL_OUTSOURCE', status: 'OUT', dueDate: d('2026-11-03'), promisedReturnDate: d('2026-11-04'), finishedAt: null }])
     returns('assemblyNode.findMany', [{ id: 'kit', planNodeId: 'n2', name: '装配', needDate: d('2026-11-02') }])
     returns('planTask.findMany', [{ id: 'task', planNodeId: 'n2', workOrderNumber: 'WO 1', name: '其他任务', ownerId: 'owner', note: '备注', planDate: d('2026-11-02'), doneDate: null }])
@@ -65,6 +65,8 @@ describe('plan service 搬移前特征', () => {
     returns('alert.findMany', [{ activeKey: 'W9:plan:WO 1', level: 'RED' }, { activeKey: 'W9:planConfirm:n1', level: 'YELLOW' }])
     const loaded = await plan.loadPlans({ workOrderNumbers: ['WO 1'] }, now)
     const result = await plan.getPlan('WO 1', ctx, now)
+    const purchase = result.nodes.flatMap(node => node.tasks).find(task => task.id === 'purchase')
+    expect(purchase).toMatchObject({ statusText: '已发货', ownerName: '负责人' })
     expect({ loaded, result, calls: serviceCalls }).toMatchSnapshot()
   })
 
@@ -161,6 +163,7 @@ describe('plan service 搬移前特征', () => {
       })))
       else returns('purchaseLine.findMany', records.map(({ id, cancelled }) => ({
         id, planNodeId: 'n1', materialName: id, status: cancelled ? 'CANCELLED' : active === 'done' ? 'ARRIVED' : 'OPEN',
+        stage: active === 'done' && !cancelled ? 'QUALIFIED_STORED' : 'PLAN_RECEIVED', buyerId: null,
         needDate: d('2026-11-02'), promisedDate: null, arrivedDate: active === 'done' && !cancelled ? d('2026-10-31') : null,
       })))
     }

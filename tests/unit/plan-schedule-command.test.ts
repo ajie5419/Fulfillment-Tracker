@@ -54,20 +54,32 @@ beforeEach(() => {
   returns('notifyRole.findMany', [{ userId: 'head' }])
   returns('todo.createMany', { count: 1 })
   returns('todo.updateMany', { count: 1 })
-  returns('alert.updateMany', { count: 1 })
+  returns('alert.findMany', [])
+  returns('alert.updateMany', { count: 0 })
 })
 
 describe('linked date command transaction', () => {
   it('rolls back previews without notifications or audit writes, then applies the exact preview', async () => {
+    returns('alert.findMany', [{ id: 'late-a' }])
+    returns('alert.updateMany', { count: 1 })
+    returns('reminder.updateMany', { count: 1 })
     const preview = (await updateNode('a', { ...input, preview: true }, 'pm')).preview!
     expect(preview.changes).toHaveLength(2)
     expect(preview.changes[1]).toMatchObject({ start: '2026-11-11', finish: '2026-11-13' })
     expect(serviceCalls.at(-1)).toEqual(['transaction.rollback'])
     expect(method('todo.createMany')).not.toHaveBeenCalled()
     expect(method('planChangeLog.create')).not.toHaveBeenCalled()
+    expect(method('alert.findMany')).not.toHaveBeenCalled()
+    expect(method('reminder.updateMany')).not.toHaveBeenCalled()
     method('planNode.update').mockClear()
     await updateNode('a', { ...input, previewToken: preview.token }, 'pm')
     expect(method('planNode.update')).toHaveBeenCalledWith({ where: { id: 'b' }, data: { startDate: parseDay('2026-11-11'), planDate: parseDay('2026-11-13') } })
+    expect(method('alert.findMany')).toHaveBeenCalledWith({
+      where: { activeKey: { in: ['W9:planNode:a', 'W9:planNode:b'] }, status: 'ACTIVE' }, select: { id: true },
+    })
+    expect(method('reminder.updateMany')).toHaveBeenCalledWith({
+      where: { alertId: { in: ['late-a'] }, readAt: null }, data: { readAt: expect.any(Date) },
+    })
     expect(serviceCalls.at(-1)).toEqual(['transaction.commit'])
   })
   it('rejects absent or stale preview tokens and rolls back the initiating edit', async () => {

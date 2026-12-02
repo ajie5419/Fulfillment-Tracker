@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { splitTimeText, SPLIT_REASON_LIMIT } from '#shared/plan-split'
 import { CONFIRM_TONE } from '~/utils/plan-status'
 
 /**
@@ -88,12 +89,14 @@ async function submitReject() {
 // 新增任务
 const { data: master } = await useMaster()
 const taskNode = ref<DeptPlanNode | null>(null)
-const taskForm = reactive({ name: '', ownerId: '', planDate: '' })
+const splitOverdue = ref(false)
+const taskForm = reactive({ splitReason: '', name: '', ownerId: '', planDate: '' })
 const showOwner = ref(false)
 const showDate = ref(false)
 function openTask(n: DeptPlanNode) {
   taskNode.value = n
-  Object.assign(taskForm, { name: '', ownerId: '', planDate: n.planDate })
+  splitOverdue.value = !!n.splitDeadline && Date.now() >= Date.parse(n.splitDeadline)
+  Object.assign(taskForm, { splitReason: '', name: '', ownerId: '', planDate: n.planDate })
 }
 const ownerColumns = computed(() =>
   [...master.value.users]
@@ -115,9 +118,13 @@ const taskLate = computed(() => !!taskNode.value && taskForm.planDate > taskNode
 async function saveTask() {
   const n = taskNode.value
   if (!n) return
+  if (n.splitDeadline && Date.now() >= Date.parse(n.splitDeadline)) {
+    splitOverdue.value = true
+    if (!taskForm.splitReason.trim()) return showFailToast('已过分解截止时间，请填写追加原因')
+  }
   if (!taskForm.name.trim()) return showFailToast('请填写任务名称')
   if (!taskForm.ownerId) return showFailToast('请选择责任人')
-  if (await run(() => send(`/api/plan/nodes/${n.id}/tasks`, { method: 'POST', body: { name: taskForm.name, ownerId: taskForm.ownerId, planDate: taskForm.planDate, note: null } }), '已新增，责任人会收到待办')) taskNode.value = null
+  if (await run(() => send(`/api/plan/nodes/${n.id}/tasks`, { method: 'POST', body: { name: taskForm.name, ownerId: taskForm.ownerId, planDate: taskForm.planDate, note: null, splitReason: taskForm.splitReason || undefined } }), '已新增，责任人会收到待办')) taskNode.value = null
 }
 /** 不传完成日，由服务端按工厂时区的今天记 */
 const doneTask = (t: PlanTask) => run(() => send(`/api/plan/tasks/${t.id}/complete`, { method: 'POST', body: {} }), '已完成')
@@ -156,6 +163,7 @@ const md = (d: string | null) => (d ? d.slice(5) : '')
         </div>
         <PlanDateConflicts :conflicts="c.node.dateConflicts" />
         <div class="m-title name">{{ c.node.code }} {{ c.node.name }}</div>
+        <div v-if="c.node.splitDeadline" class="m-muted small">分解截止 {{ splitTimeText(c.node.splitDeadline) }}</div>
         <div v-if="c.node.parentName" class="m-desc">{{ c.node.parentName }} 下</div>
         <div class="m-meta">
           <span>计划 {{ c.node.startDate && c.node.startDate !== c.node.planDate ? `${md(c.node.startDate)} ~ ` : '' }}{{ md(c.node.planDate) }}</span>
@@ -189,7 +197,7 @@ const md = (d: string | null) => (d ? d.slice(5) : '')
         </div>
       </MCard>
     </div>
-    <p class="m-foot">新建设计任务、采购行、装配节点和关联工序请到电脑端“部门计划”。</p>
+    <p class="m-foot">新建设计任务、物料采购、装配节点和关联工序请到电脑端“部门计划”。</p>
 
     <van-popup v-model:show="showDept" position="bottom" round>
       <van-picker title="部门" :columns="deptColumns" :model-value="data.dept ? [data.dept] : []" @confirm="onDept" @cancel="showDept = false" />
@@ -202,6 +210,7 @@ const md = (d: string | null) => (d ? d.slice(5) : '')
     <van-popup :show="!!taskNode" position="bottom" round closeable @update:show="(v: boolean) => { if (!v) taskNode = null }">
       <div class="m-section">分解：{{ taskNode?.code }} {{ taskNode?.name }}</div>
       <van-cell-group inset>
+        <van-field v-if="splitOverdue" v-model="taskForm.splitReason" label="追加原因" required type="textarea" :maxlength="SPLIT_REASON_LIMIT" />
         <van-field v-model="taskForm.name" label="任务名称" maxlength="191" placeholder="如：坡口加工" />
         <van-cell title="责任人" :value="ownerName || '请选择'" is-link @click="showOwner = true" />
         <van-cell title="计划完成日" :value="taskForm.planDate" is-link @click="showDate = true" />

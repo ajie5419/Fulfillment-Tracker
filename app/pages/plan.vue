@@ -62,19 +62,12 @@ function openPlan(no: unknown) {
 }
 const donePct = (r: Row) => (r.nodeCount ? Math.round((r.doneNodes / r.nodeCount) * 100) : 0)
 const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.canEdit && !r.closed ? '查看 / 调整' : '查看')
-const enc = encodeURIComponent
 </script>
 
 <template>
   <div class="page">
     <!-- 某个工单的计划 -->
     <template v-if="wo">
-      <div class="topbar">
-        <div class="crumbs">
-          <NuxtLink to="/plan">项目计划</NuxtLink><span class="sep">/</span><span>{{ wo }}</span>
-        </div>
-        <NuxtLink :to="`/wo/${enc(wo)}`">工单详情 ›</NuxtLink>
-      </div>
       <PlanEditor :key="wo" :wo="wo" />
     </template>
 
@@ -172,10 +165,6 @@ const enc = encodeURIComponent
 </template>
 
 <style scoped>
-.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 16px; }
-.crumbs { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ft-text-2); }
-.sep { color: var(--ft-text-3); }
-
 .plan-tray { background: var(--card-tray-bg); border: 1px solid var(--card-border); border-radius: var(--card-radius-outer); padding: 8px 6px 6px; }
 .tray-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 2px 6px 8px; }
 .tray-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

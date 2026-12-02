@@ -1,3 +1,4 @@
+import { splitReasonField } from './split-reason'
 /** 项目部总计划（R14）接口的 zod 片段。日期一律用 schemas/flow.ts 的 day（拒绝 2026-02-30 这类不存在的日期） */
 import { z } from 'zod'
 import { BUSINESS_DEPT_NAME } from '../../shared/business-depts'
@@ -91,9 +92,9 @@ const taskFields = {
     .nullish()
     .transform((v) => (v === undefined ? undefined : v || null)),
 }
-export const newTaskBody = z.object(taskFields).strict()
+export const newTaskBody = z.object({ ...taskFields, splitReason: splitReasonField }).strict()
 export const patchTaskBody = z.object(taskFields).partial().strict()
-export const linkStepsBody = z.object({ stepIds: z.array(z.string().min(1).max(191)).min(1, '请选择工序').max(500, '一次最多 500 道工序') }).strict()
+export const linkStepsBody = z.object({ splitReason: splitReasonField, stepIds: z.array(z.string().min(1).max(191)).min(1, '请选择工序').max(500, '一次最多 500 道工序') }).strict()
 
 /** 部门计划页：部门（不填按本人部门）、工单筛选、定位节点 */
 export const deptPlanQuery = z.object({

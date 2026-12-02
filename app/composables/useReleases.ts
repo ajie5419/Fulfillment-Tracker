@@ -5,7 +5,7 @@ import { MAX_ATTACHMENT_BYTES as SHARED_MAX_ATTACHMENT_BYTES, MAX_RELEASE_ATTACH
 import { NOTIFY_ROLE_TEXT } from '#shared/notify-roles'
 
 export const RELEASE_TYPE_TEXT = SHARED_RELEASE_TYPE_TEXT
-export const RELEASE_TYPE_COLOR = { DRAWING: 'blue', CHANGE: 'volcano', PROCESS: 'default' } as const
+export const RELEASE_TYPE_COLOR = { DRAWING: 'blue', CHANGE: 'volcano', PURCHASE_PLAN: 'purple', PROCESS: 'default' } as const
 export const RECEIPT_STATUS_TEXT = SHARED_RECEIPT_STATUS_TEXT
 export const RECEIPT_STATUS_COLOR = { PENDING: 'orange', SIGNED: 'green', REJECTED: 'red', CANCELLED: 'default' } as const
 /** Vant 标签类型 */

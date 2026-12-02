@@ -3,8 +3,52 @@ export const MAX_PAYMENT_LINES = 50
 /** 采购到货状态。 */
 export const PURCHASE_STATUS_TEXT = { OPEN: '未到货', ARRIVED: '已到货', CANCELLED: '已取消' } as const
 
+/** 采购执行阶段（12 阶段全链路，可自由跳选；仅 QUALIFIED_STORED 计入已到货/齐套）。 */
+export const PURCHASE_STAGE_TEXT = {
+  PLAN_RECEIVED: '待接单',
+  CONTRACT_REVIEW: '合同评审',
+  TECH_ALIGNMENT: '技术对接',
+  CONTRACT_SIGNED: '合同签订',
+  PREPAYMENT: '预付款',
+  PRODUCTION: '生产中',
+  DELIVERY_PAYMENT: '付款提货',
+  SHIPPED: '已发货',
+  ARRIVED_UNINSPECTED: '到货未报检',
+  ARRIVED_INSPECTING: '到货已报检',
+  QUALIFIED_STORED: '合格入库',
+  UNQUALIFIED_REWORK: '不合格返修',
+} as const
+
+export type PurchaseStageKey = keyof typeof PURCHASE_STAGE_TEXT
+
+export const PURCHASE_STAGE_GROUPS = [
+  { key: 'pre', label: '签单前', stages: ['PLAN_RECEIVED', 'CONTRACT_REVIEW', 'TECH_ALIGNMENT', 'CONTRACT_SIGNED'] as PurchaseStageKey[] },
+  { key: 'prod', label: '生产发运', stages: ['PREPAYMENT', 'PRODUCTION', 'DELIVERY_PAYMENT', 'SHIPPED'] as PurchaseStageKey[] },
+  { key: 'inspect', label: '到货检验', stages: ['ARRIVED_UNINSPECTED', 'ARRIVED_INSPECTING', 'QUALIFIED_STORED', 'UNQUALIFIED_REWORK'] as PurchaseStageKey[] },
+] as const
+
+export type PurchaseStageGroupKey = (typeof PURCHASE_STAGE_GROUPS)[number]['key']
+
+export const NEXT_PURCHASE_STAGE: Partial<Record<PurchaseStageKey, PurchaseStageKey>> = {
+  PLAN_RECEIVED: 'CONTRACT_REVIEW',
+  CONTRACT_REVIEW: 'TECH_ALIGNMENT',
+  TECH_ALIGNMENT: 'CONTRACT_SIGNED',
+  CONTRACT_SIGNED: 'PREPAYMENT',
+  PREPAYMENT: 'PRODUCTION',
+  PRODUCTION: 'DELIVERY_PAYMENT',
+  DELIVERY_PAYMENT: 'SHIPPED',
+  SHIPPED: 'ARRIVED_UNINSPECTED',
+  ARRIVED_UNINSPECTED: 'ARRIVED_INSPECTING',
+  ARRIVED_INSPECTING: 'QUALIFIED_STORED',
+  UNQUALIFIED_REWORK: 'ARRIVED_INSPECTING',
+}
+
 /** 采购延误原因。 */
 export const DELAY_REASON_TEXT = { PAYMENT: '付款', SUPPLIER: '供应商', DEMAND_CHANGE: '我方需求变化', OTHER: '其他' } as const
 
 /** 付款状态。 */
 export const PAYMENT_STATUS_TEXT = { PENDING: '待付', PAID: '已付', ON_HOLD: '暂缓' } as const
+
+/** 付款款项类型（申请付款时联动推进采购阶段）。 */
+export const PAYMENT_KIND_TEXT = { PREPAYMENT: '预付款', DELIVERY_PAYMENT: '提货款', OTHER: '其他款项' } as const
+export type PaymentKindKey = keyof typeof PAYMENT_KIND_TEXT

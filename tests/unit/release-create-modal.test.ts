@@ -22,8 +22,8 @@ beforeEach(() => {
   request.mockReset().mockResolvedValue({ count: 2 })
 })
 afterEach(() => { cleanup.splice(0).forEach(fn => fn()); vi.unstubAllGlobals() })
-async function setup() {
-  const mounted = await mountScript('app/components/ReleaseCreateModal.vue', { open: false, prefill: { drawingTaskId: 'task', workOrderNumber: 'WO', description: 'Drawing' } }, { '#shared/upload-policy': uploadPolicy })
+async function setup(prefillType: 'DRAWING' | 'PURCHASE_PLAN' = 'DRAWING') {
+  const mounted = await mountScript('app/components/ReleaseCreateModal.vue', { open: false, prefill: { type: prefillType, drawingTaskId: 'task', workOrderNumber: 'WO', description: 'Drawing' } }, { '#shared/upload-policy': uploadPolicy })
   cleanup.push(mounted.unmount)
   mounted.props.open = true
   await flushVue()
@@ -31,7 +31,7 @@ async function setup() {
 }
 it('limits task releases and submits without BOM using the resolved recipient count', async () => {
   const { state } = await setup()
-  expect(state.typeEntries.map((x: string[]) => x[0])).toEqual(['DRAWING', 'CHANGE'])
+  expect(state.typeEntries.map((x: string[]) => x[0])).toEqual(['DRAWING', 'CHANGE', 'PURCHASE_PLAN'])
   state.recipientSelection = ['user:u1', 'dept:Tech', 'role:DEPT_HEAD']
   await flushVue()
   expect(request).toHaveBeenCalledWith('/api/releases/recipients-preview', expect.objectContaining({ body: {
@@ -40,6 +40,14 @@ it('limits task releases and submits without BOM using the resolved recipient co
   expect(state.recipientCount).toBe(2)
   await state.submit()
   expect(releasePost).toHaveBeenCalledWith('/api/releases', expect.objectContaining({ bomFileId: null, drawingTaskId: 'task' }))
+})
+it('keeps the purchase plan release type when issuing from a procurement design task', async () => {
+  const { state } = await setup('PURCHASE_PLAN')
+  expect(state.form.type).toBe('PURCHASE_PLAN')
+  state.recipientSelection = ['user:u1']
+  await flushVue()
+  await state.submit()
+  expect(releasePost).toHaveBeenCalledWith('/api/releases', expect.objectContaining({ type: 'PURCHASE_PLAN', drawingTaskId: 'task' }))
 })
 it('ignores stale recipient responses and blocks issuing after preview failure', async () => {
   const { state } = await setup()

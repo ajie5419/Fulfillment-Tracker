@@ -6,6 +6,7 @@
  * 可见范围（resolveScope）不在这里，规则不变。
  */
 import type { NotifyRoleKind } from '@prisma/client'
+import type { RELEASE_TYPE_TEXT } from '../../../shared/releases'
 import { type BusinessDept } from './departments'
 import { isProjectManagerOf, isObjectOwner, leadsTeam as leadsTeamIds } from '../../../shared/permissions'
 export { leaderTeamOfStep } from '../../../shared/permissions'
@@ -97,7 +98,7 @@ export interface OperationTarget {
   /** 总计划节点的责任部门（planConfirm、planNodeDone、planTask） */
   dept?: BusinessDept | null
   /** 发放单类型（release）：工艺部只能发工艺文件；不传时只看能不能发放 */
-  releaseType?: 'DRAWING' | 'CHANGE' | 'PROCESS'
+  releaseType?: keyof typeof RELEASE_TYPE_TEXT
 }
 
 export const OPERATION_DENIED: Record<Operation, string> = {

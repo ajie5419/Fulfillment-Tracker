@@ -24,6 +24,7 @@ export interface PlanTask {
   canDone: boolean
 }
 export interface PlanNodeRow {
+  splitDeadline?: string | null
   dateConflict?: boolean
   dateConflicts: import('./plan-schedule').PlanDateConflict[]
   expectedStartDate: string | null

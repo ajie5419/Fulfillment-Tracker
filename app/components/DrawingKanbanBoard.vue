@@ -19,22 +19,32 @@ const emit = defineEmits<{
   cancel: [row: DrawingRow]
 }>()
 
-type StageKey = 'PENDING' | 'CONFIRM' | 'RELEASE' | 'DONE'
+type StageKey = 'PENDING' | 'READY' | 'DONE'
 
 const STAGES: { key: StageKey; title: string; emptyText: string }[] = [
-  { key: 'PENDING', title: '设计中', emptyText: '暂无设计中的任务' },
-  { key: 'CONFIRM', title: '待客户确认', emptyText: '完成需确认的设计后流转至此' },
-  { key: 'RELEASE', title: '待图纸发放', emptyText: '设计完成 / 客户确认后在此发放' },
-  { key: 'DONE', title: '已发放完成', emptyText: '暂无已发放完成的任务' },
+  { key: 'PENDING', title: '设计 / 编制中', emptyText: '暂无进行中的任务' },
+  { key: 'READY', title: '待下发 / 待客户确认', emptyText: '完成设计或编制后流转至此' },
+  { key: 'DONE', title: '已完成 / 已下发', emptyText: '暂无已完成的任务' },
 ]
+
+function typeTone(r: DrawingRow) {
+  if (r.taskType === 'PURCHASE_RAW') return 'raw'
+  if (r.taskType === 'PURCHASE_OUTSOURCE') {
+    if (r.subType === 'ELECTRICAL') return 'ele'
+    if (r.subType === 'MECHANICAL') return 'mec'
+    return 'hyd'
+  }
+  return 'draw'
+}
 
 function stageOf(r: DrawingRow): StageKey | null {
   if (r.status === 'CANCELLED') return null
   if (r.status === 'PENDING') return 'PENDING'
   if (r.status === 'DONE') return 'DONE'
-  if (r.needsCustomerConfirm && !r.customerConfirmedDate) return 'CONFIRM'
-  return 'RELEASE'
+  return 'READY'
 }
+
+const isWaitingConfirm = (r: DrawingRow) => Boolean(r.needsCustomerConfirm && !r.customerConfirmedDate)
 
 function sortStageRows(list: DrawingRow[]): DrawingRow[] {
   return [...list].sort((a, b) => {
@@ -53,8 +63,7 @@ function sortStageRows(list: DrawingRow[]): DrawingRow[] {
 const columns = computed(() => {
   const buckets: Record<StageKey, DrawingRow[]> = {
     PENDING: [],
-    CONFIRM: [],
-    RELEASE: [],
+    READY: [],
     DONE: [],
   }
   for (const r of props.rows) {
@@ -67,17 +76,15 @@ const columns = computed(() => {
   }))
 })
 
-function scheduleLabel(r: DrawingRow, stage: StageKey): string {
-  if (stage === 'DONE') {
-    return r.drawnDate ? `${shortDayText(r.drawnDate)} 已发放` : '已发放'
+function cardBadge(r: DrawingRow, stage: StageKey): { text: string; tone: 'late' | 'risk' | 'done' | 'primary' | 'none' } {
+  if (stage === 'DONE') return { text: r.drawnDate ? `${shortDayText(r.drawnDate)} 完成` : '已完成', tone: 'done' }
+  if (r.presentation.designOverdue) return { text: r.presentation.designWarning?.replace(/^设计\s*/, '') || '已逾期', tone: 'late' }
+  if (r.presentation.designWarning) return { text: r.presentation.designWarning.replace(/^设计\s*/, ''), tone: 'risk' }
+  if (stage === 'READY') {
+    if (isWaitingConfirm(r)) return { text: r.presentation.customerOverdue ? '确认逾期' : '待客户确认', tone: r.presentation.customerOverdue ? 'late' : 'risk' }
+    return { text: r.drawnDate ? `${shortDayText(r.drawnDate)} 完` : '待发放', tone: 'done' }
   }
-  if (stage === 'CONFIRM' && r.customerPlanDate) {
-    return `确认计划 ${shortDayText(r.customerPlanDate)}`
-  }
-  if (r.drawnDate) {
-    return `${shortDayText(r.drawnDate)} 完成设计`
-  }
-  return `${shortDayText(r.planDate)} 止`
+  return { text: `${shortDayText(r.planDate)} 止`, tone: 'none' }
 }
 
 function hasMenu(r: DrawingRow): boolean {
@@ -99,102 +106,73 @@ function hasMenu(r: DrawingRow): boolean {
         </div>
 
         <div v-else class="col-cards">
-          <div v-for="r in col.items" :key="r.id" class="k-card">
+          <div v-for="r in col.items" :key="r.id" class="k-card" :class="{ 'is-done': col.key === 'DONE' }">
             <div class="k-top">
-              <div class="k-title-wrap">
-                <button
-                  v-if="canEditTask"
-                  type="button"
-                  class="k-name-btn"
-                  @click="emit('edit', r)"
-                >
-                  {{ r.componentName }}
-                </button>
-                <span v-else class="k-name-text">{{ r.componentName }}</span>
-                <UiAlertMark :level="r.overdue ? 'late' : r.alertLevel === 'YELLOW' ? 'risk' : null" />
-                <span v-if="r.parts.length" class="k-parts-count" :title="r.parts.map((p) => p.name).join('、')">
-                  · {{ r.parts.length }} 件
-                </span>
+              <div class="k-top-left">
+                <span class="k-type-tag" :class="`tp-${typeTone(r)}`">{{ r.typeLabel }}</span>
+                <span v-if="r.techGroupText" class="k-tech-tag">{{ r.techGroupText }}</span>
+                <span class="k-pill" :class="`tone-${cardBadge(r, col.key).tone}`">{{ cardBadge(r, col.key).text }}</span>
               </div>
-              <div class="k-top-right">
-                <WoLink :no="r.workOrderNumber" />
-                <a-dropdown v-if="hasMenu(r)" placement="bottomRight">
-                  <button type="button" class="k-more-btn" aria-label="更多操作">···</button>
-                  <template #overlay>
-                    <a-menu>
-                      <a-menu-item v-if="canEditTask" key="edit" @click="emit('edit', r)">编辑任务</a-menu-item>
-                      <a-menu-item v-if="r.status === 'DRAWN' && col.key === 'CONFIRM' && canRelease" key="rel-early" @click="emit('release', r)">一键发放图纸</a-menu-item>
-                      <a-menu-item v-if="r.permissions.release && r.status !== 'DRAWN' && canRelease" key="rel-again" @click="emit('release', r)">再发一版</a-menu-item>
-                      <a-menu-item v-if="r.permissions.undoDrawn" key="undo-drawn" @click="emit('undo', r, 'drawn')">撤销设计完成</a-menu-item>
-                      <a-menu-item v-if="r.customerConfirmedDate && canEditTask" key="undo-confirm" @click="emit('undo', r, 'confirm')">撤销客户确认</a-menu-item>
-                      <a-menu-item v-if="canEditTask" key="cancel" :danger="r.status !== 'CANCELLED'" @click="emit('cancel', r)">
-                        {{ r.status === 'CANCELLED' ? '恢复任务' : '取消任务' }}
-                      </a-menu-item>
-                    </a-menu>
-                  </template>
-                </a-dropdown>
-              </div>
+              <a-dropdown v-if="hasMenu(r)" placement="bottomRight">
+                <button type="button" class="k-more-btn" aria-label="更多操作">···</button>
+                <template #overlay>
+                  <a-menu>
+                    <a-menu-item v-if="canEditTask" key="edit" @click="emit('edit', r)">编辑任务</a-menu-item>
+                    <a-menu-item v-if="r.status === 'DRAWN' && isWaitingConfirm(r) && canRelease" key="rel-early" @click="emit('release', r)">一键发放图纸</a-menu-item>
+                    <a-menu-item v-if="r.permissions.release && r.status !== 'DRAWN' && canRelease" key="rel-again" @click="emit('release', r)">再发一版</a-menu-item>
+                    <a-menu-item v-if="r.permissions.undoDrawn" key="undo-drawn" @click="emit('undo', r, 'drawn')">撤销设计完成</a-menu-item>
+                    <a-menu-item v-if="r.customerConfirmedDate && canEditTask" key="undo-confirm" @click="emit('undo', r, 'confirm')">撤销客户确认</a-menu-item>
+                    <a-menu-item v-if="canEditTask" key="cancel" :danger="r.status !== 'CANCELLED'" @click="emit('cancel', r)">
+                      {{ r.status === 'CANCELLED' ? '恢复任务' : '取消任务' }}
+                    </a-menu-item>
+                  </a-menu>
+                </template>
+              </a-dropdown>
             </div>
 
-            <div v-if="r.planNode" class="k-sub">
-              <PlanNodeCell :work-order-number="r.workOrderNumber" :node="r.planNode" />
+            <div class="k-title-wrap">
+              <button v-if="canEditTask" type="button" class="k-name-btn" @click="emit('edit', r)">{{ r.componentName }}</button>
+              <span v-else class="k-name-text">{{ r.componentName }}</span>
+              <span v-if="r.parts.length" class="k-parts-count" :title="r.parts.map((p) => p.name).join('、')">· {{ r.parts.length }} 件</span>
+            </div>
+
+            <div class="k-sub">
+              <span class="wo-cap"><WoLink :no="r.workOrderNumber" /></span>
+              <PlanNodeCell v-if="r.planNode" :work-order-number="r.workOrderNumber" :node="r.planNode" />
             </div>
 
             <div class="k-foot">
-              <div class="k-meta">
-                <div class="k-meta-line">
-                  <UiUserChip :name="r.ownerText" :muted="!r.ownerId" />
-                  <span> · {{ scheduleLabel(r, col.key) }}</span>
-                </div>
-                <div
-                  v-if="col.key !== 'DONE' && (r.presentation.designWarning || r.needsCustomerConfirm)"
-                  class="k-meta-sub"
-                >
-                  <span
-                    v-if="r.presentation.designWarning"
-                    :class="r.presentation.designOverdue ? 'text-late' : 'text-risk'"
-                  >
-                    {{ r.presentation.designWarning.replace(/^设计\s*/, '') }}
-                  </span>
-                  <span
-                    v-if="r.presentation.designWarning && r.needsCustomerConfirm"
-                    class="k-sep"
-                  >·</span>
-                  <span
-                    v-if="r.needsCustomerConfirm && !r.customerConfirmedDate"
-                    :class="{ 'text-late': r.presentation.customerOverdue }"
-                  >
-                    {{ r.presentation.customerOverdue ? r.presentation.customerText : `需确认${r.customerPlanDate ? ` ${shortDayText(r.customerPlanDate)}` : ''}` }}
-                  </span>
-                  <span v-else-if="r.customerConfirmedDate" class="text-done">
-                    已确认 {{ shortDayText(r.customerConfirmedDate) }}
-                  </span>
-                </div>
-              </div>
+              <UiUserChip :name="r.ownerText" :muted="!r.ownerId" />
 
               <a-button
                 v-if="col.key === 'PENDING' && r.permissions.markDrawn"
                 size="small"
+                class="k-act-btn"
                 @click="emit('act', r, 'drawn')"
               >
-                完成设计
+                {{ isPurchasePlanTask(r.taskType) ? '编制完成' : '登记完成' }}
               </a-button>
               <a-button
-                v-else-if="col.key === 'CONFIRM' && r.permissions.confirm && canEditTask"
+                v-else-if="col.key === 'READY' && isWaitingConfirm(r) && r.permissions.confirm && canEditTask"
                 size="small"
+                class="k-act-btn pri"
                 @click="emit('act', r, 'confirm')"
               >
                 客户确认
               </a-button>
               <a-button
-                v-else-if="col.key === 'RELEASE' && r.status === 'DRAWN' && canRelease"
+                v-else-if="col.key === 'READY' && r.status === 'DRAWN' && canRelease"
                 size="small"
+                class="k-act-btn pri"
                 @click="emit('release', r)"
               >
-                一键发放
+                {{ isPurchasePlanTask(r.taskType) ? '下发计划 + 发放单' : '一键发放图纸' }}
               </a-button>
-              <span v-else-if="col.key === 'DONE'" class="text-done">
-                已完成
+              <NuxtLink v-else-if="col.key === 'DONE' && r.purchasePlan" :to="`/purchase-plans/${encodeURIComponent(r.purchasePlan.id)}`" class="k-plan-link">
+                查看采购计划 ↗
+              </NuxtLink>
+              <span v-else-if="col.key === 'DONE'" class="k-done-date">
+                {{ r.drawnDate ? `${shortDayText(r.drawnDate)} 完成` : '已完成' }}
               </span>
             </div>
           </div>
@@ -207,16 +185,15 @@ function hasMenu(r: DrawingRow): boolean {
 <style scoped>
 .kanban-board {
   display: grid;
-  grid-template-columns: repeat(4, minmax(240px, 1fr));
-  gap: 12px;
-  overflow-x: auto;
-  padding-bottom: 2px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 2px 0;
 }
 
 .board-col {
   background: var(--ft-tray-bg);
-  border: 1px solid var(--ft-tray-border);
-  border-radius: var(--card-radius);
+  border: 1px solid var(--card-border);
+  border-radius: var(--card-radius-inner);
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -235,18 +212,60 @@ function hasMenu(r: DrawingRow): boolean {
   color: var(--ft-text);
 }
 
-.col-title {
-  color: var(--ft-text);
+.col-title { color: var(--ft-text); }
+
+.k-type-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tp-draw { background: var(--ft-primary-bg); color: var(--ft-primary-text); }
+.tp-hyd { background: var(--ft-primary-bg); color: var(--ft-primary-text); }
+.tp-ele { background: var(--ft-risk-bg); color: var(--ft-risk-text); }
+.tp-mec { background: var(--ft-indigo-bg); color: var(--ft-indigo-text); }
+.tp-raw { background: var(--ft-none-bg); color: var(--ft-text-2); }
+
+.k-tech-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--ft-fill);
+  border: 1px solid var(--ft-border);
+  color: var(--ft-text-2);
+  white-space: nowrap;
+}
+
+.k-plan-link {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ft-primary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.k-plan-link:hover { text-decoration: underline; }
+
+.k-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .col-count {
-  font-size: 12px;
+  font-size: 11.5px;
   padding: 0 7px;
   height: 20px;
   line-height: 18px;
   border-radius: 999px;
-  background: var(--ft-card-bg);
-  border: 1px solid var(--ft-border);
+  background: var(--card-surface-bg);
+  border: 1px solid var(--card-hairline);
   color: var(--ft-text-2);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -265,177 +284,69 @@ function hasMenu(r: DrawingRow): boolean {
   font-size: 12px;
 }
 
-.col-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
+.col-cards { display: flex; flex-direction: column; gap: 8px; }
 
 .k-card {
-  background: var(--ft-card-bg);
-  border: 1px solid var(--ft-border);
-  border-radius: 8px;
-  padding: 10px 12px;
+  background: var(--card-surface-bg);
+  border: 1px solid var(--card-hairline);
+  border-radius: 9px;
+  box-shadow: var(--card-shadow);
+  padding: 11px 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
-  overflow: hidden;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.14s, box-shadow 0.14s;
 }
+.k-card:hover { border-color: var(--ft-border-hover); box-shadow: var(--card-shadow-hover); }
+.k-card.is-done { opacity: 0.78; }
 
-.k-card:hover {
-  border-color: var(--ft-border-hover);
-}
-
-.k-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.k-title-wrap {
-  display: inline-flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-width: 0;
-}
-
-.k-name-btn {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ft-text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.k-name-btn:hover {
-  color: var(--ft-primary);
-  text-decoration: underline;
-}
-
-.k-name-text {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ft-text);
-}
-
-.k-parts-count {
-  font-size: 12px;
-  color: var(--ft-text-3);
-  white-space: nowrap;
-}
-
-.k-top-right {
+.k-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.k-top-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.wo-cap {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  font-size: 12px;
-}
-
-.k-more-btn {
-  width: 22px;
-  height: 20px;
-  border-radius: 4px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--ft-text-3);
-  font-size: 12px;
-  line-height: 1;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.k-more-btn:hover {
+  padding: 1px 7px;
+  border-radius: 5px;
   background: var(--ft-fill);
-  border-color: var(--ft-border);
-  color: var(--ft-text);
-}
-
-.k-sub {
-  display: flex;
-  align-items: center;
-  font-size: 12px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.k-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--card-border-subtle);
-  font-size: 12px;
-  color: var(--ft-text-2);
-  min-width: 0;
-}
-
-.k-meta {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  border: 1px solid var(--card-hairline);
+  font-size: 11.5px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-
-.k-meta-line,
-.k-meta-sub {
-  display: flex;
+.k-pill {
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0 4px;
-  line-height: 18px;
-}
-
-.k-meta-sub {
-  color: var(--ft-text-3);
-}
-
-.k-sep {
-  color: var(--ft-text-3);
-}
-
-.k-meta .is-unassigned {
-  color: var(--ft-text-3);
-}
-
-.text-risk {
-  color: var(--ft-risk-text);
-}
-
-.text-late {
-  color: var(--ft-late-text);
-}
-
-.text-done {
-  color: var(--ft-done-text);
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
   white-space: nowrap;
-  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
+.tone-done { background: var(--ft-done-bg); color: var(--ft-done-text); }
+.tone-late { background: var(--ft-late-bg); color: var(--ft-late-text); }
+.tone-risk { background: var(--ft-risk-bg); color: var(--ft-risk-text); }
+.tone-primary { background: var(--ft-primary-bg); color: var(--ft-primary-text); }
+.tone-none { background: var(--ft-fill); color: var(--ft-text-3); }
+
+.k-title-wrap { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.k-name-btn { padding: 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--ft-text); text-align: left; cursor: pointer; }
+.k-name-btn:hover { color: var(--ft-primary); }
+.k-name-text { font-size: 14px; font-weight: 600; color: var(--ft-text); }
+.k-parts-count { font-size: 12px; color: var(--ft-text-3); }
+
+.k-more-btn { padding: 0 5px; height: 22px; line-height: 20px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--ft-text-3); cursor: pointer; font-size: 13px; }
+.k-more-btn:hover { background: var(--ft-fill); color: var(--ft-text); }
+
+.k-sub { font-size: 12px; color: var(--ft-text-2); }
+.k-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--card-border-subtle); }
+.k-act-btn { border-radius: 6px; font-size: 12px; font-weight: 500; }
+.k-act-btn.pri { border-color: color-mix(in srgb, var(--ft-primary) 35%, transparent); background: var(--ft-primary-bg); color: var(--ft-primary-text); }
+.k-done-date { font-size: 11.5px; color: var(--ft-text-3); font-variant-numeric: tabular-nums; }
 
 @media (max-width: 960px) {
-  .kanban-board {
-    grid-template-columns: repeat(2, minmax(240px, 1fr));
-  }
-}
-
-@media (max-width: 600px) {
-  .kanban-board {
-    grid-template-columns: 1fr;
-  }
-  .board-col {
-    min-height: 180px;
-  }
+  .kanban-board { grid-template-columns: minmax(0, 1fr); }
+  .board-col { min-height: 0; }
 }
 </style>
