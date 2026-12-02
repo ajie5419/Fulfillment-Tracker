@@ -71,8 +71,9 @@ describe('Frontend audit P2: accessibility, motion preferences, narrow-screen dr
     expect(index).not.toContain('<UiPageHero')
     expect(index).toContain('<UiSectionCard icon="inbox" padding="none"')
     expect(index).toContain('<UiListItem')
-    expect(index).toContain('type="button" class="notification-title"')
-    expect(index).toContain('@click="onCardClick(c)"')
+    expect(index).toContain('type="button" class="nf-subject"')
+    expect(index).toContain('@click="openGroup(g)"')
+    expect(index).toMatch(/<button\s+[^>]*type="button"[^>]*@click="onCardClick\(item\.card\)"/)
     expect(index).not.toContain('<WorkbenchCalendarCard')
     expect(index).not.toContain('<UiStatCard')
 

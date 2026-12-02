@@ -1,3 +1,4 @@
+import { recordSplit } from '../plan/split-submission'
 /**
  * 工件和工序链的增删改。工件挂在工单（qms_work_order.workOrderNumber）下，工序链按 seq 排序。
  * 规则只有两条：已有流转记录的步骤不能删除、不能调顺序；步骤负责人默认是创建人。
@@ -211,6 +212,7 @@ export async function deletePart(partId: string) {
 // ───────────── 步骤 ─────────────
 
 export interface StepInput {
+  splitReason?: string
   processId: string
   mode: StepMode
   supplierId?: string | null
@@ -236,6 +238,7 @@ export async function addStep(partId: string, input: StepInput, actorId: string)
     await assertSelfTeam(tx, input.mode, input.supplierId)
     assertDates(input.planStartDate, input.dueDate)
     const link = await resolvePlanNode(tx, part.workOrderNumber, input.planNodeId, { creating: true })
+    await recordSplit(tx, link.value, actorId, input.splitReason, part.name + " · " + input.processId)
     const last = await tx.routeStep.findFirst({ where: { partId }, orderBy: { seq: 'desc' }, select: { seq: true } })
     const before = await firstStepOf(tx, partId)
     const step = await tx.routeStep.create({
@@ -256,12 +259,12 @@ export async function addStep(partId: string, input: StepInput, actorId: string)
   })
 }
 
-export async function updateStep(stepId: string, input: Partial<StepInput>) {
-  return prisma.$transaction((tx) => updateStepTx(tx, stepId, input))
+export async function updateStep(stepId: string, input: Partial<StepInput>, actorId?: string) {
+  return prisma.$transaction((tx) => updateStepTx(tx, stepId, input, actorId))
 }
 
 /** 改一道工序（在调用方的事务里）：批量编排逐道调用，规则与单道修改完全一样 */
-async function updateStepTx(tx: Tx, stepId: string, input: Partial<StepInput>) {
+async function updateStepTx(tx: Tx, stepId: string, input: Partial<StepInput>, actorId?: string) {
   {
     const found = await tx.routeStep.findUnique({ where: { id: stepId }, select: { partId: true } })
     if (!found) throw new FlowError('步骤不存在或已删除')
@@ -282,6 +285,7 @@ async function updateStepTx(tx: Tx, stepId: string, input: Partial<StepInput>) {
       input.dueDate !== undefined ? input.dueDate : step.dueDate,
     )
     const link = await resolvePlanNode(tx, part.workOrderNumber, input.planNodeId, { creating: false, oldNodeId: step.planNodeId })
+    await recordSplit(tx, link.value, actorId, input.splitReason, part.name + " · " + (input.processId ?? step.processId), step.planNodeId)
     const updated = await tx.routeStep.update({
       where: { id: stepId },
       data: {
@@ -404,6 +408,7 @@ export interface BatchStepInput {
   /** 只改这道工序；不传 = 这些工件上全部还没完成的工序 */
   processId?: string | null
   set: Pick<Partial<StepInput>, 'ownerId' | 'supplierId' | 'planStartDate' | 'dueDate' | 'planNodeId'>
+  splitReason?: string
 }
 
 /**
@@ -411,7 +416,7 @@ export interface BatchStepInput {
  * 班组（厂内班组）只设到自制工序上，外协厂只设到外协工序上；方式不合的工序不设它（计入 skipped），其他字段照改。
  * 一个事务：任何一道校验不过（如应开工日晚于要求完成日、节点不属于该工单）整批不改，报错写明是哪个工件的哪道工序。
  */
-export async function batchUpdateSteps(input: BatchStepInput) {
+export async function batchUpdateSteps(input: BatchStepInput, actorId?: string) {
   return prisma.$transaction(async (tx) => {
     const ids = [...new Set(input.partIds)].sort() // 按 ID 顺序加锁，避免并发批量互相等
     for (const id of ids) await lockPart(tx, id)
@@ -440,10 +445,12 @@ export async function batchUpdateSteps(input: BatchStepInput) {
         }
       }
       if (!Object.keys(body).length) continue
+      body.splitReason = input.splitReason
       try {
-        const r = await updateStepTx(tx, s.id, body)
+        const r = await updateStepTx(tx, s.id, body, actorId)
         if (r.planWarning) warnings.push(`${s.part.name} · ${names.process.get(s.processId) ?? s.processId}：${r.planWarning}`)
       } catch (e) {
+        if (e instanceof FlowError && e.code) throw e
         if (e instanceof FlowError) throw new FlowError(`${s.part.name} · 第 ${s.seq} 道 ${names.process.get(s.processId) ?? s.processId}：${e.message}`)
         throw e
       }

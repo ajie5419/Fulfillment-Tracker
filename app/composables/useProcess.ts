@@ -1,3 +1,4 @@
+import type { ClientResponse } from '../utils/transport'
 import { MATERIAL_STATUS_TEXT as SHARED_MATERIAL_STATUS_TEXT, PROCESS_STATUS_TEXT as SHARED_PROCESS_STATUS_TEXT } from '#shared/process'
 /** 工艺模块（料单、工艺状态，10-27）页面共用：文案、状态色、接口调用。与 server/services/process/constants.ts 一致 */
 import type { ProcessKind, ProcessAction } from '#shared/process'
@@ -23,26 +24,7 @@ export function actionLabel(kind: ProcessKind, a: ProcessAction) {
 }
 
 /** GET /api/process 的 rows */
-export interface ProcessRow {
-  id: string
-  workOrderNumber: string
-  componentName: string
-  drawingStatus: DrawingStatusKey
-  drawingStatusText: string
-  drawingRelease: { id: string; releaseNo: string; at: string } | null
-  partIds: string[]
-  parts: { id: string; name: string }[]
-  planNode: { id: string; seq: number; name: string } | null
-  materialStatus: MaterialStatusKey
-  materialStatusText: string
-  materialAt: string | null
-  materialByName: string | null
-  processStatus: ProcessStatusKey
-  processStatusText: string
-  processAt: string | null
-  processByName: string | null
-  actions: { material: ProcessAction[]; process: ProcessAction[] }
-}
+export type ProcessRow = ClientResponse<'/api/process', 'GET'>['rows'][number]
 
 export interface ProcessStats {
   waiting: number

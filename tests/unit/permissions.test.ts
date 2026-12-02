@@ -159,6 +159,8 @@ describe('操作权限 canOperate', () => {
     expect(canOperate(process, 'release', { releaseType: 'DRAWING' })).toBe(false)
     expect(canOperate(process, 'release', { releaseType: 'CHANGE' })).toBe(false)
     expect(canOperate(tech, 'release', { releaseType: 'PROCESS' })).toBe(true)
+    expect(canOperate(process, 'release', { releaseType: 'PURCHASE_PLAN' })).toBe(false)
+    expect(canOperate(tech, 'release', { releaseType: 'PURCHASE_PLAN' })).toBe(true)
     expect(canOperate(process, 'drawing')).toBe(false)
     expect(canOperate(process, 'stepAction')).toBe(false)
     expect(permissionFlags(process)).toMatchObject({ route: true, release: true, releaseProcessOnly: true, drawing: false })

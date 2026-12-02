@@ -5,6 +5,7 @@ import { loadComponent } from '../helpers/vue-component'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as alertRules from '../../shared/alert-rules'
 import * as workbench from '../../shared/workbench'
+import * as inboxModule from '../../app/utils/notification-inbox'
 import { flushVue, mountScript } from '../helpers/vue-script'
 
 /**
@@ -75,10 +76,10 @@ afterEach(() => vi.unstubAllGlobals())
 
 const feedModule = Object.entries(composableModules).find(([path]) => path.endsWith('useWorkbenchFeed.ts'))?.[1]
 // 拆分前页面没有对 composable 的 import；拆分后页面显式 import 子模块，这里提供真实模块
-const open = () => mountScript('app/pages/index.vue', {}, { '#shared/alert-rules': alertRules, '#shared/workbench': workbench, ...(feedModule ? { '../composables/useWorkbenchFeed': feedModule } : {}) })
+const open = () => mountScript('app/pages/index.vue', {}, { '#shared/alert-rules': alertRules, '#shared/workbench': workbench, '../utils/notification-inbox': inboxModule, ...(feedModule ? { '../composables/useWorkbenchFeed': feedModule } : {}) })
 
 async function openDom() {
-  const component = loadComponent('app/pages/index.vue', { '#shared/alert-rules': alertRules, '#shared/workbench': workbench, '../composables/useWorkbenchFeed': feedModule })
+  const component = loadComponent('app/pages/index.vue', { '#shared/alert-rules': alertRules, '#shared/workbench': workbench, '../utils/notification-inbox': inboxModule, '../composables/useWorkbenchFeed': feedModule })
   const box = Vue.defineComponent({
     props: ['title', 'subTitle', 'description', 'message'],
     setup: (p, { slots }) => () => Vue.h('div', [p.title, p.subTitle, p.description, p.message, ...Object.values(slots).map(s => s?.())]),
@@ -94,8 +95,8 @@ async function openDom() {
       readReminder: (r: { id: string }) => reminderCalls.push(`readReminder:${r.id}`),
       refreshReminders: () => reminderCalls.push('refreshReminders'),
     })], stubs: {
-      ...Object.fromEntries(['UiPageHero', 'UiSectionCard', 'UiListItem', 'ASpin', 'AResult', 'AEmpty', 'AAlert'].map(k => [k, box])),
-      ...Object.fromEntries(['UiFilterChips', 'UiRefreshButton', 'UiAlertMark', 'WoLink', 'NuxtLink', 'ASelect', 'ADropdown', 'AModal', 'SendStepModal', 'FinishStepModal', 'ReleaseDrawer'].map(k => [k, true])),
+      ...Object.fromEntries(['UiPageHero', 'UiSectionCard', 'UiListItem', 'UiStatusTag', 'ASpin', 'AResult', 'AEmpty', 'AAlert'].map(k => [k, box])),
+      ...Object.fromEntries(['UiFilterChips', 'UiRefreshButton', 'UiAlertMark', 'WoLink', 'NuxtLink', 'ASelect', 'ADropdown', 'AMenu', 'AMenuItem', 'AModal', 'SendStepModal', 'FinishStepModal', 'ReleaseDrawer'].map(k => [k, true])),
       ASegmented: segment,
       ASwitch: Vue.defineComponent({
         props: ['checked'], emits: ['change'],

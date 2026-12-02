@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import * as Vue from 'vue'
 import dayjs from 'dayjs'
+import * as split from '../../shared/plan-split'
 import * as mobileTodo from '../../shared/mobile-todo'
 import * as validation from '../../shared/plan-validation'
 import { loadComponent } from '../helpers/vue-component'
@@ -13,7 +14,7 @@ it('opens the real split dialog through a parent ref when the empty task list is
   for (const key of ['ref', 'computed', 'reactive'] as const) vi.stubGlobal(key, Vue[key])
   vi.stubGlobal('useMaster', async () => ({ data: Vue.ref({ users: [] }) }))
   const component = loadComponent('app/components/PlanNodeWork.vue', {
-    dayjs, '#shared/mobile-todo': mobileTodo, '#shared/plan-validation': validation,
+    dayjs, '#shared/plan-split': split, '#shared/mobile-todo': mobileTodo, '#shared/plan-validation': validation,
   })
   const child = Vue.ref<{ openSplit: () => void }>()
   const modal = Vue.defineComponent({

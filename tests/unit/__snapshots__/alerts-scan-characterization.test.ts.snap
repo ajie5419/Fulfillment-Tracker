@@ -1385,6 +1385,21 @@ exports[`alerts scan 搬移前特征 > 执行器：创建、加锁、升级、�
       },
     ],
     [
+      "reminder.updateMany",
+      {
+        "data": {
+          "readAt": 2026-11-01T04:00:00.000Z,
+        },
+        "where": {
+          "alertId": "old-alert",
+          "level": {
+            "not": "RED",
+          },
+          "readAt": null,
+        },
+      },
+    ],
+    [
       "reminder.createMany",
       {
         "data": [
@@ -1461,6 +1476,9 @@ exports[`alerts scan 搬移前特征 > 执行器：创建、加锁、升级、�
       "transaction.commit",
     ],
     [
+      "transaction.begin",
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -1476,6 +1494,25 @@ exports[`alerts scan 搬移前特征 > 执行器：创建、加锁、升级、�
           "status": "ACTIVE",
         },
       },
+    ],
+    [
+      "reminder.updateMany",
+      {
+        "data": {
+          "readAt": 2026-11-01T04:00:00.000Z,
+        },
+        "where": {
+          "alertId": {
+            "in": [
+              "gone",
+            ],
+          },
+          "readAt": null,
+        },
+      },
+    ],
+    [
+      "transaction.commit",
     ],
     [
       "alert.updateMany",

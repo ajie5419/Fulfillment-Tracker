@@ -1,5 +1,6 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import * as Vue from 'vue'
+import * as split from '../../shared/plan-split'
 import dayjs from 'dayjs'
 import * as mobileTodo from '../../shared/mobile-todo'
 import * as validation from '../../shared/plan-validation'
@@ -16,7 +17,7 @@ beforeEach(() => {
   vi.stubGlobal('apiError', (e: Error) => e.message)
 })
 afterEach(() => vi.unstubAllGlobals())
-const open = (extra = {}) => mountScript('app/components/PlanNodeWork.vue', { node, wo: 'WO', canCreate: { drawing: true }, ...extra }, { dayjs: { default: dayjs }, '#shared/mobile-todo': mobileTodo, '#shared/plan-validation': validation })
+const open = (extra = {}) => mountScript('app/components/PlanNodeWork.vue', { node, wo: 'WO', canCreate: { drawing: true }, ...extra }, { '#shared/plan-split': split, dayjs: { default: dayjs }, '#shared/mobile-todo': mobileTodo, '#shared/plan-validation': validation })
 
 it('defaults to a linked design task, assigns its owner and prevents duplicate clicks', async () => {
   const v = await open()
@@ -63,4 +64,19 @@ it('validates assignment and date order; read-only views have no split options',
   expect(read.state.splitOptions).toEqual([])
   expect(read.state.canAddTask).toBe(false)
   read.unmount()
+})
+
+it('keeps the late task open until a reason is supplied and submits it with the task', async () => {
+  const v = await open({ node: { ...node, splitDeadline: '2020-01-01T00:00:00Z' } })
+  v.state.openSplit()
+  Object.assign(v.state.taskForm, { name: '接近开关', ownerId: 'designer' })
+  await v.state.saveTask()
+  expect(fetch).not.toHaveBeenCalled()
+  expect(v.state.taskOpen).toBe(true)
+  v.state.splitReason = '客户变更规格'
+  await v.state.saveTask()
+  expect(fetch).toHaveBeenCalledWith('/api/drawings', expect.objectContaining({
+    body: expect.objectContaining({ componentName: '接近开关', splitReason: '客户变更规格' }),
+  }))
+  v.unmount()
 })

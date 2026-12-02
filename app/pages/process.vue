@@ -1,12 +1,11 @@
 <script setup lang="ts">
 /**
- * 工艺（工艺模块 10-27，zhao 定）：按部件（设计任务）跟踪料单、工艺两个状态。
+ * 工艺任务（工艺模块 10-27，zhao 定）：按部件（设计任务）跟踪料单、工艺两个状态。
  *   料单：未开始 → 编制中 → 已下发；已下发后要改先点"修改"（修改中），改完再下发。设计变更涉及已下发的料单时系统自动改成"修改中"。
  *   工艺：无 → 编制中 → 已下发；已下发后要改点"修改"回到编制中。
+ * 极简平铺流水线清单：一行串起「设计图纸 → 料单 → 工艺」三段进度，右侧收拢主推进动作与更多菜单（撤回 / 变更记录）。
  * 只有工艺部、管理员能改（后端同样拦），其他人只读；下发时可以顺手建一张"工艺文件"发放单让车间签收（可选）。
- * 地址栏 ?wo= 预选工单、?view= 选视图（设计变更提醒跳过来是 view=revising），页面没离开时改了地址栏也同步回筛选（规范第 4 节第 7 条）。
  */
-import { distinctPlanNodes, groupByWorkOrder, groupProgress } from '#shared/workbench'
 import { processReleaseBlockReason } from '#shared/process'
 
 const route = useRoute()
@@ -59,11 +58,6 @@ const stats = computed(() => data.value.stats as ProcessStats | null)
 const num = (n: number | undefined) => (error.value || n === undefined ? '—' : n)
 
 const applyView = (view: string) => (filter.view = filter.view === view ? 'todo' : view)
-const layout = useListLayout()
-const tables = computed(() =>
-  layout.value === 'group' ? groupByWorkOrder(rows.value).map((g) => ({ key: g.workOrderNumber, ...g })) : [{ key: '__all', workOrderNumber: '', rows: rows.value }],
-)
-const issuedOf = (g: { rows: ProcessRow[] }) => groupProgress(g.rows, (r) => r.materialStatus === 'ISSUED')
 const emptyText = computed(() => (filter.view === 'todo' ? '料单、工艺都已下发，没有要做的' : '没有记录'))
 
 // ───── 改状态 ─────
@@ -144,21 +138,53 @@ async function openLogs(row: ProcessRow) {
 }
 const logTone = (l: ProcessLog) => (l.toText === '修改中' ? 'late' : l.toText === '已下发' ? 'done' : l.toText === '编制中' ? 'primary' : 'none')
 
-const columns = [
-  { title: '工单', key: 'wo', width: 120 },
-  { title: '总计划节点', key: 'planNode', width: 104 },
-  { title: '部件 / 关联工件', key: 'component', width: 200 },
-  { title: '设计', key: 'drawing', width: 130 },
-  { title: '料单', key: 'material', width: 220 },
-  { title: '工艺', key: 'process', width: 200 },
-  { title: '', key: 'logs', width: 64, fixed: 'right' as const },
-]
-const sumWidth = (cols: { width: number }[]) => cols.reduce((n, c) => n + c.width, 0)
-const groupColumns = columns.filter((c) => c.key !== 'wo')
-const tableWidth = sumWidth(columns)
-const groupWidth = sumWidth(groupColumns)
 const partNames = (r: ProcessRow) => partsText(r.parts.map((p) => p.name))
-const whoWhen = (name: string | null, at: string | null) => (name && at ? `${name} ${timeText(at).slice(5, 16)}` : '')
+const shortTime = (at: string | null) => (at ? timeText(at).slice(5, 16) : '')
+
+interface RowButton {
+  kind: ProcessKind
+  action: ProcessAction
+  label: string
+  primary: boolean
+  blockReason: string | null
+}
+
+/** 提取每行右侧主操作（优先展示料单/工艺的前进动作；撤回收进「更多」） */
+function rowButtons(r: ProcessRow): RowButton[] {
+  const matPrimary = (r.actions.material as ProcessAction[]).find((a) => a !== 'reset')
+  const procPrimary = (r.actions.process as ProcessAction[]).find((a) => a !== 'reset')
+  const list: RowButton[] = []
+  const isForward = (a: ProcessAction | undefined) => a === 'start' || a === 'issue'
+  const matIsInk = isForward(matPrimary)
+  const procIsInk = !matIsInk && isForward(procPrimary)
+
+  if (matPrimary) {
+    list.push({
+      kind: 'MATERIAL',
+      action: matPrimary,
+      label: actionLabel('MATERIAL', matPrimary),
+      primary: matIsInk,
+      blockReason: processReleaseBlockReason('MATERIAL', matPrimary, !!r.drawingRelease),
+    })
+  }
+  if (procPrimary) {
+    list.push({
+      kind: 'PROCESS',
+      action: procPrimary,
+      label: actionLabel('PROCESS', procPrimary),
+      primary: procIsInk,
+      blockReason: processReleaseBlockReason('PROCESS', procPrimary, !!r.drawingRelease),
+    })
+  }
+  return list
+}
+
+function resetActions(r: ProcessRow): { kind: ProcessKind; label: string }[] {
+  const list: { kind: ProcessKind; label: string }[] = []
+  if ((r.actions.material as ProcessAction[]).includes('reset')) list.push({ kind: 'MATERIAL', label: '撤回料单编制' })
+  if ((r.actions.process as ProcessAction[]).includes('reset')) list.push({ kind: 'PROCESS', label: '撤回工艺编制' })
+  return list
+}
 </script>
 
 <template>
@@ -174,6 +200,7 @@ const whoWhen = (name: string | null, at: string | null) => (name && at ? `${nam
       <template #sub>工艺已下发 {{ num(stats?.processIssued) }} · 共 {{ num(stats?.total) }} 个部件</template>
     </UiStatCard>
   </div>
+
   <UiSectionCard tray>
     <div class="ft-toolbar">
       <a-segmented v-model:value="filter.view" :options="VIEWS.map((v) => ({ value: v.value, label: v.label }))" />
@@ -187,66 +214,112 @@ const whoWhen = (name: string | null, at: string | null) => (name && at ? `${nam
           :options="workOrders.map((w) => ({ value: w.workOrderNumber, label: w.workOrderNumber }))"
         />
         <a-input-search v-model:value="keyword" allow-clear placeholder="部件 / 工单" style="width: 172px" />
-        <a-segmented v-model:value="layout" :options="LAYOUT_OPTIONS" />
         <UiRefreshButton @click="refresh()" />
       </div>
     </div>
-    <p v-if="filter.view === 'waiting'" class="muted">只看图纸已经发放、料单还没开始的部件。<a @click="applyView('waiting')">看全部未完成</a></p>
-    <p v-if="data.total > rows.length" class="warn">共 {{ data.total }} 个部件，只显示前 {{ rows.length }} 个，请按工单筛选</p>
-    <p v-if="!canEdit" class="muted">只读：只有工艺部或管理员可以改料单、工艺状态。</p>
+
+    <div v-if="filter.view === 'waiting'" class="proc-banner">
+      <span class="muted">只看图纸已经发放、料单还没开始的部件。</span>
+      <button type="button" class="proc-link-btn" @click="applyView('waiting')">看全部未完成</button>
+    </div>
+    <p v-if="data.total > rows.length" class="warn proc-tip">共 {{ data.total }} 个部件，只显示前 {{ rows.length }} 个，请按工单筛选</p>
+    <p v-if="!canEdit" class="muted proc-tip">只读：只有工艺部或管理员可以改料单、工艺状态。</p>
 
     <a-result v-if="error" status="error" title="加载失败" :sub-title="apiError(error)">
       <template #extra><a-button @click="refresh()">重试</a-button></template>
     </a-result>
-    <template v-else>
-    <a-spin v-if="layout === 'group' && !rows.length" :spinning="pending"><a-empty :description="emptyText" /></a-spin>
-    <div v-for="t in tables" :key="t.key" :class="{ 'ft-wo-group': layout === 'group' }">
-    <UiWoGroupHead v-if="layout === 'group'" :no="t.workOrderNumber" :nodes="distinctPlanNodes(t.rows)" v-bind="issuedOf(t)" label="料单已下发" :count="t.rows.length" unit="个部件" />
-    <a-table
-      class="ft-table"
-      :columns="layout === 'group' ? groupColumns : columns"
-      :data-source="t.rows"
-      :loading="pending"
-      row-key="id"
-      size="small"
-      :scroll="{ x: layout === 'group' ? groupWidth : tableWidth }"
-      :pagination="layout === 'group' ? false : { pageSize: 50, hideOnSinglePage: true }"
-    >
-      <template #emptyText><a-empty :description="emptyText" /></template>
-      <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'component'">
-          {{ record.componentName }}
-          <div class="muted">{{ record.parts.length ? partNames(record as ProcessRow) : '未关联工件' }}</div>
-        </template>
-        <template v-else-if="column.key === 'wo'"><WoLink :no="record.workOrderNumber" /></template>
-        <template v-else-if="column.key === 'planNode'"><PlanNodeCell :work-order-number="record.workOrderNumber" :node="record.planNode" /></template>
-        <template v-else-if="column.key === 'drawing'">
-          <NuxtLink :to="`/drawings?id=${encodeURIComponent(record.id)}`">{{ record.drawingStatusText }}</NuxtLink>
-          <div v-if="record.drawingRelease" class="muted">图纸已发 <NuxtLink :to="`/releases?id=${encodeURIComponent(record.drawingRelease.id)}`">{{ record.drawingRelease.releaseNo }}</NuxtLink></div>
-          <div v-else class="muted">图纸未发放</div>
-        </template>
-        <template v-else-if="column.key === 'material' || column.key === 'process'">
-          <template v-for="kind in [column.key === 'material' ? 'MATERIAL' : 'PROCESS'] as ProcessKind[]" :key="kind">
-            <UiStatusTag v-if="kind === 'MATERIAL'" :tone="MATERIAL_TONE[record.materialStatus as MaterialStatusKey]">{{ record.materialStatusText }}</UiStatusTag>
-            <UiStatusTag v-else :tone="PROCESS_TONE[record.processStatus as ProcessStatusKey]">{{ record.processStatusText }}</UiStatusTag>
-            <div class="muted">{{ kind === 'MATERIAL' ? whoWhen(record.materialByName, record.materialAt) : whoWhen(record.processByName, record.processAt) }}</div>
-            <a-space v-if="(kind === 'MATERIAL' ? record.actions.material : record.actions.process).length" size="small" wrap class="acts">
-              <a-button
-                v-for="a in (kind === 'MATERIAL' ? record.actions.material : record.actions.process) as ProcessAction[]"
-                :key="a"
-                size="small"
-                :disabled="busy || !!processReleaseBlockReason(kind, a, !!record.drawingRelease)"
-                :title="processReleaseBlockReason(kind, a, !!record.drawingRelease) || undefined"
-                @click="act(record as ProcessRow, kind, a)"
-              >{{ actionLabel(kind, a) }}</a-button>
-            </a-space>
-          </template>
-        </template>
-        <template v-else-if="column.key === 'logs'"><a-button type="link" size="small" @click="openLogs(record as ProcessRow)">记录</a-button></template>
-      </template>
-    </a-table>
-    </div>
-    </template>
+    <a-spin v-else :spinning="pending">
+      <a-empty v-if="!rows.length" :description="emptyText" />
+      <div v-else class="proc-list">
+        <div v-for="r in rows" :key="r.id" class="proc-row">
+          <!-- 左：部件与工单身份 -->
+          <div class="proc-id">
+            <div class="proc-name-line">
+              <span class="proc-name">{{ r.componentName }}</span>
+              <NuxtLink
+                v-if="r.planNode"
+                :to="{ path: `/wo/${encodeURIComponent(r.workOrderNumber)}`, query: { tab: 'plan', node: r.planNode.id } }"
+                class="proc-node-chip"
+                :title="`${r.planNode.code ?? r.planNode.seq} ${r.planNode.name}`"
+              >{{ r.planNode.code ?? r.planNode.seq }}</NuxtLink>
+            </div>
+            <div class="proc-sub">
+              <WoLink :no="r.workOrderNumber" />
+              <template v-if="r.planNode">
+                <span class="proc-dot">·</span>
+                <span class="proc-ellipsis">{{ r.planNode.name }}</span>
+              </template>
+              <span class="proc-dot">·</span>
+              <span class="proc-ellipsis">{{ r.parts.length ? partNames(r) : '未关联工件' }}</span>
+            </div>
+          </div>
+
+          <!-- 中：设计 → 料单 → 工艺三段微流水线 -->
+          <div class="proc-pipe">
+            <div class="proc-step">
+              <div class="proc-step-l">
+                <span class="proc-step-k">设计图纸</span>
+                <NuxtLink v-if="r.drawingRelease" :to="`/releases?id=${encodeURIComponent(r.drawingRelease.id)}`" class="proc-step-v proc-link">{{ r.drawingRelease.releaseNo }}</NuxtLink>
+                <NuxtLink v-else :to="`/drawings?id=${encodeURIComponent(r.id)}`" class="proc-step-v proc-link">{{ r.drawingStatusText }}</NuxtLink>
+              </div>
+              <UiStatusTag :tone="r.drawingRelease ? 'done' : 'none'">{{ r.drawingRelease ? '已发' : '未发' }}</UiStatusTag>
+            </div>
+
+            <span class="proc-arrow" aria-hidden="true">→</span>
+
+            <div class="proc-step">
+              <div class="proc-step-l">
+                <span class="proc-step-k">料单<template v-if="r.materialByName"> · {{ r.materialByName }}</template></span>
+                <span class="proc-step-v" :class="{ muted: !r.materialAt && r.materialStatus !== 'REVISING' }">
+                  {{ r.materialAt ? shortTime(r.materialAt) : r.materialStatus === 'REVISING' ? '需重新下发' : '未开始' }}
+                </span>
+              </div>
+              <UiStatusTag :tone="MATERIAL_TONE[r.materialStatus as MaterialStatusKey]">{{ r.materialStatusText }}</UiStatusTag>
+            </div>
+
+            <span class="proc-arrow" aria-hidden="true">→</span>
+
+            <div class="proc-step">
+              <div class="proc-step-l">
+                <span class="proc-step-k">工艺<template v-if="r.processByName"> · {{ r.processByName }}</template></span>
+                <span class="proc-step-v" :class="{ muted: !r.processAt }">
+                  {{ r.processAt ? shortTime(r.processAt) : '未开始' }}
+                </span>
+              </div>
+              <UiStatusTag :tone="PROCESS_TONE[r.processStatus as ProcessStatusKey]">{{ r.processStatusText }}</UiStatusTag>
+            </div>
+          </div>
+
+          <!-- 右：核心动作 + 更多（撤回 / 记录） -->
+          <div class="proc-ops">
+            <a-button
+              v-for="b in rowButtons(r)"
+              :key="`${b.kind}-${b.action}`"
+              size="small"
+              :type="b.primary ? 'primary' : 'default'"
+              :class="{ 'ft-btn-ink': b.primary }"
+              :disabled="busy || !!b.blockReason"
+              :title="b.blockReason || undefined"
+              @click="act(r, b.kind, b.action)"
+            >{{ b.label }}</a-button>
+
+            <a-dropdown v-if="resetActions(r).length" trigger="click" placement="bottomRight">
+              <a-button size="small" class="proc-more-btn" aria-label="更多操作">···</a-button>
+              <template #overlay>
+                <a-menu>
+                  <a-menu-item v-for="ra in resetActions(r)" :key="ra.kind" :disabled="busy" @click="act(r, ra.kind, 'reset')">
+                    {{ ra.label }}
+                  </a-menu-item>
+                  <a-menu-divider />
+                  <a-menu-item key="logs" @click="openLogs(r)">变更记录</a-menu-item>
+                </a-menu>
+              </template>
+            </a-dropdown>
+            <a-button v-else size="small" type="text" class="proc-log-btn" @click="openLogs(r)">记录</a-button>
+          </div>
+        </div>
+      </div>
+    </a-spin>
   </UiSectionCard>
   </div>
 
@@ -272,7 +345,10 @@ const whoWhen = (name: string | null, at: string | null) => (name && at ? `${nam
 
   <a-drawer :open="!!logOf" width="520" :title="logOf ? `变更记录：${logOf.componentName}` : ''" @close="logOf = null">
     <a-spin :spinning="logLoading">
-      <p v-if="logError" class="warn">{{ logError }} <a @click="logOf && openLogs(logOf)">重试</a></p>
+      <div v-if="logError" class="proc-banner">
+        <span class="warn">{{ logError }}</span>
+        <button type="button" class="proc-link-btn" @click="logOf && openLogs(logOf)">重试</button>
+      </div>
       <p v-else-if="!logLoading && !logs.length" class="muted">还没有改过料单、工艺状态</p>
       <div v-else class="ft-well list">
         <UiListItem v-for="l in logs" :key="l.id" :tone="logTone(l)" compact>
@@ -291,6 +367,184 @@ const whoWhen = (name: string | null, at: string | null) => (name && at ? `${nam
 
 <style scoped>
 .muted { color: var(--ft-text-2); font-size: 12px; }
-.warn { color: var(--ft-late); }
-.acts { margin-top: 4px; }
+.warn { color: var(--ft-late-text); font-size: 12px; }
+.proc-tip { margin: 0 0 10px; }
+
+.proc-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.proc-link-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  color: var(--ft-primary);
+  cursor: pointer;
+}
+.proc-link-btn:hover { text-decoration: underline; }
+
+.proc-list {
+  background: var(--ft-card-bg);
+  border: 1px solid var(--card-border-subtle);
+  border-radius: var(--card-radius-inner);
+  overflow: hidden;
+}
+
+.proc-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 268px) minmax(420px, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--ft-border);
+  transition: background-color 0.15s ease;
+}
+.proc-row:last-child { border-bottom: 0; }
+.proc-row:hover { background: var(--ft-fill); }
+
+.proc-id {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.proc-name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.proc-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ft-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proc-node-chip {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--ft-fill);
+  border: 1px solid var(--ft-border);
+  color: var(--ft-text-2);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  text-decoration: none;
+}
+.proc-node-chip:hover { color: var(--ft-primary); border-color: var(--ft-border-hover); }
+
+.proc-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ft-text-2);
+  min-width: 0;
+}
+
+.proc-dot { color: var(--ft-text-3); flex-shrink: 0; }
+.proc-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.proc-pipe {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.proc-step {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: var(--ft-tray-bg);
+  border: 1px solid var(--card-border-subtle);
+}
+
+.proc-step-l {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.proc-step-k {
+  font-size: 11px;
+  color: var(--ft-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proc-step-v {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ft-text);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proc-link {
+  color: var(--ft-primary);
+  text-decoration: none;
+}
+.proc-link:hover { text-decoration: underline; }
+
+.proc-arrow {
+  color: var(--ft-text-3);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.proc-ops {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.proc-more-btn {
+  min-width: 28px;
+  padding-inline: 6px;
+  color: var(--ft-text-2);
+}
+
+.proc-log-btn {
+  color: var(--ft-text-2);
+}
+
+@media (max-width: 1120px) {
+  .proc-row {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .proc-ops {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 720px) {
+  .proc-pipe {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .proc-arrow { display: none; }
+}
 </style>

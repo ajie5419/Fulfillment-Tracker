@@ -49,11 +49,11 @@ const rows = computed<Row[]>(() => {
 const full = (r: Row) => (r.kind === 'item' ? {} : { colSpan: 5 })
 const hidden = (r: Row) => (r.kind === 'item' ? {} : { colSpan: 0 })
 const columns = [
-  { title: '计划完成日', key: 'day', width: 120, customCell: full },
-  { title: '工单号', key: 'no', width: 180, ellipsis: true, customCell: hidden },
-  { title: '产品名称', key: 'product', ellipsis: true, customCell: hidden },
-  { title: '台数', key: 'qty', width: 100, align: 'right' as const, customCell: hidden },
-  { title: '状态', key: 'state', width: 120, align: 'right' as const, customCell: hidden },
+  { title: '计划完成日', key: 'day', className: 'col-nowrap', customCell: full },
+  { title: '工单号', key: 'no', className: 'col-nowrap', customCell: hidden },
+  { title: '产品名称', key: 'product', className: 'col-product', customCell: hidden },
+  { title: '台数', key: 'qty', className: 'col-nowrap', customCell: hidden },
+  { title: '状态', key: 'state', className: 'col-nowrap', align: 'right' as const, customCell: hidden },
 ]
 const customRow = (r: Row) => (r.kind === 'group' ? { id: r.id, class: ['wk-group', r.current ? 'current' : ''] } : {})
 
@@ -71,7 +71,7 @@ watch(() => [props.focus, props.start], () => nextTick(scrollToFocus))
 <template>
   <UiSectionCard tray padding="none">
     <div ref="root">
-      <a-table class="ft-table" :columns="columns" :data-source="rows" row-key="key" :pagination="false" :custom-row="customRow" :scroll="{ x: 640 }" size="middle">
+      <a-table class="ft-table cal-table" table-layout="auto" :columns="columns" :data-source="rows" row-key="key" :pagination="false" :custom-row="customRow" size="middle">
         <template #bodyCell="{ column, record }">
           <template v-if="record.kind === 'group'">
             <span v-if="column.key === 'day'" class="g">
@@ -110,4 +110,8 @@ watch(() => [props.focus, props.start], () => nextTick(scrollToFocus))
 :deep(.wk-group.current > td) { background: var(--ft-primary-bg); }
 :deep(.ant-table-tbody > tr.wk-group:hover > td) { background: var(--ft-fill); }
 :deep(.ant-table-tbody > tr.wk-group.current:hover > td) { background: var(--ft-primary-bg); }
+.cal-table :deep(.ant-table-content) { overflow-x: auto; }
+.cal-table :deep(th.col-nowrap),
+.cal-table :deep(td.col-nowrap) { white-space: nowrap; }
+.cal-table :deep(td.col-product) { word-break: break-word; }
 </style>

@@ -40,10 +40,16 @@ describe('Frontend audit P1: layout hierarchy, Bento card physics, and table uni
   })
 
   it.each(['purchases', 'drawings', 'kitting', 'payments', 'releases'])(
-    '%s uses ft-table, avoids stat-bar CLS on pending, and uses accessible buttons instead of <a @click>',
+    '%s avoids stat-bar CLS on pending, uses accessible buttons instead of <a @click>, and uses accessible late text token',
     (page) => {
       const source = readFileSync(`app/pages/${page}.vue`, 'utf8')
-      expect(source).toContain('class="ft-table"')
+      if (page === 'releases') {
+        expect(source).toContain('class="rel-split"')
+      } else if (page === 'purchases') {
+        expect(source).toContain('class="pur-list"')
+      } else {
+        expect(source).toContain('class="ft-table"')
+      }
       expect(source).not.toMatch(/v-if="stats && !(?:statsPending|pending)/)
       expect(source).not.toMatch(/<a(?=\s|>)[^>]*@click=/)
       expect(source).not.toContain('color: var(--ft-late);')

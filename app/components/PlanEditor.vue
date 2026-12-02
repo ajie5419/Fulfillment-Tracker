@@ -40,99 +40,45 @@ const { saveNode } = usePlanNodeSave({ wo, published, editing, form, editOpen, s
 
 // ───── 删除 ─────
 const { reasonOpen, reasonText, reasonFor, askDelete, submitReason } = usePlanNodeDelete({ published, act })
-
-// ───── 顶部双栏焦点迷你清单（Brick 风格） ─────
-const upcomingSpotlight = computed(() => {
-  const list = (data.value?.nodes ?? []).filter((n) => !n.done && !n.childCount && n.planDate >= today.value)
-  return [...list]
-    .sort((a, b) => (a.startDate ?? a.planDate).localeCompare(b.startDate ?? b.planDate))
-    .slice(0, SPOTLIGHT_MAX_ITEMS)
-    .map((n) => ({
-      id: n.id,
-      title: `${n.code} ${n.name}`,
-      meta: n.deptText,
-      ownerName: n.confirmedByName || n.deptText,
-      rightText: `计划 ${shortDayText(n.planDate)}`,
-    }))
-})
-
-const attentionSpotlight = computed(() => {
-  const list = (data.value?.nodes ?? []).filter((n) => !n.done && !n.childCount && (n.delayDays > 0 || n.overdueCount > 0 || n.dateConflict || n.confirmStatus === 'PENDING'))
-  return [...list]
-    .sort((a, b) => b.delayDays - a.delayDays)
-    .slice(0, SPOTLIGHT_MAX_ITEMS)
-    .map((n) => {
-      const pct = n.taskCount ? Math.round((n.doneCount / n.taskCount) * 100) : 0
-      const reason = n.delayDays > 0
-        ? `已延误 ${n.delayDays} 天 · 计划 ${shortDayText(n.planDate)} · 已完 ${pct}%`
-        : n.dateConflict
-          ? `排期冲突 · ${shortDayText(n.planDate)}`
-          : `待接收确认 · 计划 ${shortDayText(n.planDate)}`
-      return {
-        id: n.id,
-        title: `${n.code} ${n.name}`,
-        meta: n.deptText,
-        ownerName: n.confirmedByName || n.deptText,
-        rightText: reason,
-        level: (n.delayDays > 0 || n.overdueCount > 0 ? 'late' : 'risk') as 'late' | 'risk',
-      }
-    })
-})
 </script>
 
 <template>
   <div class="plan-editor">
-    <UiPageHero
-      title="总计划"
-      summary="项目经理、项目部编制、发布和调整；各部门在“部门计划”里接收本部门节点、分解任务，这里只读看执行情况"
-    >
-      <template #actions>
-        <a-segmented v-model:value="view" :options="[{ value: 'table', label: '表格' }, { value: 'gantt', label: '甘特图' }]" aria-label="切换表格 / 甘特图" />
-        <a-button v-if="view === 'table' && collapsibleIds.length" @click="toggleAll">{{ allOpen ? (phaseGroups.length ? '只看阶段' : '收起子节点') : '全部展开' }}</a-button>
-        <UiRefreshButton @click="load()" />
-        <template v-if="data?.canEdit">
-          <template v-if="!published">
-            <a-select v-model:value="templateId" placeholder="模板" style="width: 140px" :options="templates.map((t) => ({ value: t.id, label: t.name }))" />
-            <a-button @click="generate">按模板生成</a-button>
-          </template>
-          <a-button @click="openEdit(null)">新增节点</a-button>
-          <a-button v-if="!published" type="primary" :disabled="!data.nodes.length || data.dateConflicts.some((conflict) => conflict.blocksPublish)" @click="publish">发布</a-button>
+    <div class="plan-actions">
+      <a-segmented v-model:value="view" :options="[{ value: 'table', label: '表格' }, { value: 'gantt', label: '甘特图' }]" aria-label="切换表格 / 甘特图" />
+      <a-button v-if="view === 'table' && collapsibleIds.length" @click="toggleAll">{{ allOpen ? (phaseGroups.length ? '只看阶段' : '收起子节点') : '全部展开' }}</a-button>
+      <UiRefreshButton @click="load()" />
+      <template v-if="data?.canEdit">
+        <template v-if="!published">
+          <a-select v-model:value="templateId" placeholder="模板" style="width: 140px" :options="templates.map((t) => ({ value: t.id, label: t.name }))" />
+          <a-button @click="generate">按模板生成</a-button>
         </template>
+        <a-button @click="openEdit(null)">新增节点</a-button>
+        <a-button v-if="!published" type="primary" :disabled="!data.nodes.length || data.dateConflicts.some((conflict) => conflict.blocksPublish)" @click="publish">发布</a-button>
       </template>
-    </UiPageHero>
+    </div>
 
     <a-result v-if="loadError" status="error" :title="loadError" />
     <a-spin v-else-if="!data" />
     <template v-else>
-      <PlanSummaryPanel :data="data" :published="published" />
+      <PlanSummaryPanel :data="data" :published="published" mode="alerts" />
 
-      <UiSpotlightGrid
-        v-if="data.nodes.length"
-        style="margin-bottom: 14px"
-        left-title="今日与近期节点"
-        :left-items="upcomingSpotlight"
-        right-title="需要关注 / 延误与待确认"
-        :right-items="attentionSpotlight"
-        @select="(it) => selectFromGantt(it.id)"
-      />
+      <template v-if="view === 'gantt'">
+        <PlanSummaryPanel :data="data" :published="published" mode="meta" />
+        <PlanGantt
+          :nodes="data.nodes"
+          :delivery-date="data.workOrder.deliveryDate"
+          :today="today"
+          :wo="wo"
+          :project-name="data.workOrder.projectName ?? data.workOrder.customerName"
+          @select="selectFromGantt"
+        />
+      </template>
 
-      <PlanGantt
-        v-if="view === 'gantt'"
-        :nodes="data.nodes"
-        :delivery-date="data.workOrder.deliveryDate"
-        :today="today"
-        :wo="wo"
-        :project-name="data.workOrder.projectName ?? data.workOrder.customerName"
-        @select="selectFromGantt"
-      />
-
-      <UiSectionCard
-        v-else
-        tray
-        padding="none"
-        :title="`${wo} · ${data.workOrder.projectName ?? data.workOrder.customerName}`"
-        :sub="data.workOrder.deliveryDate ? `合同交期 ${data.workOrder.deliveryDate}` : undefined"
-      >
+      <UiSectionCard v-else tray padding="none">
+        <template #header>
+          <PlanSummaryPanel :data="data" :published="published" mode="meta" embedded />
+        </template>
         <PlanNodeTable
           v-model:expanded="expanded"
           :data="data"
@@ -179,5 +125,12 @@ const attentionSpotlight = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+.plan-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 </style>

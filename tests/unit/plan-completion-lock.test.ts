@@ -16,6 +16,7 @@ beforeEach(() => {
   returns('workOrderPlan.findUnique', { status: 'DRAFT' })
   returns('$queryRaw', [{ id: 'parent' }])
   returns('planNode.update', node)
+  returns('alert.findMany', [])
   returns('alert.updateMany', { count: 0 })
   returns('planNode.findMany', [])
   returns('workOrderPlan.findMany', [])

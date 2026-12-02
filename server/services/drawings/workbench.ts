@@ -17,7 +17,7 @@ export async function myDesignWork(userId: string, now: Date) {
       suggestion: '查看设计任务，完成设计后登记完成；调整责任人请在设计任务中修改。',
       workOrderNumber: task.workOrderNumber, dueDay, bucket: workBucket({ kind: 'todo', dueDay }, todayDay(now)),
       link: `/drawings?mine=1&id=${encodeURIComponent(task.id)}`,
-      step: null, release: null, plan: null, planTask: null,
+      step: null, release: null, plan: null, planTask: null, purchaseTech: null,
     }
   })
 }

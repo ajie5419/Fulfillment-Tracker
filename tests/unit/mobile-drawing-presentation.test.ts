@@ -18,6 +18,7 @@ function task(confirmed: boolean): DrawingRow {
   }
   return {
     ...facts, id: 'drawing', workOrderNumber: 'WO-1', componentName: '车架', ownerId: 'designer', ownerName: '设计员', ownerText: '设计员',
+    taskType: 'DRAWING', typeLabel: '图纸设计', subType: null, techGroup: null, techGroupText: null, purchasePlanId: null, purchasePlan: null,
     startDate: null, drawnBy: 'designer', drawnByName: '设计员', customerConfirmedBy: confirmed ? 'pm' : null,
     customerConfirmedByName: confirmed ? '项目经理' : null, customerConfirmationNote: confirmed ? '客户邮件确认' : null,
     statusText: '设计完成', materialStatus: 'NOT_STARTED', materialAt: null, materialBy: null,
@@ -47,7 +48,7 @@ it.each([
   const wrapper = mount(Vue.defineComponent({ setup: () => () => Vue.h(Vue.Suspense, null, { default: () => Vue.h(component) }) }), {
     global: {
       plugins: [(app: Vue.App) => Object.assign(app.config.globalProperties, { DRAWING_STATUS_TYPE, dayText: (value: string) => value.slice(0, 10), partsText: (parts: string[]) => parts.join('、') })],
-      stubs: { MCard: container, VanTag: tag, VanTabs: container, VanTab: true, VanNavBar: true, VanButton: true, VanLoading: true, VanEmpty: true },
+      stubs: { MCard: container, UiStatusIcon: true, VanTag: tag, VanTabs: container, VanTab: true, VanNavBar: true, VanButton: true, VanLoading: true, VanEmpty: true },
     },
   })
   cleanups.push(() => wrapper.unmount())

@@ -368,7 +368,7 @@ export async function seedDemo(opts: { skipUsers?: boolean } = {}) {
           ...l,
           createdBy: 'u-009',
           createdAt: registeredAt,
-          ...(arrivedDate ? { status: 'ARRIVED', arrivedDate, arrivalSource: 'PC', arrivedBy: 'u-009', arrivedAt: arrivedDate } : {}),
+          ...(arrivedDate ? { status: 'ARRIVED', stage: 'QUALIFIED_STORED', arrivedDate, arrivalSource: 'PC', arrivedBy: 'u-009', arrivedAt: arrivedDate } : {}),
         },
       })
     }

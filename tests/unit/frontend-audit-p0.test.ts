@@ -128,9 +128,9 @@ describe('P0 状态标签语义拆分', () => {
     expect(new Set(tones).size).toBe(5)
   })
 
-  it('异常 4 个状态与发放 3 种类型各自映射到互不重叠的语义色调', () => {
+  it('异常 4 个状态与发放 4 种类型各自映射到互不重叠的语义色调', () => {
     expect(new Set(Object.values(ISSUE_STATUS_COLOR).map(bucketOf)).size).toBe(4)
-    expect(new Set(Object.values(RELEASE_TYPE_COLOR).map(bucketOf)).size).toBe(3)
+    expect(new Set(Object.values(RELEASE_TYPE_COLOR).map(bucketOf)).size).toBe(4)
     expect(bucketOf(PURCHASE_PROGRESS_COLOR.超承诺日!)).toBe('late')
   })
 })

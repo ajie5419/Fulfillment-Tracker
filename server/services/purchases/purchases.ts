@@ -1,3 +1,6 @@
+import { recordSplit } from '../plan/split-submission'
+import { PURCHASE_STAGE_GROUPS, PURCHASE_STAGE_TEXT, type PurchaseStageGroupKey } from '../../../shared/purchases'
+import { CONFIRM_TECH_AGREEMENT } from '../../../shared/todo-actions'
 import { requiresProcessForNode } from '../../../shared/process'
 /**
  * 关键物料采购跟踪（R10）：采购行增改删、到货确认（手工 / QMS 进货检验）、撤销到货、延误原因、"可以开工"待办。
@@ -38,9 +41,10 @@ import {
   todayDate,
 } from './constants'
 
-type Tx = Prisma.TransactionClient
+export type Tx = Prisma.TransactionClient
 
 export interface LineInput {
+  splitReason?: string
   partId?: string | null
   materialName: string
   spec?: string | null
@@ -84,15 +88,21 @@ export async function lockParts(tx: Tx, ids: (string | null | undefined)[]) {
 }
 
 /** 先锁所属工件（及 alsoParts，比如要移到的新工件），再锁住采购行并读最新数据 */
-export async function lockLine(tx: Tx, id: string, alsoParts: (string | null | undefined)[] = []): Promise<PurchaseLine> {
+export async function lockExistingLine(tx: Tx, id: string, alsoParts: (string | null | undefined)[] = []): Promise<PurchaseLine | null> {
   const cur = await tx.purchaseLine.findUnique({ where: { id }, select: { partId: true } })
-  if (!cur) throw new FlowError('采购行不存在')
+  if (!cur) return null
   await lockParts(tx, [cur.partId, ...alsoParts])
   const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM purchase_line WHERE id = ${id} FOR UPDATE`
-  if (!rows.length) throw new FlowError('采购行不存在')
+  if (!rows.length) return null
   const line = await tx.purchaseLine.findUniqueOrThrow({ where: { id } })
   // 极少见：锁之前刚被移到别的工件
   if (line.partId && line.partId !== cur.partId) await lockParts(tx, [line.partId])
+  return line
+}
+
+export async function lockLine(tx: Tx, id: string, alsoParts: (string | null | undefined)[] = []): Promise<PurchaseLine> {
+  const line = await lockExistingLine(tx, id, alsoParts)
+  if (!line) throw new FlowError('采购行不存在')
   return line
 }
 
@@ -184,12 +194,12 @@ export async function refreshPartReady(tx: Tx, partId: string | null, notify: bo
 // ───────────── 新建 / 修改 / 删除 ─────────────
 
 export async function createLine(input: NewLineInput, actorId: string, tx?: Tx) {
-  if (tx) return createLineInTx(tx, input, actorId)
-  return purchaseTx((db) => createLineInTx(db, input, actorId))
+  if (tx) return createLineInTx(tx, input, actorId, false)
+  return purchaseTx((db) => createLineInTx(db, input, actorId, true))
 }
 
 /** 同一事务内创建并关联采购计划明细，保持采购行既有校验与副作用。 */
-async function createLineInTx(tx: Tx, input: NewLineInput, actorId: string) {
+async function createLineInTx(tx: Tx, input: NewLineInput, actorId: string, manual: boolean) {
   const now = new Date()
   if (input.arrivedDate) assertNotFuture(input.arrivedDate, now)
   await lockParts(tx, [input.partId])
@@ -199,6 +209,7 @@ async function createLineInTx(tx: Tx, input: NewLineInput, actorId: string) {
   await assertBuyer(tx, input.buyerId)
   const supplier = await resolveSupplier(tx, input.supplierId, input.supplierName)
   const link = await resolvePlanNode(tx, wo.workOrderNumber, input.planNodeId, { creating: true })
+  if (manual) await recordSplit(tx, link.value, actorId, input.splitReason, input.materialName)
   const line = await tx.purchaseLine.create({
     data: {
       workOrderNumber: wo.workOrderNumber,
@@ -214,7 +225,11 @@ async function createLineInTx(tx: Tx, input: NewLineInput, actorId: string) {
       buyerId: input.buyerId || null,
       note: input.note?.trim() || null,
       createdBy: actorId,
-      ...(input.arrivedDate ? { status: 'ARRIVED', arrivedDate: input.arrivedDate, arrivalSource: 'PC', arrivedBy: actorId, arrivedAt: now } : {}),
+      ...(input.arrivedDate
+        ? { status: 'ARRIVED', stage: 'QUALIFIED_STORED', arrivedDate: input.arrivedDate, arrivalSource: 'PC', arrivedBy: actorId, arrivedAt: now }
+        : (supplier.supplierId || supplier.supplierName) && input.promisedDate
+          ? { stage: 'PRODUCTION' }
+          : {}),
     },
   })
   // 补录已到货的不发"可以开工"（不是这一刻到的）；挂上未到货的，作废没处理的"可以开工"
@@ -226,7 +241,7 @@ async function createLineInTx(tx: Tx, input: NewLineInput, actorId: string) {
 const purchaseWarning = (l: { needDate: Date; promisedDate: Date | null }, node: Parameters<typeof planWarning>[2]) =>
   l.promisedDate ? planWarning('承诺到货日', l.promisedDate, node) : planWarning('需求日', l.needDate, node)
 
-export async function updateLine(id: string, input: PatchLineInput) {
+export async function updateLine(id: string, input: PatchLineInput, actorId?: string) {
   const now = new Date()
   return purchaseTx(async (tx) => {
     const old = await lockLine(tx, id, [input.partId])
@@ -245,6 +260,7 @@ export async function updateLine(id: string, input: PatchLineInput) {
     if (input.needDate !== undefined) data.needDate = input.needDate
     if (input.promisedDate !== undefined) data.promisedDate = input.promisedDate
     const link = await resolvePlanNode(tx, old.workOrderNumber, input.planNodeId, { creating: false, oldNodeId: old.planNodeId })
+    await recordSplit(tx, link.value, actorId, input.splitReason, input.materialName ?? old.materialName, old.planNodeId)
     if (link.value !== undefined) data.planNodeId = link.value
     if (input.buyerId !== undefined) {
       await assertBuyer(tx, input.buyerId)
@@ -261,6 +277,14 @@ export async function updateLine(id: string, input: PatchLineInput) {
     if (input.status !== undefined && input.status !== old.status) {
       if (old.status === 'ARRIVED') throw new FlowError('已到货的不能直接改状态，请先撤销到货')
       data.status = input.status
+    }
+    const nextStatus = input.status ?? old.status
+    if (nextStatus === 'OPEN' && old.stage === 'PLAN_RECEIVED') {
+      const hasSupplier =
+        (data.supplierId !== undefined ? !!data.supplierId : !!old.supplierId) ||
+        (data.supplierName !== undefined ? !!data.supplierName : !!old.supplierName)
+      const hasPromised = data.promisedDate !== undefined ? !!data.promisedDate : !!old.promisedDate
+      if (hasSupplier && hasPromised) data.stage = 'PRODUCTION'
     }
     const line = await tx.purchaseLine.update({ where: { id }, data })
     if (line.status !== 'OPEN') await clearAlertKeys(tx, [w6Key(id)])
@@ -280,6 +304,7 @@ export async function deleteLine(id: string) {
       throw new FlowError('已关联付款申请，不能删除；不再跟踪请改为"已取消"')
     }
     await deleteCommentsOf(tx, 'purchase', id) // 留言和它发出的提醒都没有外键，一起删
+    await tx.todo.deleteMany({ where: { refType: 'purchase', refId: id } })
     if (await tx.purchasePlanItem.findUnique({ where: { convertedLineId: id }, select: { id: true } })) throw new FlowError('由采购计划转入的采购行不能删除，请改为已取消')
     await tx.purchaseLine.delete({ where: { id } })
     await clearAlertKeys(tx, [w6Key(id)])
@@ -312,6 +337,7 @@ export async function applyArrival(tx: Tx, line: PurchaseLine, input: ArrivalInp
     where: { id: line.id },
     data: {
       status: 'ARRIVED',
+      stage: 'QUALIFIED_STORED',
       arrivedDate,
       arrivalSource: input.source,
       arrivedBy: actorId,
@@ -322,6 +348,7 @@ export async function applyArrival(tx: Tx, line: PurchaseLine, input: ArrivalInp
       ...(late && input.delayNote !== undefined ? { delayNote: input.delayNote?.trim() || null } : {}),
     },
   })
+  await tx.todo.updateMany({ where: { refType: 'purchase', refId: line.id, action: CONFIRM_TECH_AGREEMENT, status: 'OPEN' }, data: { status: 'DONE', doneAt: now } })
   await clearAlertKeys(tx, [w6Key(line.id)])
   const ready = await refreshPartReady(tx, line.partId, true)
   return { line: updated, late, readySent: ready === 'sent' }
@@ -341,7 +368,7 @@ export async function undoArrival(id: string) {
   return purchaseTx(async (tx) => {
     const line = await lockLine(tx, id)
     if (line.status !== 'ARRIVED') throw new FlowError('这一项还没到货')
-    await tx.purchaseLine.update({ where: { id }, data: { status: 'OPEN', arrivedDate: null, arrivalSource: null, arrivedBy: null, arrivedAt: null } })
+    await tx.purchaseLine.update({ where: { id }, data: { status: 'OPEN', stage: 'ARRIVED_UNINSPECTED', arrivedDate: null, arrivalSource: null, arrivedBy: null, arrivedAt: null } })
     await refreshPartReady(tx, line.partId, false)
     return { ok: true }
   })
@@ -358,6 +385,7 @@ export interface LineFilter {
   workOrderNumber?: string
   partId?: string
   view?: LineView
+  stageGroup?: PurchaseStageGroupKey
   /** 物料名称、规格、供应商关键字 */
   q?: string
   /** 可见工单（undefined = 全部） */
@@ -377,7 +405,7 @@ async function describeLines(rows: LineWithPayments[], now: Date, amountVisible:
   const partIds = [...new Set(rows.map((r) => r.partId).filter((x): x is string => !!x))]
   const [parts, names, heads, planNodes] = await Promise.all([
     partIds.length ? prisma.part.findMany({ where: { id: { in: partIds } }, select: { id: true, name: true, drawingNo: true } }) : [],
-    loadNames({ user: rows.flatMap((r) => [r.buyerId, r.arrivedBy]) }),
+    loadNames({ user: rows.flatMap((r) => [r.buyerId, r.arrivedBy, r.techOwnerId, r.techConfirmedBy]) }),
     prisma.notifyRole.findMany({ where: { role: 'DEPT_HEAD', department: 'PURCHASE' }, select: { userId: true } }),
     planNodeLabels(rows.map((r) => r.planNodeId)),
   ])
@@ -395,6 +423,9 @@ async function describeLines(rows: LineWithPayments[], now: Date, amountVisible:
     return {
       ...r,
       quantity: num(r.quantity),
+      stageText: PURCHASE_STAGE_TEXT[r.stage],
+      techOwnerName: r.techOwnerId ? (names.user.get(r.techOwnerId) ?? r.techOwnerId) : null,
+      techConfirmedByName: r.techConfirmedBy ? (names.user.get(r.techConfirmedBy) ?? r.techConfirmedBy) : null,
       progressText: p.text,
       late: p.late,
       shortage: p.shortage,
@@ -494,7 +525,9 @@ export async function listLines(filter: LineFilter, now = new Date()) {
   const search: Prisma.PurchaseLineWhereInput[] = q
     ? [{ OR: [{ materialName: { contains: q } }, { spec: { contains: q } }, { supplierName: { contains: q } }, { workOrderNumber: { contains: q } }] }]
     : []
-  const where: Prisma.PurchaseLineWhereInput = { AND: [...scope, viewWhere(view, today), ...search] }
+  const stageGroupStages = filter.stageGroup ? PURCHASE_STAGE_GROUPS.find((g) => g.key === filter.stageGroup)?.stages : undefined
+  const stageFilter: Prisma.PurchaseLineWhereInput[] = stageGroupStages ? [{ stage: { in: [...stageGroupStages] } }] : []
+  const where: Prisma.PurchaseLineWhereInput = { AND: [...scope, viewWhere(view, today), ...stageFilter, ...search] }
   const [counts, stats] = await Promise.all([
     prisma.purchaseLine.groupBy({ by: ['status'], where, _count: { _all: true } }),
     lineStats(scope, today),

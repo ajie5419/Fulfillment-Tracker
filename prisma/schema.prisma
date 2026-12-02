@@ -654,6 +654,7 @@ model UploadFile {
 enum ReleaseType {
   DRAWING // 图纸
   CHANGE // 设计变更
+  PURCHASE_PLAN // 采购计划
   PROCESS // 工艺文件
 }
 
@@ -737,6 +738,22 @@ enum DelayReason {
   OTHER // 其他
 }
 
+/// 采购执行阶段（12 阶段全链路，可自由跳选；仅 QUALIFIED_STORED 计入已到货/齐套）
+enum PurchaseStage {
+  PLAN_RECEIVED
+  CONTRACT_REVIEW
+  TECH_ALIGNMENT
+  CONTRACT_SIGNED
+  PREPAYMENT
+  PRODUCTION
+  DELIVERY_PAYMENT
+  SHIPPED
+  ARRIVED_UNINSPECTED
+  ARRIVED_INSPECTING
+  QUALIFIED_STORED
+  UNQUALIFIED_REWORK
+}
+
 /// 采购跟踪行：只跟踪关键物料（长周期、进口、大件），采购员手工录入或 Excel 导入。不导入全 BOM。
 /// 责任人：buyerId（指定到人）；为空时是采购部负责人（notify_role 里 DEPT_HEAD + 部门"采购部"）。
 model PurchaseLine {
@@ -756,6 +773,12 @@ model PurchaseLine {
   promisedDate    DateTime?
   arrivedDate     DateTime?
   status          PurchaseStatus         @default(OPEN)
+  stage           PurchaseStage          @default(PLAN_RECEIVED)
+  /// 技术对接（技术协议确认）反挂技术部负责人与确认记录
+  techOwnerId     String?                @db.VarChar(64)
+  techConfirmedBy String?                @db.VarChar(64)
+  techConfirmedAt DateTime?
+  techConfirmNote String?                @db.VarChar(500)
   buyerId         String?                @db.VarChar(64)
   /// 到货延误（实际/当前晚于承诺到货日或需求日）时填的原因类别
   delayReason     DelayReason?
@@ -780,6 +803,7 @@ model PurchaseLine {
 
   @@index([workOrderNumber, status])
   @@index([status, needDate])
+  @@index([stage])
   @@index([partId])
   @@index([planNodeId])
   @@map("purchase_line")
@@ -787,7 +811,7 @@ model PurchaseLine {
 
 }
 
-/// 每条 QMS 进货检验（INCOMING）只自动处理一次：MATCHED = 已确认到货；NO_CANDIDATE / MULTIPLE = 没对上 / 对上多条，留给手工确认
+/// QMS 进货检验固定匹配记录。TRACKING 跟进原采购行；MATCHED 已入库；SKIPPED 原行不再可用；NO_CANDIDATE / MULTIPLE 留给手工确认。
 model IncomingCheck {
   qmsInspectionId String   @id @db.VarChar(64)
   result          String   @db.VarChar(20)
@@ -803,6 +827,12 @@ enum PaymentStatus {
   ON_HOLD // 暂缓
 }
 
+enum PaymentKind {
+  PREPAYMENT // 预付款
+  DELIVERY_PAYMENT // 提货款
+  OTHER // 其他款项
+}
+
 /// 付款申请：不做审批。财务（notify_role FINANCE）或管理员改状态（待付 / 已付 / 暂缓）。
 /// 关联的采购行必须是同一工单（可见范围按工单判断）。
 model PaymentRequest {
@@ -810,6 +840,7 @@ model PaymentRequest {
   workOrderNumber String        @db.VarChar(64)
   amount          Decimal       @db.Decimal(14, 2)
   requestDate     DateTime
+  kind            PaymentKind   @default(OTHER)
   /// 卡交期：如供应商不收预付款不发货
   blocksDelivery  Boolean       @default(false)
   status          PaymentStatus @default(PENDING)
@@ -859,12 +890,42 @@ enum DrawingTaskStatus {
  * 责任人：设计负责人（ownerId）；没指定时是技术部负责人（notify_role DEPT_HEAD + 部门"技术部"）。
  * 关联工件存在未完成（未取消）的设计任务时，不发"可以开工"待办（purchases.ts refreshPartReady）。
  */
+/// 设计任务类型
+enum DrawingTaskType {
+  DRAWING
+  PURCHASE_OUTSOURCE
+  PURCHASE_RAW
+}
+
+/// 外购件采购计划细分专业
+enum OutsourceDiscipline {
+  HYDRAULIC
+  ELECTRICAL
+  MECHANICAL
+}
+
+/// 技术专业组（按工单事业部自动归属，支持微调）
+enum TechGroup {
+  CRANE
+  VEHICLE
+  MOLD
+  NEW_PRODUCT
+}
+
 model DrawingTask {
-  id                    String             @id @default(cuid())
-  workOrderNumber       String             @db.VarChar(64)
-  /// 部件名称（如"主梁总图"、"液压系统"）
-  componentName         String             @db.VarChar(191)
-  ownerId               String?            @db.VarChar(64)
+  id                    String               @id @default(cuid())
+  workOrderNumber       String               @db.VarChar(64)
+  /// 部件 / 任务名称（如"主梁总图"、"液压系统外购件清单"）
+  componentName         String               @db.VarChar(191)
+  /// 任务类型：图纸设计 / 外购件采购计划 / 原材料采购计划
+  taskType              DrawingTaskType      @default(DRAWING)
+  /// 外购件细分专业：液压 / 电气 / 机械（仅 PURCHASE_OUTSOURCE 使用）
+  subType               OutsourceDiscipline?
+  /// 技术专业组：起重机技术 / 车辆技术 / 模具技术 / 新品技术
+  techGroup             TechGroup?
+  /// 采购计划类任务关联下发的采购计划 ID
+  purchasePlanId        String?              @unique
+  ownerId               String?              @db.VarChar(64)
   /// Optional planned start; existing tasks retain an unspecified start.
   startDate             DateTime?
   /// 计划完成日（设计）、实际设计完成日；日期字段，存当天 UTC 零点
@@ -894,6 +955,7 @@ model DrawingTask {
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
   planNode              PlanNode?          @relation(fields: [planNodeId], references: [id], onDelete: SetNull)
+  purchasePlan          PurchasePlan?      @relation(fields: [purchasePlanId], references: [id], onDelete: SetNull)
   parts                 DrawingTaskPart[]
   processLogs           ProcessDocLog[]
 
@@ -902,6 +964,8 @@ model DrawingTask {
   @@index([status, planDate])
   @@index([planNodeId])
   @@index([materialStatus])
+  @@index([taskType])
+  @@index([techGroup])
   @@map("drawing_task")
 }
 
@@ -1271,6 +1335,7 @@ model PurchasePlan {
   updatedAt       DateTime           @updatedAt
   planNode        PlanNode?          @relation(fields: [planNodeId], references: [id], onDelete: SetNull)
   items           PurchasePlanItem[]
+  drawingTask     DrawingTask?
 
   @@index([workOrderNumber, status])
   @@index([planNodeId])

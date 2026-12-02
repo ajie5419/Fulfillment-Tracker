@@ -22,7 +22,7 @@ export async function loadPlanSources(filter: { workOrderNumbers?: string[]; pub
       needsCustomerConfirm: true, customerPlanDate: true, customerConfirmedDate: true, materialStatus: true, processStatus: true,
     } }) : [],
     nodeIds.length ? db.purchaseLine.findMany({ where: linked, orderBy: { needDate: 'asc' }, select: {
-      id: true, planNodeId: true, materialName: true, spec: true, status: true, needDate: true, promisedDate: true, arrivedDate: true,
+      id: true, planNodeId: true, materialName: true, spec: true, status: true, stage: true, buyerId: true, needDate: true, promisedDate: true, arrivedDate: true,
     } }) : [],
     nodeIds.length ? db.routeStep.findMany({ where: linked, include: { part: { select: { name: true } } }, orderBy: [{ partId: 'asc' }, { seq: 'asc' }] }) : [],
     nodeIds.length ? db.assemblyNode.findMany({ where: linked, include: NODE_LINKS, orderBy: { needDate: 'asc' } }) : [],
@@ -33,7 +33,16 @@ export async function loadPlanSources(filter: { workOrderNumbers?: string[]; pub
   const today = shanghaiDay(now)
   const [kits, names] = await Promise.all([
     loadKitCounts(assemblies as NodeWithLinks[], db),
-    loadNames({ process: steps.map((s) => s.processId), user: [...others.map((t) => t.ownerId), ...drawings.map((d) => d.ownerId)] }),
+    loadNames({
+      process: steps.map((s) => s.processId),
+      user: [
+        ...others.map((t) => t.ownerId),
+        ...drawings.map((d) => d.ownerId),
+        ...purchases.map((p) => p.buyerId),
+        ...steps.map((s) => s.ownerId),
+        ...assemblies.map((a) => a.ownerId),
+      ],
+    }),
   ])
   return { plans, wos, nodes, workOrders, drawings, purchases, steps, assemblies, others, deps, today, kits, names, offDays: new Set(offDays.map((row) => row.date.toISOString().slice(0, 10))) }
 }

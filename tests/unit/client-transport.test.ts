@@ -71,6 +71,9 @@ describe('领域函数经 transport 发送原来的端点与请求体', () => {
     ['齐套详情', () => fetchKitNode('a/b'), '/api/kitting/a%2Fb', undefined],
     ['工艺日志', () => fetchProcessLogs('a/b'), '/api/process/a%2Fb/logs', undefined],
     ['设计完成', () => drawingSend('/api/drawings/d/drawn', 'POST'), '/api/drawings/d/drawn', { method: 'POST', body: {} }],
+    ['创建设计采购计划', () => drawingSend('/api/drawings/d/purchase-plan', 'POST'), '/api/drawings/d/purchase-plan', { method: 'POST', body: {} }],
+    ['采购阶段', () => purchaseSend('/api/purchases/p/stage', 'POST', { stage: 'TECH_ALIGNMENT' }), '/api/purchases/p/stage', { method: 'POST', body: { stage: 'TECH_ALIGNMENT' } }],
+    ['确认技术协议', () => purchaseSend('/api/purchases/p/tech-confirm', 'POST'), '/api/purchases/p/tech-confirm', { method: 'POST', body: undefined }],
     ['采购撤销', () => purchaseSend('/api/purchases/p/undo-arrival', 'POST'), '/api/purchases/p/undo-arrival', { method: 'POST', body: undefined }],
     ['签收', () => releasePost('/api/receipts/r/sign'), '/api/receipts/r/sign', { method: 'POST', body: {} }],
     ['齐套删除', () => kittingSend('/api/kitting/k', 'DELETE'), '/api/kitting/k', { method: 'DELETE', body: undefined }],
@@ -124,4 +127,17 @@ it('设计列表与操作类型沿用真实响应，确认依据和展示字段�
   expectTypeOf<DrawingRow['customerConfirmationNote']>().toEqualTypeOf<string | null>()
   expectTypeOf<DrawingRow['presentation']>().not.toBeNullable()
   expectTypeOf<DrawingRow['planDate']>().toEqualTypeOf<string>()
+})
+
+it('only resubmits a rolled-back late split when the user supplies its reason', async () => {
+  const missing = { statusCode: 422, data: { code: 'SPLIT_REASON_REQUIRED', message: '请填写追加原因' } }
+  const prompt = vi.fn().mockReturnValueOnce(null).mockReturnValueOnce(' 客户变更 ')
+  vi.stubGlobal('window', { prompt })
+  const request = { method: 'POST', body: { planNodeId: 'node' } }
+  fetch.mockRejectedValueOnce(missing)
+  await expect(sendClientRequest('/api/kitting', request)).rejects.toMatchObject({ code: 'SPLIT_REASON_REQUIRED' })
+  expect(fetch).toHaveBeenCalledTimes(1)
+  fetch.mockRejectedValueOnce(missing).mockResolvedValueOnce({ id: 'kit' })
+  expect(await sendClientRequest('/api/kitting', request)).toEqual({ id: 'kit' })
+  expect(fetch).toHaveBeenLastCalledWith('/api/kitting', { method: 'POST', body: { planNodeId: 'node', splitReason: '客户变更' } })
 })

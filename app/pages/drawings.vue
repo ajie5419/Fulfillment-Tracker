@@ -8,7 +8,7 @@ import type { ClientOptions } from '../utils/transport'
  * Attention cards filter overdue / this-week work; lifecycle tabs carry scoped counts.
  * 列表默认按工单分组（?layout=group|table），组标题带本组设计完成度。
  */
-import { isDesignComplete, MAX_CUSTOMER_CONFIRMATION_NOTE_LENGTH } from '#shared/drawing'
+import { isDesignComplete, isPurchasePlanTask, TECH_GROUP_TEXT, MAX_CUSTOMER_CONFIRMATION_NOTE_LENGTH, type TechGroupKey } from '#shared/drawing'
 import { distinctPlanNodes, groupByWorkOrder, groupProgress } from '#shared/workbench'
 
 const route = useRoute()
@@ -31,9 +31,28 @@ const VIEWS = [
 const CARD_VIEWS = ['overdue', 'week']
 const tab = ref(route.query.tab === 'load' ? 'load' : 'list')
 type DrawingView = NonNullable<NonNullable<ClientOptions<'/api/drawings', 'GET'>['query']>['view']>
+type TypeFilterKey = 'ALL' | 'DRAWING' | 'OUTSOURCE_HYDRAULIC' | 'OUTSOURCE_ELECTRICAL' | 'OUTSOURCE_MECHANICAL' | 'PURCHASE_RAW'
+const TYPE_FILTER_OPTIONS: { key: TypeFilterKey; label: string }[] = [
+  { key: 'ALL', label: '全部类型' },
+  { key: 'DRAWING', label: '图纸设计' },
+  { key: 'OUTSOURCE_HYDRAULIC', label: '外购件 · 液压' },
+  { key: 'OUTSOURCE_ELECTRICAL', label: '外购件 · 电气' },
+  { key: 'OUTSOURCE_MECHANICAL', label: '外购件 · 机械' },
+  { key: 'PURCHASE_RAW', label: '原材料计划' },
+]
+const TECH_GROUP_TABS: { value: '' | TechGroupKey; label: string }[] = [
+  { value: '', label: '全部技术' },
+  { value: 'CRANE', label: TECH_GROUP_TEXT.CRANE },
+  { value: 'VEHICLE', label: TECH_GROUP_TEXT.VEHICLE },
+  { value: 'MOLD', label: TECH_GROUP_TEXT.MOLD },
+  { value: 'NEW_PRODUCT', label: TECH_GROUP_TEXT.NEW_PRODUCT },
+]
+
 const filter = reactive({
   workOrderNumber: (route.query.wo as string) || undefined,
   ownerId: (route.query.owner as string) || undefined,
+  techGroup: (['CRANE', 'VEHICLE', 'MOLD', 'NEW_PRODUCT'].includes(route.query.techGroup as string) ? (route.query.techGroup as TechGroupKey) : '') as '' | TechGroupKey,
+  typeFilter: (TYPE_FILTER_OPTIONS.some((x) => x.key === route.query.typeFilter) ? (route.query.typeFilter as TypeFilterKey) : 'ALL') as TypeFilterKey,
   view: VIEWS.some((v) => v.value === route.query.view) || CARD_VIEWS.includes(route.query.view as string) ? (route.query.view as DrawingView) : route.query.id ? 'all' : 'open',
   q: '',
 })
@@ -44,19 +63,31 @@ watch(keyword, (v) => {
   timer = setTimeout(() => (filter.q = v.trim()), FILTER_DEBOUNCE_MS)
 })
 watch(
-  () => [filter.workOrderNumber, filter.view, filter.ownerId, tab.value],
-  () => router.replace({ query: { ...route.query, wo: filter.workOrderNumber || undefined, view: filter.view, owner: filter.ownerId || undefined, tab: tab.value === 'load' ? 'load' : undefined } }),
+  () => [filter.workOrderNumber, filter.view, filter.ownerId, filter.techGroup, filter.typeFilter, tab.value],
+  () => router.replace({
+    query: {
+      ...route.query,
+      wo: filter.workOrderNumber || undefined,
+      view: filter.view,
+      owner: filter.ownerId || undefined,
+      techGroup: filter.techGroup || undefined,
+      typeFilter: filter.typeFilter === 'ALL' ? undefined : filter.typeFilter,
+      tab: tab.value === 'load' ? 'load' : undefined,
+    },
+  }),
 )
 
 watch(() => route.query, (q) => {
   filter.workOrderNumber = typeof q.wo === 'string' ? q.wo : undefined
   filter.ownerId = typeof q.owner === 'string' ? q.owner : undefined
+  filter.techGroup = typeof q.techGroup === 'string' && ['CRANE', 'VEHICLE', 'MOLD', 'NEW_PRODUCT'].includes(q.techGroup) ? (q.techGroup as TechGroupKey) : ''
+  filter.typeFilter = typeof q.typeFilter === 'string' && TYPE_FILTER_OPTIONS.some((x) => x.key === q.typeFilter) ? (q.typeFilter as TypeFilterKey) : 'ALL'
   filter.view = typeof q.view === 'string' ? q.view as DrawingView : q.id ? 'all' : 'open'
   tab.value = q.tab === 'load' ? 'load' : 'list'
 })
 
 const layout = useListLayout('board', 'drawing-layout')
-const hasFilters = computed(() => !!filter.workOrderNumber || (tab.value === 'list' && (!!filter.ownerId || !!keyword.value || filter.view !== 'open')))
+const hasFilters = computed(() => !!filter.workOrderNumber || (tab.value === 'list' && (!!filter.ownerId || !!filter.techGroup || filter.typeFilter !== 'ALL' || !!keyword.value || filter.view !== 'open')))
 const activeViewLabel = computed(() => CARD_VIEWS.includes(filter.view)
   ? filter.view === 'week' ? '本周到期' : '逾期'
   : VIEWS.find(v => v.value === filter.view)?.label)
@@ -67,6 +98,8 @@ function clearFilters() {
   keyword.value = ''
   filter.q = ''
   filter.ownerId = undefined
+  filter.techGroup = ''
+  filter.typeFilter = 'ALL'
   filter.view = 'open'
 }
 function changeLayout(value: unknown) {
@@ -89,6 +122,25 @@ const { data, pending, error, refresh } = await useAsyncData(
   { default: () => ({ rows: [] as DrawingRow[], total: 0, stats: null as DrawingStats | null }) },
 )
 const rows = computed(() => pending.value ? [] : data.value.rows)
+function matchesTypeFilter(r: DrawingRow, tf: TypeFilterKey) {
+  if (tf === 'ALL') return true
+  if (tf === 'DRAWING') return r.taskType === 'DRAWING'
+  if (tf === 'PURCHASE_RAW') return r.taskType === 'PURCHASE_RAW'
+  if (tf === 'OUTSOURCE_HYDRAULIC') return r.taskType === 'PURCHASE_OUTSOURCE' && r.subType === 'HYDRAULIC'
+  if (tf === 'OUTSOURCE_ELECTRICAL') return r.taskType === 'PURCHASE_OUTSOURCE' && r.subType === 'ELECTRICAL'
+  if (tf === 'OUTSOURCE_MECHANICAL') return r.taskType === 'PURCHASE_OUTSOURCE' && r.subType === 'MECHANICAL'
+  return true
+}
+const filteredRows = computed(() =>
+  rows.value.filter((r) => (!filter.techGroup || r.techGroup === filter.techGroup) && matchesTypeFilter(r, filter.typeFilter)),
+)
+const techGroupSegOptions = computed(() => {
+  const base = rows.value.filter((r) => r.status !== 'CANCELLED' && matchesTypeFilter(r, filter.typeFilter))
+  return TECH_GROUP_TABS.map((g) => ({
+    value: g.value,
+    label: `${g.label} ${g.value ? base.filter((r) => r.techGroup === g.value).length : base.length}`,
+  }))
+})
 const stats = computed(() => pending.value || error.value ? null : data.value.stats)
 const openCount = computed(() => (stats.value ? stats.value.pending + stats.value.drawn + stats.value.customerPending : null))
 const drawnCount = computed(() => (stats.value ? stats.value.drawn + stats.value.customerPending : null))
@@ -119,8 +171,8 @@ function sortByNode(list: DrawingRow[]): DrawingRow[] {
 /** 分组视图：每个工单一张小表（不再显示工单列）；表格视图：一张表 */
 const tables = computed(() =>
   layout.value === 'group'
-    ? groupByWorkOrder(rows.value).map((g) => ({ key: g.workOrderNumber, ...g, rows: sortByNode(g.rows) }))
-    : [{ key: '__all', workOrderNumber: '', rows: rows.value }],
+    ? groupByWorkOrder(filteredRows.value).map((g) => ({ key: g.workOrderNumber, ...g, rows: sortByNode(g.rows) }))
+    : [{ key: '__all', workOrderNumber: '', rows: filteredRows.value }],
 )
 const doneOf = (g: { rows: DrawingRow[] }) => groupProgress(g.rows, (r) => isDesignComplete(r.status), (r) => r.status !== 'CANCELLED')
 
@@ -288,10 +340,19 @@ function changeCancellation(row: DrawingRow) {
   })
 }
 
-// ───── 一键发放 ─────
+// ───── 一键发放（采购计划类同步创建/关联采购计划 + 打开发放单签收）─────
 const prefill = ref<ReleasePrefill | null>(null)
 const releaseOpen = ref(false)
-function openRelease(row: DrawingRow) {
+async function openRelease(row: DrawingRow) {
+  if (isPurchasePlanTask(row.taskType) && !row.purchasePlan) {
+    try {
+      await drawingSend(`/api/drawings/${encodeURIComponent(row.id)}/purchase-plan`, 'POST')
+      message.success('已同步生成关联采购计划，请继续下发签收单')
+    } catch (e) {
+      message.error(apiError(e))
+      return
+    }
+  }
   prefill.value = releasePrefillOf(row)
   releaseOpen.value = true
 }
@@ -346,29 +407,33 @@ const loadColumns = [
     <UiStatCard label="本周到期" :value="stats ? stats.dueThisWeek : '—'" unit="项" tone="risk" accent icon="warn" clickable :active="filter.view === 'week'" sub="设计中且计划完成日在本周" @click="applyView('week')" />
     <UiStatCard label="逾期" :value="stats ? stats.overdue : '—'" unit="项" tone="late" accent icon="alert" clickable :active="filter.view === 'overdue'" sub="设计中过计划完成日，或客户确认过计划日" @click="applyView('overdue')" />
   </div>
-  <UiSpotlightGrid
-    v-if="tab === 'list' && (spotlightLeftItems.length || spotlightRightItems.length)"
-    left-title="近期计划 / 待推进"
-    :left-items="spotlightLeftItems"
-    left-empty="当前没有待推进的设计任务"
-    right-title="需要关注 / 临期与逾期"
-    :right-items="spotlightRightItems"
-    right-empty="当前无逾期或临期设计任务"
-    @select="selectSpotlightTask"
-  />
   <UiSectionCard tray>
     <template #title>
       <div class="card-head-left">
-        <span class="ft-title">设计任务</span>
         <a-segmented v-model:value="tab" :options="[{ value: 'list', label: '任务' }, { value: 'load', label: '人员负荷' }]" />
       </div>
     </template>
     <template #extra>
       <a-space>
+        <a-segmented v-if="tab === 'list'" :value="layout" aria-label="任务视图" :options="[{ value: 'board', label: '看板' }, { value: 'table', label: '列表' }, { value: 'group', label: '按工单' }]" @change="changeLayout" />
         <UiRefreshButton @click="reload()" />
-        <a-button v-if="canEditTask && tab === 'list'" @click="openEdit(null)">补充任务</a-button>
+        <a-button v-if="canEditTask && tab === 'list'" type="primary" class="ft-btn-ink" @click="openEdit(null)">+ 补充任务</a-button>
       </a-space>
     </template>
+
+    <div v-if="tab === 'list'" class="tech-category-bar">
+      <a-segmented v-model:value="filter.techGroup" :options="techGroupSegOptions" />
+      <div class="type-chips">
+        <button
+          v-for="opt in TYPE_FILTER_OPTIONS"
+          :key="opt.key"
+          type="button"
+          class="type-chip"
+          :class="{ on: filter.typeFilter === opt.key }"
+          @click="filter.typeFilter = opt.key"
+        >{{ opt.label }}</button>
+      </div>
+    </div>
 
     <div class="task-filter-bar">
       <div class="task-filter-fields">
@@ -386,7 +451,6 @@ const loadColumns = [
         </template>
         <a-button v-if="hasFilters" type="link" size="small" @click="clearFilters">清除筛选</a-button>
       </div>
-      <a-select v-if="tab === 'list'" :value="layout" aria-label="任务视图" class="layout-select" :options="DRAWING_LAYOUT_OPTIONS" @change="changeLayout" />
     </div>
     <div v-if="tab === 'list' && (layout !== 'board' || (filter.view !== 'open' && filter.view !== 'all'))" class="task-state-filters">
       <a-segmented v-if="layout !== 'board'" v-model:value="filter.view" :options="viewOptions" class="state-tabs" />
@@ -403,7 +467,7 @@ const loadColumns = [
         <a-empty v-if="layout === 'board' && filter.view === 'cancelled'" description="已取消任务不进入阶段看板"><a-button @click="changeLayout('table')">在明细表查看已取消任务</a-button></a-empty>
         <DrawingKanbanBoard
           v-if="layout === 'board' && filter.view !== 'cancelled'"
-          :rows="rows"
+          :rows="filteredRows"
           :loading="pending"
           :can-edit-task="canEditTask"
           :can-release="canRelease"
@@ -539,6 +603,33 @@ const loadColumns = [
 
 <style scoped>
 .no-nav :deep(.ant-tabs-nav) { display: none; }
+.tech-category-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.type-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.type-chip {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ft-border);
+  background: var(--ft-card-bg);
+  color: var(--ft-text-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.type-chip:hover { border-color: var(--ft-border-hover); color: var(--ft-text); }
+.type-chip.on { background: var(--btn-ink-surface); border-color: var(--btn-ink-surface); color: var(--ft-card-bg); font-weight: 600; }
 .task-filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 .task-filter-fields { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .order-filter { width: 164px; }

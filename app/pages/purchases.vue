@@ -1,21 +1,25 @@
 <script setup lang="ts">
 const requestFetch = useApiRequestFetch()
 /**
- * 采购到货（R10）：关键物料采购行列表、登记 / 编辑、Excel 导入、确认到货、申请付款。
- * 顶部统计：未到货、缺料、无承诺日、卡付款；延误按原因分"付款原因"和"管理原因"。
- * 地址栏 ?wo= 预选工单，?view= 选视图，?id= 打开某一行（预警提醒跳过来）。
- * 登记 / 编辑 / 删除 / 导入 / 确认到货 / 撤销 / 申请付款：采购部、该工单项目经理、管理员（权限方案 R13），其他人只读。
- * 前端改版第二轮：顶部统计卡（未到货 / 缺料 / 延误 / 卡付款，点了套用对应视图，数字是接口 stats，与视图同一口径）；
- * 列表默认按工单分组（?layout=group|table），组标题带本组到货完成度。
+ * 采购到货（R10）：关键物料采购行列表、登记 / 编辑、Excel 导入、12 阶段自由推进、技术协议反挂技术部、合格入库、申请付款。
  */
-import { distinctPlanNodes, groupByWorkOrder } from '#shared/workbench'
+import { groupByWorkOrder } from '#shared/workbench'
 import { MAX_PAYMENT_LINES } from '#shared/purchases'
 
 const route = useRoute()
 const router = useRouter()
 const { data: workOrders } = await useWorkOrders()
+const { data: master } = await useMaster()
 const { data: me } = await useMe()
 const canEdit = (r: { workOrderNumber: string }) => canDo(me.value, 'purchase', { workOrderNumber: r.workOrderNumber })
+const canSelectForPay = (r: PurchaseRow) => r.status !== 'CANCELLED' && canDo(me.value, 'payment', { workOrderNumber: r.workOrderNumber })
+const canTechConfirm = (r: PurchaseRow) =>
+  r.status === 'OPEN' && r.stage === 'TECH_ALIGNMENT' && (!!me.value?.isAdmin || me.value?.businessDept === 'TECH' || r.techOwnerId === me.value?.id)
+const techUsers = computed(() =>
+  [...master.value.users]
+    .sort((a, b) => Number(b.businessDept === 'TECH') - Number(a.businessDept === 'TECH'))
+    .map((u) => ({ value: u.id, label: `${u.name}（${u.department || '无部门'}）` })),
+)
 
 const VIEWS = [
   { value: 'open', label: '未到货' },
@@ -25,7 +29,6 @@ const VIEWS = [
   { value: 'cancelled', label: '已取消' },
   { value: 'all', label: '全部' },
 ] as const
-/** 只由统计卡套用的视图（不在上面的单选里）：卡付款 */
 const CARD_VIEWS = ['blocked']
 function changeQuery(values: Record<string, string | undefined>, reset = true) {
   return router.replace({ query: { ...route.query, ...(reset ? { page: undefined } : {}), ...values } })
@@ -35,6 +38,8 @@ const filter = reactive({
   set workOrderNumber(value: string | undefined) { void changeQuery({ wo: value }) },
   get view() { return VIEWS.some((v) => v.value === route.query.view) || CARD_VIEWS.includes(route.query.view as string) ? route.query.view as string : route.query.id ? 'all' : 'open' },
   set view(value: string) { void changeQuery({ view: value }) },
+  get stageGroup() { return (['pre', 'prod', 'inspect'] as const).includes(route.query.stageGroup as PurchaseStageGroupKey) ? (route.query.stageGroup as PurchaseStageGroupKey) : undefined },
+  set stageGroup(value: PurchaseStageGroupKey | undefined) { void changeQuery({ stageGroup: value }) },
   get q() { return typeof route.query.q === 'string' ? route.query.q : '' },
 })
 const keyword = ref(filter.q)
@@ -56,7 +61,7 @@ const pageSize = computed({
 const list = usePagedList<PurchaseRow, PurchasePage>('/api/purchases', {
   read: (_url, options) => clientRequest('/api/purchases', options, requestFetch),
   key: 'purchase-desktop', page, pageSize,
-  query: computed(() => ({ workOrderNumber: filter.workOrderNumber, view: filter.view, q: filter.q || undefined })),
+  query: computed(() => ({ workOrderNumber: filter.workOrderNumber, view: filter.view, stageGroup: filter.stageGroup, q: filter.q || undefined })),
 })
 await list.ready
 const { rows, pending, error, total, refresh } = list
@@ -64,18 +69,36 @@ const stats = computed(() => list.data.value?.stats)
 function changePage(p: number, size: number) {
   void changeQuery({ page: size === pageSize.value && p !== 1 ? String(p) : undefined, pageSize: String(size) }, false)
 }
-
-// ───── 统计卡、按工单分组 ─────
-/** 点统计卡：套用对应视图；再点一次回到"未到货" */
 const applyView = (view: string) => (filter.view = filter.view === view ? 'open' : view)
-const layout = useListLayout()
-/** 分组视图：每个工单一张小表（不再显示工单列）；表格视图：一张表 */
-const tables = computed(() =>
-  layout.value === 'group' ? groupByWorkOrder(rows.value).map((g) => ({ key: g.workOrderNumber, ...g })) : [{ key: '__all', workOrderNumber: '', rows: rows.value }],
-)
-const arrivedOf = (g: { workOrderNumber: string }) => list.data.value?.groups[g.workOrderNumber] ?? { done: 0, total: 0, count: 0 }
 
-// ───── 新建 / 编辑 ─────
+// ───── 按项目/工单轻分组汇总 ─────
+const workOrderMap = computed(() => new Map(workOrders.value.map((w) => [w.workOrderNumber, w])))
+const groups = computed(() => groupByWorkOrder(rows.value))
+const arrivedOf = (wo: string) => list.data.value?.groups[wo] ?? { done: 0, total: 0, count: 0 }
+const todayStr = dayAfter(0)
+function projectTitle(wo: string, listRows: PurchaseRow[]) {
+  const first = listRows[0]
+  const w = workOrderMap.value.get(wo)
+  return first?.projectName || w?.projectName || first?.customerName || w?.customerName || wo
+}
+function groupHighlights(listRows: PurchaseRow[]) {
+  const techWaiting = listRows.filter((r) => r.status === 'OPEN' && r.stage === 'TECH_ALIGNMENT').length
+  const inspecting = listRows.filter((r) => r.status === 'OPEN' && r.stage === 'ARRIVED_INSPECTING').length
+  const rework = listRows.filter((r) => r.status === 'OPEN' && r.stage === 'UNQUALIFIED_REWORK').length
+  const arrivedToday = listRows.filter((r) => r.status === 'ARRIVED' && r.arrivedDate && dayText(r.arrivedDate) === todayStr).length
+  const parts: string[] = []
+  if (techWaiting) parts.push(`待技术确认 ${techWaiting}`)
+  if (inspecting) parts.push(`检验中 ${inspecting}`)
+  if (rework) parts.push(`返修 ${rework}`)
+  if (arrivedToday) parts.push(`今日入库 ${arrivedToday}`)
+  return parts.join(' · ')
+}
+function groupPercent(wo: string) {
+  const g = arrivedOf(wo)
+  return g.total ? Math.min(100, Math.round((g.done / g.total) * 100)) : 0
+}
+
+// ───── 新建 / 编辑 / 留言 ─────
 const editing = ref<PurchaseRow | null>(null)
 const editOpen = ref(false)
 let openSeq = 0
@@ -89,25 +112,20 @@ async function saved() {
   editOpen.value = false
   await refresh()
 }
-// ───── 留言（10-26）：所有能看到这一行的人都能看、能写、能 @人 ─────
 const commenting = ref<{ id: string; name: string } | null>(null)
-
-// ?id= 打开该行（从 W6 提醒跳过来）；再带 comments=1 打开留言（留言 @ 提醒跳过来）
 async function openFromQuery() {
   const my = ++openSeq
   const id = route.query.id as string | undefined
   if (!id) return
   try {
     const line = await fetchPurchase(id)
-    if (my !== openSeq) return // 连点两条提醒时，晚到的旧结果不再生效
-    // 页面没离开时从别的工单的提醒跳过来：先切到该行所在工单，否则列表里找不到
+    if (my !== openSeq) return
     if (filter.workOrderNumber && filter.workOrderNumber !== line.workOrderNumber) filter.workOrderNumber = line.workOrderNumber
     if (route.query.comments === '1') {
       keyword.value = line.materialName
       commenting.value = { id: line.id, name: line.materialName }
       return
     }
-    // 没有编辑权限（如收到 W6 的财务）：不弹编辑框，只把列表筛到这一条，只读查看
     if (!canEdit(line)) keyword.value = line.materialName
     else openEdit(line)
   } catch (e) {
@@ -121,7 +139,6 @@ function closeComments() {
   openSeq++
   commenting.value = null
   refresh()
-  // 清掉定位参数，再点同一条留言提醒还能重新打开
   if (route.query.id || route.query.comments) router.replace({ query: { ...route.query, id: undefined, comments: undefined } })
 }
 function closeEdit() {
@@ -129,10 +146,10 @@ function closeEdit() {
   editOpen.value = false
   if (route.query.id) router.replace({ query: { ...route.query, id: undefined } })
 }
-
 const importing = ref(false)
 
-// ───── 确认到货 ─────
+// ───── 阶段自由切换、技术协议确认、合格入库、撤销、删除 ─────
+const busy = ref(false)
 const arriving = ref<PurchaseRow | null>(null)
 const arrival = reactive({ arrivedDate: dayAfter(0), delayReason: undefined as PurchaseRow['delayReason'] | undefined, delayNote: '' })
 const arrivalLate = computed(() => {
@@ -144,10 +161,8 @@ const arrivalLate = computed(() => {
 })
 function openArrive(r: PurchaseRow) {
   arriving.value = r
-  // 有没付的卡交期付款时默认原因"付款"
   Object.assign(arrival, { arrivedDate: dayAfter(0), delayReason: r.delayReason ?? (r.blockedByPayment ? 'PAYMENT' : undefined), delayNote: r.delayNote ?? '' })
 }
-const busy = ref(false)
 async function confirmArrive() {
   const r = arriving.value
   if (!r) return
@@ -159,25 +174,57 @@ async function confirmArrive() {
       delayNote: arrivalLate.value ? arrival.delayNote.trim() || null : undefined,
       source: 'PC',
     })
-    message.success(res.readySent ? '已确认到货；该工件的关键物料已全部到齐，已通知第一道工序"可以开工"' : '已确认到货')
+    message.success(res.readySent ? '已合格入库；该工件的关键物料已全部到齐，已通知第一道工序"可以开工"' : '已合格入库')
     arriving.value = null
-    await refresh()
+    await Promise.all([refresh(), refreshNuxtData(['todos', 'reminders'])])
   } catch (e) {
     message.error(apiError(e))
   } finally {
     busy.value = false
   }
 }
-
+async function changeStage(r: PurchaseRow, payload: { stage: PurchaseStageKey; techOwnerId?: string | null }) {
+  if (payload.stage === 'QUALIFIED_STORED' && r.status === 'OPEN') return openArrive(r)
+  busy.value = true
+  try {
+    await purchaseSend(`/api/purchases/${encodeURIComponent(r.id)}/stage`, 'POST', payload)
+    message.success(
+      payload.stage === 'TECH_ALIGNMENT'
+        ? `${r.materialName} 已切至「技术对接」并推送待办给技术部`
+        : `${r.materialName} 已更新为「${PURCHASE_STAGE_TEXT[payload.stage]}」`,
+    )
+    await Promise.all([refresh(), refreshNuxtData(['todos', 'reminders'])])
+  } catch (e) {
+    message.error(apiError(e))
+  } finally {
+    busy.value = false
+  }
+}
+function confirmTech(r: PurchaseRow) {
+  Modal.confirm({
+    title: `确认技术协议：${r.workOrderNumber} · ${r.materialName}？`,
+    content: '确认后将自动通知采购员，并将该物料推进至「合同签订」阶段。',
+    okText: '确认技术协议',
+    async onOk() {
+      try {
+        await purchaseSend(`/api/purchases/${encodeURIComponent(r.id)}/tech-confirm`, 'POST')
+        message.success('技术协议已确认，已推进至「合同签订」')
+        await Promise.all([refresh(), refreshNuxtData(['todos', 'reminders'])])
+      } catch (e) {
+        message.error(apiError(e))
+      }
+    },
+  })
+}
 function undo(r: PurchaseRow) {
   Modal.confirm({
-    title: `撤销到货：${r.materialName}？`,
-    content: r.arrivalSource === 'QMS_INSPECTION' ? '这一项是 QMS 进货检验自动确认的，撤销后只能手工确认到货' : '回到未到货，重新计算缺料和预警',
+    title: `撤销入库：${r.materialName}？`,
+    content: r.arrivalSource === 'QMS_INSPECTION' ? '这一项是 QMS 进货检验自动确认的，撤销后只能手工确认入库' : '回到未到货（到货未报检），重新计算缺料和预警',
     okText: '撤销',
     async onOk() {
       try {
         await purchaseSend(`/api/purchases/${r.id}/undo-arrival`, 'POST')
-        message.success('已撤销到货')
+        message.success('已撤销入库')
         await refresh()
       } catch (e) {
         message.error(apiError(e))
@@ -185,7 +232,6 @@ function undo(r: PurchaseRow) {
     },
   })
 }
-
 function remove(r: PurchaseRow) {
   Modal.confirm({
     title: `删除 ${r.materialName}？`,
@@ -204,16 +250,31 @@ function remove(r: PurchaseRow) {
   })
 }
 
-// ───── 申请付款（勾选同一工单的几行）─────
+// ───── 勾选批量申请付款 ─────
 const selectedKeys = ref<string[]>([])
 const selection = ref(new Map<string, PurchaseRow>())
 const selectedRows = computed(() => selectedKeys.value.map((id) => selection.value.get(id)).filter((r): r is PurchaseRow => !!r))
 watch(rows, (value) => { for (const row of value) if (selectedKeys.value.includes(row.id)) selection.value.set(row.id, row) })
-watch([() => filter.workOrderNumber, () => filter.view, () => filter.q], () => {
+watch([() => filter.workOrderNumber, () => filter.view, () => filter.stageGroup, () => filter.q], () => {
   if (selectedKeys.value.length) message.info('筛选已改变，已清空勾选的物料')
   selectedKeys.value = []
   selection.value.clear()
 })
+function toggleSelect(r: PurchaseRow, checked: boolean) {
+  if (checked) {
+    if (selectedKeys.value.includes(r.id)) return
+    if (selectedKeys.value.length >= MAX_PAYMENT_LINES) return message.warning(`一张付款申请最多关联 ${MAX_PAYMENT_LINES} 项`)
+    selectedKeys.value = [...selectedKeys.value, r.id]
+    selection.value.set(r.id, r)
+  } else {
+    selectedKeys.value = selectedKeys.value.filter((k) => k !== r.id)
+    selection.value.delete(r.id)
+  }
+}
+function clearSelection() {
+  selectedKeys.value = []
+  selection.value.clear()
+}
 const paying = ref(false)
 function openPay() {
   const wos = new Set(selectedRows.value.map((r) => r.workOrderNumber))
@@ -222,46 +283,9 @@ function openPay() {
 }
 async function paid() {
   paying.value = false
-  selectedKeys.value = []
-  selection.value.clear()
+  clearSelection()
   await refresh()
 }
-/** 勾选：分组时每张小表各自勾选，合并成一份（换掉这张表里的勾选，别的表不动） */
-function rowSelectionFor(list: PurchaseRow[]) {
-  return {
-    preserveSelectedRowKeys: true,
-    selectedRowKeys: selectedKeys.value,
-    onChange: (keys: (string | number)[]) => {
-      if (keys.length > MAX_PAYMENT_LINES) return message.warning(`一张付款申请最多关联 ${MAX_PAYMENT_LINES} 项`)
-      selectedKeys.value = keys.map(String)
-      for (const row of list) if (selectedKeys.value.includes(row.id)) selection.value.set(row.id, row)
-      for (const id of selection.value.keys()) if (!selectedKeys.value.includes(id)) selection.value.delete(id)
-    },
-    getCheckboxProps: (r: PurchaseRow) => ({ disabled: r.status === 'CANCELLED' || !canDo(me.value, 'payment', { workOrderNumber: r.workOrderNumber }) }),
-  }
-}
-
-/**
- * 列宽按内容收紧（设计规范）：需求日和承诺到货合成一列上下两行；按工单分组时合计约 1090px（另有勾选列），1440 宽屏幕不用横向滚动。
- * 更窄的屏幕仍可横向滚动，操作列固定在右边。
- */
-const columns = [
-  { title: '工单', key: 'wo', width: 120 },
-  { title: '总计划节点', key: 'planNode', width: 104 },
-  { title: '物料', key: 'material', width: 154 },
-  { title: '数量', key: 'qty', width: 64 },
-  { title: '供应商', key: 'supplier', width: 120 },
-  { title: '需求 / 承诺', key: 'dates', width: 108 },
-  { title: '到货', key: 'arrived', width: 104 },
-  { title: '进度', key: 'progress', width: 112 },
-  { title: '延误原因', key: 'delay', width: 92 },
-  { title: '负责人', key: 'owner', width: 100 },
-  { title: '', key: 'actions', width: 150, fixed: 'right' as const },
-]
-const groupColumns = columns.filter((c) => c.key !== 'wo')
-const tableWidth = columns.reduce((n, c) => n + c.width, 0)
-const groupWidth = groupColumns.reduce((n, c) => n + c.width, 0)
-const sourceText = { MOBILE: '手机', PC: '电脑', QMS_INSPECTION: 'QMS 进货检验' } as const
 </script>
 
 <template>
@@ -277,110 +301,71 @@ const sourceText = { MOBILE: '手机', PC: '电脑', QMS_INSPECTION: 'QMS 进货
     </UiStatCard>
     <UiStatCard label="卡付款" :value="stats ? stats.blockedByPayment : '—'" unit="项" tone="upstream" accent icon="warn" clickable :active="filter.view === 'blocked'" sub="未到货，有没付的卡交期付款申请" @click="applyView('blocked')" />
   </div>
+
   <UiSectionCard tray>
-    <!-- 左边按状态切换，右边是工单、搜索、显示方式和操作按钮（统一单行工具栏） -->
     <div class="ft-toolbar">
       <a-segmented v-model:value="filter.view" :options="VIEWS.map((v) => ({ value: v.value, label: v.label }))" />
       <div class="ft-toolbar-right">
         <a-select
-          v-model:value="filter.workOrderNumber"
-          allow-clear
-          show-search
-          placeholder="全部工单"
-          style="width: 156px"
+          v-model:value="filter.workOrderNumber" allow-clear show-search placeholder="全部工单" style="width: 156px"
           :options="workOrders.map((w) => ({ value: w.workOrderNumber, label: w.workOrderNumber }))"
         />
-        <a-input-search v-model:value="keyword" allow-clear placeholder="物料 / 规格 / 供应商" style="width: 164px" />
-        <a-segmented v-model:value="layout" :options="LAYOUT_OPTIONS" />
+        <a-input-search v-model:value="keyword" allow-clear placeholder="物料 / 规格 / 供应商" style="width: 176px" />
         <UiRefreshButton @click="refresh()" />
-        <a-button v-if="canDoAny(me, 'purchase')" @click="importing = true">Excel 导入</a-button>
-        <a-button v-if="canDoAny(me, 'payment')" :disabled="!selectedKeys.length" @click="openPay">申请付款{{ selectedKeys.length ? `（${selectedKeys.length}）` : '' }}</a-button>
-        <a-button v-if="canDoAny(me, 'purchase')" type="primary" class="ft-btn-ink" @click="openEdit(null)">登记关键物料</a-button>
+        <a-button v-if="canDoAny(me, 'purchase')" @click="importing = true">导入</a-button>
+        <a-button v-if="canDoAny(me, 'purchase')" type="primary" class="ft-btn-ink" @click="openEdit(null)">登记物料</a-button>
       </div>
     </div>
-    <p v-if="stats?.delay.late" class="muted">
-      延误 {{ stats.delay.late }} 项：付款原因 <b>{{ stats.delay.payment }}</b> · 管理原因 <b>{{ stats.delay.management }}</b>（供应商 {{ stats.delay.byReason.SUPPLIER }}、我方需求变化 {{ stats.delay.byReason.DEMAND_CHANGE }}、其他 {{ stats.delay.byReason.OTHER }}）；已到货 {{ stats.arrived }} 项
-    </p>
-    <a-alert v-if="error" type="error" show-icon :message="`加载失败：${apiError(error)}`"><template #action><a-button @click="refresh()">重试</a-button></template></a-alert>
-    <a-spin v-else-if="layout === 'group' && !rows.length" :spinning="pending"><a-empty :description="filter.view === 'open' ? '没有未到货的关键物料' : '没有记录'" /></a-spin>
-    <div v-for="t in error ? [] : tables" :key="t.key" :class="{ 'ft-wo-group': layout === 'group' }">
-    <UiWoGroupHead v-if="layout === 'group'" :no="t.workOrderNumber" :nodes="distinctPlanNodes(t.rows)" :done="arrivedOf(t).done" :total="arrivedOf(t).total" :matched-count="arrivedOf(t).count" label="到货" :count="t.rows.length" />
-    <a-table
-      class="ft-table"
-      :columns="layout === 'group' ? groupColumns : columns"
-      :data-source="t.rows"
-      :loading="pending"
-      row-key="id"
-      size="small"
-      :row-selection="rowSelectionFor(t.rows)"
-      :scroll="{ x: layout === 'group' ? groupWidth : tableWidth }"
-      :pagination="false"
-    >
-      <template #emptyText><a-empty :description="filter.view === 'open' ? '没有未到货的关键物料' : '没有记录'" /></template>
-      <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'material'">
-          <span class="material-head">
-            <button v-if="canEdit(record as PurchaseRow)" type="button" class="link-btn" @click="openEdit(record as PurchaseRow)">{{ record.materialName }}</button>
-            <span v-else>{{ record.materialName }}</span>
-            <UiAlertMark :level="record.alertLevel === 'RED' || record.late ? 'late' : record.alertLevel === 'YELLOW' ? 'risk' : null" />
-          </span>
-          <div class="muted">{{ [record.spec, record.partName ? `用于 ${record.partName}` : ''].filter(Boolean).join(' · ') }}</div>
-          <button type="button" class="comment-link" @click="commenting = { id: record.id, name: record.materialName }">{{ record.commentCount ? `留言 ${record.commentCount}` : '留言' }}</button>
-        </template>
-        <template v-else-if="column.key === 'wo'"><WoLink :no="record.workOrderNumber" /></template>
-        <template v-else-if="column.key === 'planNode'"><PlanNodeCell :work-order-number="record.workOrderNumber" :node="record.planNode" /></template>
-        <template v-else-if="column.key === 'qty'">{{ qtyText(record as PurchaseRow) }}</template>
-        <template v-else-if="column.key === 'supplier'">
-          {{ record.supplierName ?? '—' }}
-          <div v-if="record.supplierName && !record.supplierId" class="muted">手填</div>
-        </template>
-        <template v-else-if="column.key === 'dates'">
-          {{ dayText(record.needDate) }}
-          <div class="muted">{{ record.promisedDate ? `承诺 ${dayText(record.promisedDate)}` : '未承诺' }}</div>
-        </template>
-        <template v-else-if="column.key === 'arrived'">
-          <template v-if="record.arrivedDate">
-            {{ dayText(record.arrivedDate) }}
-            <div class="muted">{{ record.arrivalSource ? sourceText[record.arrivalSource as keyof typeof sourceText] : '' }}{{ record.arrivedByName && record.arrivalSource !== 'QMS_INSPECTION' ? ` · ${record.arrivedByName}` : '' }}</div>
-          </template>
-          <span v-else class="muted">—</span>
-        </template>
-        <template v-else-if="column.key === 'progress'">
-          <a-tag :color="PURCHASE_PROGRESS_COLOR[record.progressText]">{{ record.progressText }}</a-tag>
-          <a-tag v-if="record.alertLevel === 'RED'" color="red">红</a-tag>
-          <a-tag v-else-if="record.alertLevel === 'YELLOW'" color="orange">黄</a-tag>
-          <div v-if="record.lateDays" class="muted">晚 {{ record.lateDays }} 天</div>
-          <a-tag v-if="record.blockedByPayment && record.status === 'OPEN'" color="purple">卡付款</a-tag>
-        </template>
-        <template v-else-if="column.key === 'delay'">
-          <template v-if="record.delayReason">
-            <a-tag :color="record.delayReason === 'PAYMENT' ? 'purple' : 'default'">{{ record.delayReasonText }}</a-tag>
-            <div v-if="record.delayNote" class="muted ellipsis" :title="record.delayNote">{{ record.delayNote }}</div>
-          </template>
-          <button v-else-if="record.late && canEdit(record as PurchaseRow)" type="button" class="link-btn warn" @click="openEdit(record as PurchaseRow)">待填</button>
-          <span v-else-if="record.late" class="warn">待填</span>
-          <span v-else class="muted">—</span>
-        </template>
-        <template v-else-if="column.key === 'owner'"><UiUserChip :name="record.ownerText" :muted="!record.buyerId" /></template>
-        <template v-else-if="column.key === 'actions'">
-          <span v-if="!canEdit(record as PurchaseRow)" class="muted">—</span>
-          <a-space v-else size="small">
-            <a-button v-if="record.status === 'OPEN'" type="primary" size="small" @click="openArrive(record as PurchaseRow)">确认到货</a-button>
-            <a-button v-if="record.status === 'ARRIVED'" size="small" @click="undo(record as PurchaseRow)">撤销到货</a-button>
-            <a-dropdown>
-              <a-button size="small">更多</a-button>
-              <template #overlay>
-                <a-menu>
-                  <a-menu-item key="edit" @click="openEdit(record as PurchaseRow)">编辑 / 填原因</a-menu-item>
-                  <a-menu-item key="del" danger @click="remove(record as PurchaseRow)">删除</a-menu-item>
-                </a-menu>
-              </template>
-            </a-dropdown>
-          </a-space>
-        </template>
-      </template>
-    </a-table>
+
+    <div class="pur-stage-bar">
+      <button type="button" class="pur-sf" :class="{ on: !filter.stageGroup }" @click="filter.stageGroup = undefined">全部阶段</button>
+      <button
+        v-for="g in PURCHASE_STAGE_GROUPS" :key="g.key" type="button" class="pur-sf"
+        :class="{ on: filter.stageGroup === g.key }"
+        @click="filter.stageGroup = filter.stageGroup === g.key ? undefined : g.key"
+      >{{ g.label }}</button>
     </div>
+
+    <div v-if="selectedKeys.length && canDoAny(me, 'payment')" class="pur-bulk-bar" role="status" aria-atomic="true">
+      <div class="pur-bulk-left">
+        <span>已勾选 <strong>{{ selectedKeys.length }}</strong> 项物料</span>
+        <button type="button" class="pur-bulk-btn" @click="openPay">申请付款</button>
+      </div>
+      <button type="button" class="pur-bulk-clear" @click="clearSelection">清空选择</button>
+    </div>
+
+    <a-alert v-if="error" type="error" show-icon :message="`加载失败：${apiError(error)}`"><template #action><a-button @click="refresh()">重试</a-button></template></a-alert>
+    <a-spin v-else :spinning="pending">
+      <a-empty v-if="!rows.length" :description="filter.view === 'open' ? '没有未到货的关键物料' : '没有记录'" />
+      <div v-else class="pur-groups">
+        <section v-for="g in groups" :key="g.workOrderNumber" class="pur-group">
+          <div class="pur-ghead">
+            <div class="pur-ghl">
+              <span class="pur-gproj">{{ projectTitle(g.workOrderNumber, g.rows) }}</span>
+              <WoLink :no="g.workOrderNumber" />
+              <span class="muted">共 {{ g.rows.length }} 项</span>
+            </div>
+            <div class="pur-ghr">
+              <span v-if="groupHighlights(g.rows)" class="muted">{{ groupHighlights(g.rows) }}</span>
+              <div class="pur-bar-track" aria-hidden="true"><div class="pur-bar-fill" :style="{ width: `${groupPercent(g.workOrderNumber)}%` }" /></div>
+              <span class="pur-gprog">入库 {{ arrivedOf(g.workOrderNumber).done }}/{{ arrivedOf(g.workOrderNumber).total }}</span>
+            </div>
+          </div>
+
+          <div class="pur-list">
+            <PurchaseRowItem
+              v-for="r in g.rows" :key="r.id" :row="r"
+              :checked="selectedKeys.includes(r.id)" :can-select="canSelectForPay(r)"
+              :can-edit="canEdit(r)" :can-tech-confirm="canTechConfirm(r)" :busy="busy"
+              :tech-users="techUsers" :today-str="todayStr"
+              @select="(checked) => toggleSelect(r, checked)" @edit="openEdit(r)" @arrive="openArrive(r)"
+              @undo="undo(r)" @remove="remove(r)" @comment="commenting = { id: r.id, name: r.materialName }"
+              @stage="(p) => changeStage(r, p)" @tech-confirm="confirmTech(r)"
+            />
+          </div>
+        </section>
+      </div>
+    </a-spin>
     <UiListPager v-if="!error" :page="page" :page-size="pageSize" :total="total" :loading="pending" @change="changePage" />
   </UiSectionCard>
   </div>
@@ -392,12 +377,12 @@ const sourceText = { MOBILE: '手机', PC: '电脑', QMS_INSPECTION: 'QMS 进货
   <PurchaseImportModal :open="importing" @close="importing = false" @done="refresh()" />
   <PaymentCreateModal :open="paying" :lines="selectedRows" @close="paying = false" @done="paid" />
 
-  <a-modal :open="!!arriving" :title="`确认到货：${arriving?.materialName ?? ''}`" ok-text="确认到货" :confirm-loading="busy" @ok="confirmArrive" @cancel="arriving = null">
+  <a-modal :open="!!arriving" :title="`合格入库：${arriving?.materialName ?? ''}`" ok-text="确认合格入库" :confirm-loading="busy" @ok="confirmArrive" @cancel="arriving = null">
     <a-form v-if="arriving" layout="vertical">
-      <p class="muted">{{ arriving.workOrderNumber }} · {{ qtyText(arriving) }} · {{ arriving.supplierName ?? '未填供应商' }} · 需求日 {{ dayText(arriving.needDate) }}{{ arriving.promisedDate ? ` · 承诺 ${dayText(arriving.promisedDate)}` : '' }}</p>
-      <a-form-item label="到货日期"><UiDatePicker v-model:value="arrival.arrivedDate" :allow-clear="false" /></a-form-item>
+      <p class="muted">{{ arriving.workOrderNumber }} · {{ qtyText(arriving) }} · {{ arriving.supplierName ?? '未填供应商' }} · 计划日 {{ dayText(arriving.needDate) }}{{ arriving.promisedDate ? ` · 承诺 ${dayText(arriving.promisedDate)}` : '' }}</p>
+      <a-form-item label="入库日期"><UiDatePicker v-model:value="arrival.arrivedDate" :allow-clear="false" /></a-form-item>
       <template v-if="arrivalLate">
-        <a-form-item label="延误原因（晚于需求日或承诺日）">
+        <a-form-item label="延误原因（晚于计划日或承诺日）">
           <a-radio-group v-model:value="arrival.delayReason" :options="DELAY_REASON_OPTIONS" />
           <div class="muted">不清楚可以先不填，采购稍后在编辑里补</div>
         </a-form-item>
@@ -410,12 +395,24 @@ const sourceText = { MOBILE: '手机', PC: '电脑', QMS_INSPECTION: 'QMS 进货
 
 <style scoped>
 .muted { color: var(--ft-text-2); font-size: 12px; }
-.material-head { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.link-btn { padding: 0; border: 0; background: none; font: inherit; color: var(--ft-primary); text-align: left; cursor: pointer; }
-.link-btn:hover { text-decoration: underline; }
-.link-btn:focus-visible { outline: 2px solid var(--ft-primary); outline-offset: 2px; border-radius: 2px; }
-.comment-link { padding: 0; border: 0; background: none; font-size: 12px; color: var(--ft-primary); cursor: pointer; }
-.comment-link:focus-visible { outline: 2px solid var(--ft-primary); outline-offset: 2px; border-radius: 2px; }
 .warn { color: var(--ft-late-text); }
-.ellipsis { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pur-stage-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.pur-sf { height: 28px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--ft-border); background: var(--ft-card-bg); color: var(--ft-text-2); font-size: 12px; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease; }
+.pur-sf:hover { border-color: var(--ft-border-hover); color: var(--ft-text); }
+.pur-sf.on { background: var(--btn-ink-surface); border-color: var(--btn-ink-surface); color: var(--ft-card-bg); font-weight: 600; }
+.pur-bulk-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; margin-bottom: 12px; border-radius: var(--card-radius-inner); background: var(--btn-ink-surface); color: var(--ft-card-bg); font-size: 13px; }
+.pur-bulk-left { display: flex; align-items: center; gap: 12px; }
+.pur-bulk-btn { height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--ft-card-bg); color: var(--ft-text); font-size: 12px; font-weight: 600; cursor: pointer; }
+.pur-bulk-btn:hover { opacity: 0.92; }
+.pur-bulk-clear { border: 0; background: transparent; color: var(--ft-none); font-size: 12px; cursor: pointer; }
+.pur-bulk-clear:hover { color: var(--ft-card-bg); }
+.pur-groups { display: flex; flex-direction: column; gap: 16px; }
+.pur-ghead { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 2px 4px 8px; }
+.pur-ghl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pur-gproj { font-size: 14px; font-weight: 700; color: var(--ft-text); }
+.pur-ghr { display: flex; align-items: center; gap: 10px; }
+.pur-bar-track { width: 64px; height: 5px; border-radius: 999px; background: var(--ft-border); overflow: hidden; }
+.pur-bar-fill { height: 100%; background: var(--ft-done); border-radius: 999px; }
+.pur-gprog { font-size: 12px; font-weight: 500; color: var(--ft-text-2); font-variant-numeric: tabular-nums; }
+.pur-list { background: var(--ft-card-bg); border: 1px solid var(--card-border-subtle); border-radius: var(--card-radius-inner); overflow: hidden; }
 </style>

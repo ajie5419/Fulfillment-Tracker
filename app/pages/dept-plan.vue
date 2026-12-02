@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { splitTimeText } from '#shared/plan-split'
 import { CONFIRM_TONE } from '~/utils/plan-status'
 
 /**
@@ -142,7 +143,7 @@ function canSplitNode(n: DeptPlanNode, c: CanCreate): boolean {
       <UiSectionCard tray padding="none">
         <template #title>
           <span class="ft-title">部门计划<template v-if="data.deptText"> · {{ data.deptText }}</template>
-            <UiHelpTip label="部门计划说明">项目部发布项目计划后，各部门在这里接收本部门负责的节点：接收后分解任务、指定责任人、给计划完成日（晚于节点日会标红）；做不到就退回并写原因，项目经理会收到提醒。已有设计任务或采购行可在对应页面编辑“所属总计划节点”关联过来。</UiHelpTip>
+            <UiHelpTip label="部门计划说明">项目部发布项目计划后，各部门在这里接收本部门负责的节点：接收后分解任务、指定责任人、给计划完成日（晚于节点日会标红）；做不到就退回并写原因，项目经理会收到提醒。已有设计任务或物料采购可在对应页面编辑“所属总计划节点”关联过来。</UiHelpTip>
           </span>
         </template>
         <template #extra>
@@ -180,6 +181,7 @@ function canSplitNode(n: DeptPlanNode, c: CanCreate): boolean {
                       <span v-if="n.parentName" class="parent-tag">{{ n.parentName }}</span>
                       <span class="ft-muted small meta">
                         <span>计划 {{ planText(n) }}</span>
+                        <span v-if="n.splitDeadline"> · 分解截止 {{ splitTimeText(n.splitDeadline) }}</span>
                         <template v-if="n.preds.length"><span class="sep">·</span><span>前置 {{ n.preds.map((p) => `${p.code} ${p.name}`).join('、') }}</span></template>
                         <template v-if="!n.done && n.delayDays > 0">
                           <span class="sep">·</span><span class="late">预计 {{ shortDayText(n.expectedDate) }}，晚 {{ n.delayDays }} 天<template v-if="n.upstream && n.pushedBy">（受 {{ n.pushedBy.code }} {{ n.pushedBy.name }} 影响）</template><template v-if="n.affects.length"> · 影响 {{ n.affects.length }} 个节点</template></span>

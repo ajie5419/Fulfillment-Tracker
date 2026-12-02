@@ -136,46 +136,55 @@ function close() {
     @ok="submit"
     @cancel="close"
   >
-    <a-form layout="vertical">
-      <a-form-item label="工单" required>
-        <a-select
-          v-model:value="form.workOrderNumber"
-          show-search
-          option-filter-prop="label"
-          placeholder="选择工单"
-          :options="workOrderOptions"
-          @change="onWorkOrder"
-        />
-      </a-form-item>
-      <a-form-item label="工件（可不选）">
-        <a-select v-model:value="form.partId" allow-clear :disabled="!form.workOrderNumber" placeholder="不选工件" :options="partOptions" />
-      </a-form-item>
-      <a-form-item label="分类" required :extra="cat ? `默认责任部门：${cat.deptName}` : undefined">
-        <a-radio-group v-model:value="form.category" size="small">
-          <a-radio-button v-for="c in options.categories" :key="c.value" :value="c.value" style="margin-bottom: 6px">{{ c.label }}</a-radio-button>
-        </a-radio-group>
-      </a-form-item>
-      <a-form-item v-if="cat?.supplier" label="外协单位（可不指定）">
-        <a-select v-model:value="form.supplierId" allow-clear show-search option-filter-prop="label" placeholder="不指定" :options="supplierOptions" />
-      </a-form-item>
-      <a-form-item label="一句话描述" required>
-        <a-textarea v-model:value="form.description" :rows="2" :maxlength="500" show-count placeholder="发生了什么？如：涂装件返回有流挂，需返修" />
-      </a-form-item>
-      <a-form-item :label="`照片（最多 ${MAX_PHOTOS} 张，每张不超过 ${formatUploadLimit(MAX_PHOTO_BYTES)}）`">
-        <a-upload
-          :file-list="photos"
-          list-type="picture-card"
-          accept="image/jpeg,image/png,image/webp"
-          multiple
-          :before-upload="beforeUpload"
-          @remove="removePhoto"
-        >
-          <div v-if="photos.length < MAX_PHOTOS">+ 选择照片</div>
-        </a-upload>
-      </a-form-item>
-      <a-form-item label="要求解决日（可不填，受理时默认 +3 天）">
-        <UiDatePicker v-model:value="form.dueDate" :disabled-date="pastDay" style="width: 100%" />
-      </a-form-item>
+    <a-form layout="vertical" class="ft-modal-stack">
+      <div class="ft-modal-card">
+        <div class="ft-modal-sec">异常定位与分类</div>
+        <div class="ft-modal-grid">
+          <a-form-item label="工单" required>
+            <a-select
+              v-model:value="form.workOrderNumber"
+              show-search
+              option-filter-prop="label"
+              placeholder="选择工单"
+              :options="workOrderOptions"
+              @change="onWorkOrder"
+            />
+          </a-form-item>
+          <a-form-item label="工件（可选）">
+            <a-select v-model:value="form.partId" allow-clear :disabled="!form.workOrderNumber" placeholder="不选工件" :options="partOptions" />
+          </a-form-item>
+          <a-form-item label="分类" required :extra="cat ? `默认责任部门：${cat.deptName}` : undefined" class="ft-modal-span2">
+            <a-radio-group v-model:value="form.category" size="small">
+              <a-radio-button v-for="c in options.categories" :key="c.value" :value="c.value" style="margin-bottom: 6px">{{ c.label }}</a-radio-button>
+            </a-radio-group>
+          </a-form-item>
+          <a-form-item v-if="cat?.supplier" label="外协单位（可不指定）" class="ft-modal-span2">
+            <a-select v-model:value="form.supplierId" allow-clear show-search option-filter-prop="label" placeholder="不指定" :options="supplierOptions" />
+          </a-form-item>
+        </div>
+      </div>
+
+      <div class="ft-modal-card">
+        <div class="ft-modal-sec">情况说明与要求</div>
+        <a-form-item label="一句话描述" required>
+          <a-textarea v-model:value="form.description" :rows="2" :maxlength="500" show-count placeholder="发生了什么？如：涂装件返回有流挂，需返修" />
+        </a-form-item>
+        <a-form-item label="要求解决日（可不填，受理时默认 +3 天）">
+          <UiDatePicker v-model:value="form.dueDate" :disabled-date="pastDay" style="width: 100%" />
+        </a-form-item>
+        <a-form-item :label="`照片（最多 ${MAX_PHOTOS} 张，每张不超过 ${formatUploadLimit(MAX_PHOTO_BYTES)}）`">
+          <a-upload
+            :file-list="photos"
+            list-type="picture-card"
+            accept="image/jpeg,image/png,image/webp"
+            multiple
+            :before-upload="beforeUpload"
+            @remove="removePhoto"
+          >
+            <div v-if="photos.length < MAX_PHOTOS">+ 选择照片</div>
+          </a-upload>
+        </a-form-item>
+      </div>
     </a-form>
   </a-modal>
 </template>

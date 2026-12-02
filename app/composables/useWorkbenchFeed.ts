@@ -45,7 +45,7 @@ export function todoLink(t: WorkbenchTodo): string | null {
 
 /** Direct links already open details; avoid a second menu with the same destination. */
 export function hasTodoMenu(t: WorkbenchTodo): boolean {
-  return (t.refType !== 'drawing' && t.action !== 'SIGN_RELEASE' && t.action !== 'PURCHASE_PLAN_ISSUED')
+  return (t.refType !== 'drawing' && t.refType !== 'issue' && t.action !== 'SIGN_RELEASE' && t.action !== 'PURCHASE_PLAN_ISSUED')
     || (!!todoLink(t) && !t.link && !t.release && !t.plan)
 }
 

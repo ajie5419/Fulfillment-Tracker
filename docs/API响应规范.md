@@ -40,6 +40,7 @@ HTTP 2xx；JSON 顶层固定三个字段：
 | HTTP | 默认业务码 |
 | --- | --- |
 | 400、422 | `VALIDATION` |
+| 422（逾期分解缺少原因） | `SPLIT_REASON_REQUIRED`；填写 `splitReason` 后可重新保存 |
 | 401 | `UNAUTHORIZED` |
 | 403 | `FORBIDDEN` |
 | 404 | `NOT_FOUND` |

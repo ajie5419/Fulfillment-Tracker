@@ -88,6 +88,7 @@ async function runScan(now: Date): Promise<ScanResult> {
       const next = maxLevel(a.level, target.level) ?? a.level
       if (isHigher(next, a.level)) {
         a = await tx.alert.update({ where: { id: a.id }, data: { level: next, levelAt: now } })
+        await tx.reminder.updateMany({ where: { alertId: a.id, level: { not: next }, readAt: null }, data: { readAt: now } })
         escalated = true
       }
       // 当前级别该收到的人补齐（已有的跳过）
@@ -120,8 +121,11 @@ async function runScan(now: Date): Promise<ScanResult> {
   const goneActive = gone.filter((a) => a.status === 'ACTIVE').map((a) => a.id)
   const goneConverted = gone.filter((a) => a.status === 'CONVERTED').map((a) => a.id)
   if (goneActive.length) {
-    const { count } = await prisma.alert.updateMany({ where: { id: { in: goneActive }, status: 'ACTIVE' }, data: { status: 'CLEARED', activeKey: null } })
-    result.cleared = count
+    result.cleared = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.alert.updateMany({ where: { id: { in: goneActive }, status: 'ACTIVE' }, data: { status: 'CLEARED', activeKey: null } })
+      await tx.reminder.updateMany({ where: { alertId: { in: goneActive }, readAt: null }, data: { readAt: now } })
+      return count
+    })
   }
   if (goneConverted.length) await prisma.alert.updateMany({ where: { id: { in: goneConverted }, status: 'CONVERTED' }, data: { activeKey: null } })
   return result

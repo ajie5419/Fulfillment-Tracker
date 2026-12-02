@@ -9,6 +9,7 @@ describe.skipIf(!DB)('transactional audit on disposable MySQL', () => {
   let db: PrismaClient
   let payments: typeof import('../../server/services/purchases/payments')
   let settings: typeof import('../../server/services/alerts/settings')
+  let stage: typeof import('../../server/services/purchases/stage')
   let line: string
   const actor = { userId: 'audit-test-user', isAdmin: true }
   const requestId = '6a6fb6ad-652d-487d-85d1-96f1a676cf3b'
@@ -19,6 +20,7 @@ describe.skipIf(!DB)('transactional audit on disposable MySQL', () => {
     execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'pipe' })
     db = (await import('../../server/utils/prisma')).prisma
     payments = await import('../../server/services/purchases/payments')
+    stage = await import('../../server/services/purchases/stage')
     settings = await import('../../server/services/alerts/settings')
     const row = await db.purchaseLine.create({ data: { workOrderNumber: 'AUDIT-TEST', materialName: 'Fixture', quantity: 1, needDate: new Date() } })
     line = row.id
@@ -26,6 +28,7 @@ describe.skipIf(!DB)('transactional audit on disposable MySQL', () => {
 
   afterAll(async () => {
     if (!db) return
+    await db.todo.deleteMany({ where: { refType: 'purchase', refId: line } })
     await db.paymentRequest.deleteMany({ where: { workOrderNumber: 'AUDIT-TEST' } })
     await db.purchaseLine.deleteMany({ where: { workOrderNumber: 'AUDIT-TEST' } })
     await db.auditLog.deleteMany({ where: { actorId: actor.userId } })
@@ -45,13 +48,43 @@ describe.skipIf(!DB)('transactional audit on disposable MySQL', () => {
     expect(await db.purchaseLine.findUnique({ where: { id: line } })).not.toBeNull()
   })
 
+  it('records arrival reversal and technical confirmation history in controlled audit fields', async () => {
+    await stage.updatePurchaseStage(line, { stage: 'QUALIFIED_STORED' }, actor.userId)
+    await stage.updatePurchaseStage(line, { stage: 'TECH_ALIGNMENT', techOwnerId: actor.userId }, actor.userId)
+    await logContext.run({ requestId, actorId: actor.userId }, () =>
+      stage.confirmTechAgreement(line, 'private confirmation', actor.userId, { isAdmin: true, isTech: false }))
+    const entries = await db.auditLog.findMany({ where: { entityType: 'PurchaseLine', entityId: line } })
+    expect(entries).toHaveLength(3)
+    expect(entries).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'purchase.stage', actorId: actor.userId, metadata: expect.objectContaining({
+        fromStage: 'QUALIFIED_STORED', toStage: 'TECH_ALIGNMENT', fromStatus: 'ARRIVED', toStatus: 'OPEN',
+      }) }),
+      expect.objectContaining({ action: 'purchase.techConfirm', requestId, actorId: actor.userId, metadata: {
+        fromStage: 'TECH_ALIGNMENT', toStage: 'CONTRACT_SIGNED', previousConfirmer: null,
+      } }),
+    ]))
+    expect(JSON.stringify(entries)).not.toContain('private confirmation')
+    await stage.updatePurchaseStage(line, { stage: 'TECH_ALIGNMENT', techOwnerId: actor.userId }, actor.userId)
+    await stage.confirmTechAgreement(line, null, actor.userId, { isAdmin: true, isTech: false })
+    const confirmations = await db.auditLog.findMany({ where: { action: 'purchase.techConfirm', entityId: line } })
+    expect(confirmations).toHaveLength(2)
+    expect(confirmations).toContainEqual(expect.objectContaining({ actorId: actor.userId, requestId }))
+  })
+
   it('rolls back real creates, status changes, deletions and settings when the audit database write fails', async () => {
     const payment = await create()
     await settings.saveThreshold('W1', { remindHours: 4, yellowDays: 1, redDays: 3 })
+    await stage.updatePurchaseStage(line, { stage: 'TECH_ALIGNMENT', techOwnerId: actor.userId }, actor.userId)
     const before = await db.auditLog.count()
     // This fixture owns its database. An unavailable audit table exercises a real database failure, not a mock.
     await db.$executeRawUnsafe('ALTER TABLE audit_log RENAME TO audit_test_unavailable')
     try {
+      await expect(stage.confirmTechAgreement(line, 'private confirmation', actor.userId, { isAdmin: true, isTech: false })).rejects.toThrow()
+      await expect(stage.updatePurchaseStage(line, { stage: 'QUALIFIED_STORED' }, actor.userId)).rejects.toThrow()
+      expect(await db.purchaseLine.findUniqueOrThrow({ where: { id: line } })).toMatchObject({
+        stage: 'TECH_ALIGNMENT', status: 'OPEN', techConfirmedBy: null, arrivedDate: null,
+      })
+      expect(await db.todo.count({ where: { refType: 'purchase', refId: line, status: 'OPEN' } })).toBe(1)
       await expect(create()).rejects.toThrow()
       await expect(payments.setPaymentStatus(payment.id, 'PAID', null, actor)).rejects.toThrow()
       await expect(payments.deletePayment(payment.id, actor)).rejects.toThrow()

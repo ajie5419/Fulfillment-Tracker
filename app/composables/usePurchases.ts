@@ -1,8 +1,35 @@
 import type { ClientBodyArgs, ClientMethod, ClientResponse } from '../utils/transport'
-import { PURCHASE_STATUS_TEXT as SHARED_PURCHASE_STATUS_TEXT, DELAY_REASON_TEXT as SHARED_DELAY_REASON_TEXT, PAYMENT_STATUS_TEXT as SHARED_PAYMENT_STATUS_TEXT } from '#shared/purchases'
+import {
+  PURCHASE_STATUS_TEXT as SHARED_PURCHASE_STATUS_TEXT,
+  PURCHASE_STAGE_TEXT as SHARED_PURCHASE_STAGE_TEXT,
+  PURCHASE_STAGE_GROUPS as SHARED_PURCHASE_STAGE_GROUPS,
+  NEXT_PURCHASE_STAGE as SHARED_NEXT_PURCHASE_STAGE,
+  DELAY_REASON_TEXT as SHARED_DELAY_REASON_TEXT,
+  PAYMENT_STATUS_TEXT as SHARED_PAYMENT_STATUS_TEXT,
+  type PurchaseStageKey,
+  type PurchaseStageGroupKey,
+} from '#shared/purchases'
 /** 关键物料与付款（R10）页面共用：文案、颜色、接口调用。 */
 
 export const PURCHASE_STATUS_TEXT = SHARED_PURCHASE_STATUS_TEXT
+export const PURCHASE_STAGE_TEXT = SHARED_PURCHASE_STAGE_TEXT
+export const PURCHASE_STAGE_GROUPS = SHARED_PURCHASE_STAGE_GROUPS
+export const NEXT_PURCHASE_STAGE = SHARED_NEXT_PURCHASE_STAGE
+export type { PurchaseStageKey, PurchaseStageGroupKey }
+export const PURCHASE_STAGE_TONE: Record<PurchaseStageKey, 'none' | 'primary' | 'upstream' | 'risk' | 'indigo' | 'done' | 'late'> = {
+  PLAN_RECEIVED: 'none',
+  CONTRACT_REVIEW: 'primary',
+  TECH_ALIGNMENT: 'upstream',
+  CONTRACT_SIGNED: 'primary',
+  PREPAYMENT: 'risk',
+  PRODUCTION: 'primary',
+  DELIVERY_PAYMENT: 'risk',
+  SHIPPED: 'primary',
+  ARRIVED_UNINSPECTED: 'indigo',
+  ARRIVED_INSPECTING: 'indigo',
+  QUALIFIED_STORED: 'done',
+  UNQUALIFIED_REWORK: 'late',
+}
 export const DELAY_REASON_TEXT = SHARED_DELAY_REASON_TEXT
 export const DELAY_REASON_OPTIONS = Object.entries(DELAY_REASON_TEXT).map(([value, label]) => ({ value, label }))
 export const PAYMENT_STATUS_TEXT = SHARED_PAYMENT_STATUS_TEXT
@@ -47,6 +74,14 @@ export interface PurchaseRow {
   promisedDate: string | null
   arrivedDate: string | null
   status: keyof typeof PURCHASE_STATUS_TEXT
+  stage: PurchaseStageKey
+  stageText: string
+  techOwnerId: string | null
+  techOwnerName: string | null
+  techConfirmedBy: string | null
+  techConfirmedByName: string | null
+  techConfirmedAt: string | null
+  techConfirmNote: string | null
   buyerId: string | null
   buyerName: string | null
   ownerText: string

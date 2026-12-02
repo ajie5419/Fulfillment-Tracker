@@ -98,6 +98,22 @@ exports[`issues service 搬移前特征 > accept 状态、日志、预警与工�
       },
     ],
     [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W4:issue:issue",
+            ],
+          },
+          "status": "ACTIVE",
+        },
+      },
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -111,6 +127,22 @@ exports[`issues service 搬移前特征 > accept 状态、日志、预警与工�
             ],
           },
           "status": "ACTIVE",
+        },
+      },
+    ],
+    [
+      "reminder.updateMany",
+      {
+        "data": {
+          "readAt": 2026-11-01T04:00:00.000Z,
+        },
+        "where": {
+          "alertId": {
+            "in": [
+              "issue-alert",
+            ],
+          },
+          "readAt": null,
         },
       },
     ],
@@ -235,6 +267,22 @@ exports[`issues service 搬移前特征 > close 状态、日志、预警与工�
       },
     ],
     [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W4:issue:issue",
+            ],
+          },
+          "status": "ACTIVE",
+        },
+      },
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -248,6 +296,22 @@ exports[`issues service 搬移前特征 > close 状态、日志、预警与工�
             ],
           },
           "status": "ACTIVE",
+        },
+      },
+    ],
+    [
+      "reminder.updateMany",
+      {
+        "data": {
+          "readAt": 2026-11-01T04:00:00.000Z,
+        },
+        "where": {
+          "alertId": {
+            "in": [
+              "issue-alert",
+            ],
+          },
+          "readAt": null,
         },
       },
     ],
@@ -1157,6 +1221,22 @@ exports[`issues service 搬移前特征 > reassign 状态、日志、预警与�
       },
     ],
     [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W4:issue:issue",
+            ],
+          },
+          "status": "ACTIVE",
+        },
+      },
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -1170,6 +1250,22 @@ exports[`issues service 搬移前特征 > reassign 状态、日志、预警与�
             ],
           },
           "status": "ACTIVE",
+        },
+      },
+    ],
+    [
+      "reminder.updateMany",
+      {
+        "data": {
+          "readAt": 2026-11-01T04:00:00.000Z,
+        },
+        "where": {
+          "alertId": {
+            "in": [
+              "issue-alert",
+            ],
+          },
+          "readAt": null,
         },
       },
     ],
@@ -1366,6 +1462,22 @@ exports[`issues service 搬移前特征 > resolve 状态、日志、预警与工
       },
     ],
     [
+      "alert.findMany",
+      {
+        "select": {
+          "id": true,
+        },
+        "where": {
+          "activeKey": {
+            "in": [
+              "W4:issue:issue",
+            ],
+          },
+          "status": "ACTIVE",
+        },
+      },
+    ],
+    [
       "alert.updateMany",
       {
         "data": {
@@ -1379,6 +1491,22 @@ exports[`issues service 搬移前特征 > resolve 状态、日志、预警与工
             ],
           },
           "status": "ACTIVE",
+        },
+      },
+    ],
+    [
+      "reminder.updateMany",
+      {
+        "data": {
+          "readAt": 2026-11-01T04:00:00.000Z,
+        },
+        "where": {
+          "alertId": {
+            "in": [
+              "issue-alert",
+            ],
+          },
+          "readAt": null,
         },
       },
     ],

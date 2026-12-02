@@ -1,3 +1,4 @@
+import { splitDeadline } from '../../../shared/plan-split'
 /** 总计划展示投影：挂靠任务与页面 DTO。 */
 import { STEP_STATUS_TEXT } from '../../../shared/flow'
 import type { Alert, PlanChangeLog, QmsWorkOrder, WorkOrderExt, WorkOrderPlan } from '@prisma/client'
@@ -8,6 +9,7 @@ import { type RoleContext, canOperate, isDeptHead } from '../auth/permissions'
 import { DRAWING_STATUS_TEXT, drawingLink } from '../drawings/constants'
 import { MODE_TEXT, type NameMaps } from '../flow/names'
 import { kittingLink } from '../kitting/constants'
+import { PURCHASE_STAGE_TEXT } from '../../../shared/purchases'
 import { PURCHASE_STATUS_TEXT, purchaseLink } from '../purchases/constants'
 import { CONFIRM_TEXT, TASK_KIND_TEXT, assemblyFacts, drawingFacts, planTaskFacts, purchaseFacts, stepFacts,
   planLink, w9PlanKey, w9Key, w9ConfirmKey, w9SplitKey, outlineCodes, pushersOf, downstreamOf, isCritical } from './constants'
@@ -34,8 +36,9 @@ export function projectPlanTasks({ drawings, purchases, steps, assemblies, other
       id: l.id,
       nodeId: l.planNodeId,
       name: l.spec ? `${l.materialName}（${l.spec}）` : l.materialName,
+      ...(l.buyerId ? { owner: { id: l.buyerId, name: names.user.get(l.buyerId) ?? l.buyerId } } : {}),
       dateLabel: l.promisedDate ? '承诺到货日' : '需求日',
-      statusText: PURCHASE_STATUS_TEXT[l.status],
+      statusText: l.status === 'CANCELLED' ? PURCHASE_STATUS_TEXT.CANCELLED : PURCHASE_STAGE_TEXT[l.stage],
       link: purchaseLink(l.id),
       facts: purchaseFacts(l),
     }] : []),
@@ -44,6 +47,7 @@ export function projectPlanTasks({ drawings, purchases, steps, assemblies, other
       id: s.id,
       nodeId: s.planNodeId,
       name: `${s.part.name} · ${names.process.get(s.processId) ?? s.processId}（${MODE_TEXT[s.mode]}）`,
+      ...(s.ownerId ? { owner: { id: s.ownerId, name: names.user.get(s.ownerId) ?? s.ownerId } } : {}),
       dateLabel: s.mode === 'EXTERNAL_OUTSOURCE' && s.promisedReturnDate ? '承诺返回日' : '要求完成日',
       statusText: STEP_STATUS_TEXT[s.status],
       link: `/parts?wo=${encodeURIComponent('')}`, // 下面按节点所属工单补全
@@ -57,6 +61,7 @@ export function projectPlanTasks({ drawings, purchases, steps, assemblies, other
         id: a.id,
         nodeId: a.planNodeId,
         name: a.name,
+        ...(a.ownerId ? { owner: { id: a.ownerId, name: names.user.get(a.ownerId) ?? a.ownerId } } : {}),
         dateLabel: '需求日',
         statusText: kit.total ? `齐套 ${kit.ready}/${kit.total}` : '清单为空',
         link: kittingLink(a.id),
@@ -149,6 +154,7 @@ export function projectPlan({ wo, data, plan, ext, logs, unlinked, names, mine, 
       const pushedByRef = e.pushedBy ? seqName.get(e.pushedBy) : undefined
       return [{
         id: n.id,
+        splitDeadline: splitDeadline(published ? data.publishedAt : null, n.createdAt, data.offDays ?? [])?.toISOString() ?? null,
         seq: n.seq,
         code,
         name: n.name,

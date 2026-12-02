@@ -36,7 +36,9 @@ beforeEach(() => {
   returns('releaseReceipt.findMany', [{ id: 'pending-receipt' }])
   returns('releaseReceipt.updateMany', { count: 1 })
   returns('todo.updateMany', { count: 1 })
+  returns('alert.findMany', [{ id: 'release-alert' }])
   returns('alert.updateMany', { count: 1 })
+  returns('reminder.updateMany', { count: 1 })
   returns('routeStep.findMany', [])
   returns('release.update', { ...release, status: 'VOID' })
   returns('drawingTaskPart.findMany', [{ partId: 'part' }])
@@ -46,7 +48,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 function expectNoVoidWrites() {
-  for (const name of ['releaseReceipt.updateMany', 'todo.updateMany', 'alert.updateMany', 'routeStep.updateMany', 'release.update']) {
+  for (const name of ['releaseReceipt.updateMany', 'todo.updateMany', 'alert.updateMany', 'reminder.updateMany', 'routeStep.updateMany', 'release.update']) {
     expect(method(name), name).not.toHaveBeenCalled()
   }
   expect(markRevisingByVoid).not.toHaveBeenCalled()

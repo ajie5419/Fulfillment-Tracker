@@ -288,4 +288,23 @@ describe.skipIf(!DB)('部门计划二次分解', () => {
     // 已删任务的待办不再出现在我的待办里
     expect((await s.todos.listMyTodos('u-pm')).some((t) => t.refId === b.id)).toBe(false)
   })
+  it('requires and records reasons for late first and additional technical tasks', async () => {
+    const start = dayOff(-8)
+    await db.workOrderPlan.create({ data: { workOrderNumber: OTHER_WO, status: 'PUBLISHED', publishedAt: start } })
+    const n = await db.planNode.create({ data: { workOrderNumber: OTHER_WO, name: '其他外购件', dept: 'TECH', seq: 1, planDate: dayOff(10), createdAt: start } })
+    const input = { workOrderNumber: OTHER_WO, planNodeId: n.id, componentName: '接近开关', ownerId: 'u-des', planDate: dayOff(2) }
+    await expect(s.dr.createTask(input, 'u-techhead')).rejects.toMatchObject({ code: 'SPLIT_REASON_REQUIRED' })
+    expect(await db.drawingTask.count({ where: { planNodeId: n.id } })).toBe(0)
+    const task = await s.dr.createTask({ ...input, splitReason: '客户刚确认型号' }, 'u-techhead')
+    await s.dr.updateTask(task.id, { planNodeId: n.id, note: '更新规格' }, 'u-techhead')
+    const extra = { name: '核实附件', planDate: dayOff(3), ownerId: 'u-des' }
+    await expect(s.tasks.createPlanTask(n.id, { ...extra, splitReason: '  ' }, 'u-techhead')).rejects.toMatchObject({ code: 'SPLIT_REASON_REQUIRED' })
+    await s.tasks.createPlanTask(n.id, { ...extra, splitReason: '新增安装附件' }, 'u-techhead')
+    const records = await db.planChangeLog.findMany({ where: { nodeId: n.id }, orderBy: { createdAt: 'asc' } })
+    expect(records).toMatchObject([
+      { kind: 'LATE_FIRST', reason: '接近开关：客户刚确认型号', actorId: 'u-techhead' },
+      { kind: 'LATE_ADD', reason: '核实附件：新增安装附件', actorId: 'u-techhead' },
+    ])
+  })
+
 })

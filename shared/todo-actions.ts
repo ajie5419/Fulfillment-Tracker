@@ -8,6 +8,8 @@ export const CONFIRM_PLAN_NODE = 'CONFIRM_PLAN_NODE'
 export const DO_PLAN_TASK = 'DO_PLAN_TASK'
 export const PURCHASE_PLAN_ISSUED = 'PURCHASE_PLAN_ISSUED'
 export const DO_DESIGN_TASK = 'DO_DESIGN_TASK'
+export const CONFIRM_TECH_AGREEMENT = 'CONFIRM_TECH_AGREEMENT'
+export const RESOLVE_ISSUE = 'RESOLVE_ISSUE'
 
 export const TODO_ACTION_TEXT = {
   [ARRANGE_SEND]: '安排发出',
@@ -19,6 +21,8 @@ export const TODO_ACTION_TEXT = {
   [DO_PLAN_TASK]: '完成部门任务',
   [PURCHASE_PLAN_ISSUED]: '执行采购计划',
   [DO_DESIGN_TASK]: '完成设计任务',
+  [CONFIRM_TECH_AGREEMENT]: '确认技术协议',
+  [RESOLVE_ISSUE]: '处理异常',
 } as const
 export type TodoAction = keyof typeof TODO_ACTION_TEXT
 export const isTodoAction = (action: string): action is TodoAction => Object.hasOwn(TODO_ACTION_TEXT, action)

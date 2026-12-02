@@ -40,6 +40,7 @@ export function calculatePlans(sources: PlanSources): Map<string, PlanData> {
       status: statusOf.get(wo) ?? null,
       publishedAt: publishedAtOf.get(wo) ?? null,
       deliveryDay,
+      offDays: sources.offDays,
       nodes: mine,
       tasks: myTasks,
       forecast: forecastPlan(facts, deliveryDay ?? lastPlanDay ?? today, today, sources.offDays, statusOf.get(wo) === 'PUBLISHED'),

@@ -13,6 +13,6 @@ export default defineFlowHandler(async (event) => {
   return prisma.qmsWorkOrder.findMany({
     where: { ...(withClosed ? { isDeleted: false } : ACTIVE_WO_WHERE), ...(visible ? { workOrderNumber: { in: visible } } : {}) },
     orderBy: [{ deliveryDate: 'asc' }, { workOrderNumber: 'asc' }],
-    select: { workOrderNumber: true, customerName: true, projectName: true, deliveryDate: true, status: true, quantity: true },
+    select: { workOrderNumber: true, customerName: true, projectName: true, division: true, deliveryDate: true, status: true, quantity: true },
   })
 })

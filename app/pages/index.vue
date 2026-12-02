@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { WORK_BUCKET_TEXT, factoryTimeText } from '#shared/workbench'
-import { RULE_TEXT, ALERT_LEVEL_TEXT } from '#shared/alert-rules'
+import { ALERT_LEVEL_TEXT } from '#shared/alert-rules'
 import { todoLink, hasTodoMenu, toneIcon, type Card, type WorkbenchFilter } from '../composables/useWorkbenchFeed'
+import { buildNotificationGroups, type NotificationGroup } from '../utils/notification-inbox'
 
 const { data, pending, error: remindersError } = await useReminders()
 const { openReminder, openPinned, readAll } = useWorkbenchReminderActions()
@@ -13,7 +14,7 @@ const { data: me } = await useMe()
 async function afterTodo() {
   await Promise.all([refreshTodos(), refreshReminders()])
 }
-const { sending, openSend, start, finishing, finish, finishPlanTask, releaseId, transferring, transferTo, transfer } = useWorkbenchTodoActions({ afterTodo })
+const { sending, openSend, start, finishing, finish, finishPlanTask, confirmPurchaseTech, releaseId, transferring, transferTo, transfer } = useWorkbenchTodoActions({ afterTodo })
 const todosAvailable = computed(() => !todosError.value && !todosPending.value)
 const { allCards, active, counts, cards, groups, filterTo, isNotifications, notificationFilter, selectedWo, selectedAction, workOrders, actionOptions, updateFilter } = useWorkbenchFeed({ todos, reminders: data, todosAvailable })
 const loadError = computed(() => isNotifications.value ? remindersError.value : todosError.value)
@@ -32,6 +33,27 @@ async function retryLoad() {
 function onCardClick(c: Card) {
   if (c.reminder) return openReminder(c.reminder)
 }
+
+// ───── 通知紧凑列表（同源升级去重 + 多人未签收聚合 + 一眼抓重点） ─────
+const hideCleared = ref(false)
+const notificationGroups = computed(() => {
+  const all = buildNotificationGroups(cards.value)
+  // 默认「只看未读」视图自动过滤已消除的旧预警；历史视图按开关控制
+  const shouldHideCleared = notificationFilter.value === 'unread' || hideCleared.value
+  return shouldHideCleared ? all.filter((g) => !g.cleared) : all
+})
+function levelTone(level: NotificationGroup['level']): 'late' | 'risk' | 'primary' {
+  return level === 'RED' ? 'late' : level === 'YELLOW' ? 'risk' : 'primary'
+}
+async function readGroup(g: NotificationGroup) {
+  const unread = g.items.filter((i) => i.card.unread)
+  if (!unread.length) return
+  await Promise.all(unread.map((i) => readReminder(i.reminder)))
+}
+async function openGroup(g: NotificationGroup) {
+  await readGroup(g)
+  if (g.primaryLink) await navigateTo(g.primaryLink)
+}
 </script>
 
 <template>
@@ -47,6 +69,7 @@ function onCardClick(c: Card) {
           <a-select v-if="!isNotifications" aria-label="任务类型" :value="selectedAction" :options="actionOptions" allow-clear placeholder="全部类型" @change="(v) => updateFilter('action', typeof v === 'string' ? v : undefined)" />
           <a-select aria-label="工单筛选" :value="selectedWo" :options="workOrders" allow-clear show-search option-filter-prop="label" placeholder="全部工单" @change="(v) => updateFilter('wo', typeof v === 'string' ? v : undefined)" />
           <label v-if="isNotifications" class="unread-switch"><a-switch aria-label="只看未读" size="small" :checked="notificationFilter === 'unread'" @change="(checked) => updateFilter('n', checked ? undefined : 'history')" />只看未读</label>
+          <label v-if="isNotifications && notificationFilter === 'history'" class="unread-switch"><a-switch v-model:checked="hideCleared" aria-label="隐藏已消除" size="small" />隐藏已消除</label>
         </div>
         <UiFilterChips :items="filterChips" @clear-all="navigateTo({ query: { f: active === 'todo' ? undefined : active, n: notificationFilter === 'unread' ? undefined : notificationFilter } })" />
       </div>
@@ -64,26 +87,48 @@ function onCardClick(c: Card) {
         </a-result>
         <template v-else-if="!loading">
           <template v-if="isNotifications">
-            <p class="notification-hint">已读仅表示看过通知，不代表业务已处理。</p>
-            <div v-if="!cards.length" class="empty-box"><a-empty description="没有符合条件的通知" /></div>
-            <div v-else class="feed-rows">
-              <UiListItem v-for="c in cards" :key="c.key" compact :tone="c.tone === 'normal' ? 'none' : c.tone" :icon="toneIcon(c.tone)">
-                <template #title>
-                  <button type="button" class="notification-title" :class="{ unread: c.unread }" @click="onCardClick(c)">{{ c.title }}</button>
-                  <span v-if="c.unread" class="muted">未读</span>
-                </template>
-                <template #meta>
-                  <span v-if="c.wo"><WoLink :no="c.wo" /> · </span>
-                  <span>{{ factoryTimeText(c.createdAt) }}</span>
-                  <span v-if="c.reminder?.cleared"> · 已消除</span>
-                  <span v-else-if="c.reminder?.issueNo"> · 已转异常 {{ c.reminder.issueNo }}</span>
-                  <span v-else-if="c.reminder?.rule"> · {{ RULE_TEXT[c.reminder.rule] }}</span>
-                </template>
-                <template #extra>
-                  <a-button v-if="c.reminder?.link" size="small" @click="onCardClick(c)">查看</a-button>
-                  <a-button v-else-if="c.reminder && c.unread" size="small" @click="readReminder(c.reminder)">标为已读</a-button>
-                </template>
-              </UiListItem>
+            <div v-if="!notificationGroups.length" class="empty-box"><a-empty description="没有符合条件的通知" /></div>
+            <div v-else class="inbox-feed" role="list" aria-label="通知列表">
+              <div
+                v-for="g in notificationGroups"
+                :key="g.key"
+                role="listitem"
+                class="nf-row"
+                :class="[`nf-${levelTone(g.level)}`, { dim: g.cleared, unread: g.unreadCount > 0 }]"
+              >
+                <div class="nf-main">
+                  <div class="nf-head">
+                    <UiStatusTag :tone="g.cleared ? 'none' : levelTone(g.level)">{{ ALERT_LEVEL_TEXT[g.level] }}</UiStatusTag>
+                    <button type="button" class="nf-subject" :class="{ unread: g.unreadCount > 0 }" @click="openGroup(g)">{{ g.subject }}</button>
+                    <span v-if="g.highlight" class="nf-focus" :class="g.cleared ? 'tone-none' : `tone-${levelTone(g.level)}`">{{ g.highlight }}</span>
+                    <UiStatusTag v-if="g.cleared" tone="none">已消除</UiStatusTag>
+                    <UiStatusTag v-else-if="g.issueNo" tone="risk">已转异常 {{ g.issueNo }}</UiStatusTag>
+                  </div>
+                  <div class="nf-meta">
+                    <WoLink v-if="g.wo" :no="g.wo" />
+                    <span class="nf-rule">{{ g.ruleText }}</span>
+                    <span v-if="g.detail" class="nf-detail">{{ g.detail }}</span>
+                    <span v-else-if="g.hint" class="nf-detail">{{ g.hint }}</span>
+                    <span class="nf-time">{{ factoryTimeText(g.createdAt) }}</span>
+                  </div>
+                  <div v-if="g.items.length > 1 && g.items.some((i) => i.nodeLabel)" class="nf-chips">
+                    <button
+                      v-for="item in g.items"
+                      :key="item.reminder.id"
+                      type="button"
+                      class="nf-chip"
+                      @click="onCardClick(item.card)"
+                    >
+                      <span>{{ item.nodeLabel ?? item.shortTitle }}</span>
+                      <span v-if="item.planDate" class="nf-chip-date">{{ item.planDate }}</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="nf-actions">
+                  <a-button v-if="g.unreadCount > 0" size="small" @click="readGroup(g)">标为已读</a-button>
+                  <a-button v-if="g.primaryLink" type="primary" class="ft-btn-ink" size="small" @click="openGroup(g)">去处理 →</a-button>
+                </div>
+              </div>
             </div>
           </template>
           <template v-else>
@@ -107,7 +152,8 @@ function onCardClick(c: Card) {
                   <template #extra>
                     <span class="due" :class="{ late: c.bucket === 'OVERDUE' }">{{ c.dueDay ? `${c.bucket === 'OVERDUE' ? '逾期 · ' : '截止 '}${c.dueDay}` : '未定截止日' }}</span>
                     <div v-if="c.todo" class="ops">
-                      <a-button v-if="c.todo.link" size="small" @click="navigateTo(c.todo.link)">去处理</a-button>
+                      <a-button v-if="c.todo.action === 'CONFIRM_TECH_AGREEMENT' && c.todo.purchaseTech" size="small" type="primary" class="ft-btn-ink" @click="confirmPurchaseTech(c.todo)">确认技术协议</a-button>
+                      <a-button v-else-if="c.todo.link" size="small" @click="navigateTo(c.todo.link)">去处理</a-button>
                       <a-button v-else-if="c.todo.action === 'ARRANGE_SEND' && c.todo.step" size="small" @click="openSend(c.todo)">登记发出</a-button>
                       <a-button v-else-if="c.todo.action === 'ARRANGE_START' && c.todo.step" size="small" @click="start(c.todo)">开工</a-button>
                       <template v-else-if="c.todo.action === 'READY_TO_START' && c.todo.step && c.todo.step.status === 'PENDING'">
@@ -124,7 +170,7 @@ function onCardClick(c: Card) {
                           <a-menu>
                             <a-menu-item v-if="todoLink(c.todo)" key="view" @click="navigateTo(todoLink(c.todo) ?? '/')">查看详情</a-menu-item>
                             <a-menu-item v-if="c.todo.step && (c.todo.action === 'ARRANGE_START' || (c.todo.action === 'READY_TO_START' && c.todo.step.status === 'PENDING' && c.todo.step.mode !== 'EXTERNAL_OUTSOURCE'))" key="finish" @click="finish(c.todo)">登记完工</a-menu-item>
-                            <a-menu-item v-if="c.todo.refType !== 'drawing' && c.todo.action !== 'SIGN_RELEASE' && c.todo.action !== 'PURCHASE_PLAN_ISSUED'" key="transfer" @click="transferring = c.todo">转交</a-menu-item>
+                            <a-menu-item v-if="c.todo.refType !== 'drawing' && c.todo.refType !== 'issue' && c.todo.action !== 'SIGN_RELEASE' && c.todo.action !== 'PURCHASE_PLAN_ISSUED'" key="transfer" @click="transferring = c.todo">转交</a-menu-item>
                           </a-menu>
                         </template>
                       </a-dropdown>
@@ -163,7 +209,8 @@ function onCardClick(c: Card) {
 .empty-box { padding: 24px 20px; }
 .group-title { margin: 0; padding: 8px 20px; background: var(--ft-fill); border-block: 1px solid var(--ft-border); font-size: 13px; color: var(--ft-text-2); }
 .group-title span { margin-left: 8px; font-weight: 400; }
-.feed-rows { padding: 0 20px; }
+.feed-rows { padding: 0; }
+.feed-rows :deep(.ft-li) { padding-inline: 20px; }
 .feed-rows :deep(.title), .task-details { overflow-wrap: anywhere; }
 .feed-rows :deep(.extra) { gap: 24px; }
 .due { min-width: 145px; text-align: right; color: var(--ft-text-2); }
@@ -174,18 +221,45 @@ function onCardClick(c: Card) {
 .task-details p { margin: 8px 0; }
 .linked-alert { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .linked-alert span { flex: 1; min-width: 0; }
-.notification-title { text-align: left; padding: 0; border: 0; background: none; color: var(--ft-text); cursor: pointer; font: inherit; }
-.notification-title.unread { font-weight: 600; }
+.inbox-feed { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 16px; }
+.nf-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; background: var(--card-surface-bg); border: 1px solid var(--card-hairline); border-left: 3px solid var(--ft-border); border-radius: var(--card-radius-inner); transition: border-color 0.12s, background-color 0.12s; }
+.nf-row:hover { border-color: var(--ft-border-hover); background: var(--ft-fill); }
+.nf-row.nf-late { border-left-color: var(--ft-late); }
+.nf-row.nf-risk { border-left-color: var(--ft-risk); }
+.nf-row.nf-primary { border-left-color: var(--ft-primary); }
+.nf-row.dim { opacity: 0.62; border-left-color: var(--ft-border); }
+.nf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.nf-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.nf-subject { padding: 0; border: 0; background: none; color: var(--ft-text); font-size: 14px; font-weight: 500; line-height: 1.4; text-align: left; cursor: pointer; }
+.nf-subject.unread { font-weight: 600; }
+.nf-subject:hover { color: var(--ft-primary); }
+.nf-focus { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tone-late { background: var(--ft-late-bg); color: var(--ft-late-text); }
+.tone-risk { background: var(--ft-risk-bg); color: var(--ft-risk-text); }
+.tone-primary { background: var(--ft-primary-bg); color: var(--ft-primary-text); }
+.tone-none { background: var(--ft-fill); color: var(--ft-text-3); }
+.nf-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--ft-text-2); font-variant-numeric: tabular-nums; }
+.nf-rule { color: var(--ft-text-3); }
+.nf-detail { color: var(--ft-text-2); }
+.nf-time { color: var(--ft-text-3); }
+.nf-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.nf-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--card-hairline); background: var(--ft-fill); color: var(--ft-text); font-size: 12px; cursor: pointer; transition: border-color 0.12s; }
+.nf-chip:hover { border-color: var(--ft-border-hover); }
+.nf-chip-date { color: var(--ft-text-3); font-variant-numeric: tabular-nums; }
+.nf-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .due, .views, .group-title, .feed-rows :deep(.meta) { font-variant-numeric: tabular-nums; }
-.notification-title:focus-visible, summary:focus-visible { outline: 2px solid var(--ft-primary); outline-offset: 2px; }
+.nf-subject:focus-visible, summary:focus-visible, .nf-chip:focus-visible { outline: 2px solid var(--ft-primary); outline-offset: 2px; }
+@media (max-width: 960px) {
+  .nf-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .nf-actions { justify-content: flex-end; }
+}
 @media (max-width: 767px) {
   .controls { padding-inline: 12px; }
   .views { flex-basis: 100%; font-size: 12px; }
   .views :deep(.ant-segmented-item-label) { padding-inline: 7px; }
   .filters { flex: 1; min-width: 0; }
   .filters :deep(.ant-select) { flex: 1; min-width: 120px; }
-  .feed-rows { padding-inline: 12px; }
-  .feed-rows :deep(.ft-li) { flex-wrap: wrap; }
+  .feed-rows :deep(.ft-li) { flex-wrap: wrap; padding-inline: 12px; }
   .feed-rows :deep(.extra) { width: 100%; padding-left: 46px; justify-content: space-between; flex-wrap: wrap; gap: 8px; white-space: normal; }
   .due { min-width: 0; text-align: left; }
   .ops { flex-shrink: 0; }

@@ -1,3 +1,4 @@
+import { splitReasonField } from './split-reason'
 /** 关键物料与付款（R10）接口的 zod 片段。日期一律用 schemas/flow.ts 的 day（拒绝 2026-02-30 这类不存在的日期） */
 import { z } from 'zod'
 import { paginationFields, safePageOffset } from './pagination'
@@ -18,6 +19,37 @@ const decimals = (n: number, places: number) => Math.abs(n * 10 ** places - Math
 
 export const delayReason = z.enum(['PAYMENT', 'SUPPLIER', 'DEMAND_CHANGE', 'OTHER'], { message: '延误原因只能是 付款 / 供应商 / 我方需求变化 / 其他' })
 
+export const purchaseStage = z.enum([
+  'PLAN_RECEIVED',
+  'CONTRACT_REVIEW',
+  'TECH_ALIGNMENT',
+  'CONTRACT_SIGNED',
+  'PREPAYMENT',
+  'PRODUCTION',
+  'DELIVERY_PAYMENT',
+  'SHIPPED',
+  'ARRIVED_UNINSPECTED',
+  'ARRIVED_INSPECTING',
+  'QUALIFIED_STORED',
+  'UNQUALIFIED_REWORK',
+], { message: '无效的采购阶段' })
+
+export const stageBody = z
+  .object({
+    stage: purchaseStage,
+    techOwnerId: z.string().max(64).nullish(),
+    arrivedDate: day.nullish(),
+    delayReason: delayReason.nullish(),
+    delayNote: optText(500, '延误说明'),
+  })
+  .strict()
+
+export const techConfirmBody = z
+  .object({
+    note: optText(500, '确认备注'),
+  })
+  .strict()
+
 const lineFields = {
   partId: z.string().max(191).nullish(),
   materialName: z.string().trim().min(1, '请填写物料名称').max(191, '物料名称最多 191 字'),
@@ -32,6 +64,7 @@ const lineFields = {
   needDate: day,
   promisedDate: day.nullish(),
   /** 所属总计划节点（R14）；工单已发布总计划时新建必填 */
+  splitReason: splitReasonField,
   planNodeId: z.string().max(191).nullish(),
   /** 采购负责人；空 = 采购部负责人 */
   buyerId: z.string().max(64).nullish(),
@@ -73,6 +106,7 @@ export const listQuery = z.object({
   workOrderNumber: z.string().max(64).optional(),
   partId: z.string().max(191).optional(),
   view: z.enum(['open', 'shortage', 'late', 'blocked', 'arrived', 'cancelled', 'all']).optional(),
+  stageGroup: z.enum(['pre', 'prod', 'inspect']).optional(),
   q: z.string().max(100).optional(),
 }).superRefine(safePageOffset)
 
@@ -85,6 +119,7 @@ export const purchaseOptionsQuery = z.object({
 }).superRefine(safePageOffset)
 
 export const paymentStatus = z.enum(['PENDING', 'PAID', 'ON_HOLD'], { message: '状态只能是 待付 / 已付 / 暂缓' })
+export const paymentKind = z.enum(['PREPAYMENT', 'DELIVERY_PAYMENT', 'OTHER'], { message: '款项类型只能是 预付款 / 提货款 / 其他款项' })
 
 export const newPaymentBody = z
   .object({
@@ -95,6 +130,7 @@ export const newPaymentBody = z
       .max(1e12, '金额太大')
       .refine((n) => decimals(n, 2), '金额最多 2 位小数'),
     requestDate: day,
+    kind: paymentKind.default('OTHER'),
     blocksDelivery: z.boolean().default(false),
     note: optText(500, '说明'),
   })

@@ -21,6 +21,7 @@ export interface PlanData {
   status: 'DRAFT' | 'PUBLISHED' | null
   /** 发布时间（W9 未分解提醒从这里起计时） */
   publishedAt: Date | null
+  offDays?: ReadonlySet<string>
   deliveryDay: string | null
   nodes: PlanNode[]
   tasks: TaskRow[]

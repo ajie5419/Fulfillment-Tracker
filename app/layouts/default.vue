@@ -182,14 +182,14 @@ onBeforeUnmount(() => {
   <a-layout class="ft-app">
     <a-layout class="frame" has-sider>
     <div v-if="broken && !collapsed" class="sider-mask" aria-hidden="true" @click="collapsed = true" />
-    <a-layout-sider v-model:collapsed="collapsed" :trigger="null" :width="240" breakpoint="lg" :collapsed-width="0" class="sider" @breakpoint="onBreakpoint">
+    <a-layout-sider v-model:collapsed="collapsed" :trigger="null" :width="200" breakpoint="lg" :collapsed-width="0" class="sider" @breakpoint="onBreakpoint">
       <div class="sider-inner" :inert="collapsed || undefined">
         <div class="brand-bar">
           <NuxtLink to="/" class="brand">
             <span class="brand-mark">
               <img class="logo" src="/brand/tolian-logo.png" width="24" height="20" alt="通联 TOLIAN">
             </span>
-            <span class="brand-title">通联履约<span class="brand-dot">.</span></span>
+            <span class="brand-title">通联履约</span>
           </NuxtLink>
           <button
             type="button"
@@ -292,40 +292,47 @@ onBeforeUnmount(() => {
 .sider-mask { position: absolute; inset: 0; z-index: 15; background: color-mix(in srgb, var(--ft-text) 22%, transparent); }
 .sider-inner { height: 100%; display: flex; flex-direction: column; background: var(--ft-fill); overflow: hidden; }
 
-.brand-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 64px; box-sizing: border-box; padding: 0 16px; border-bottom: 1px solid var(--ft-border); }
-.brand { display: inline-flex; align-items: center; gap: 9px; min-width: 0; color: var(--ft-text); white-space: nowrap; }
+.brand-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 64px; box-sizing: border-box; padding: 0 12px; border-bottom: 1px solid var(--ft-border); }
+.brand { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--ft-text); white-space: nowrap; }
 .brand:hover { color: var(--ft-text); }
 .brand-mark { flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; background: var(--card-keycap-surface); background-clip: padding-box; border: 1px solid var(--card-hairline); border-color: var(--card-hairline-top) var(--card-hairline) var(--card-hairline-bottom); box-shadow: var(--card-keycap-shadow); }
 .logo { display: block; width: 20px; height: 17px; object-fit: contain; }
-.brand-title { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; color: var(--ft-text); }
-.brand-dot { color: var(--ft-primary); margin-left: 1px; }
+.brand-title { font-size: 16px; font-weight: 600; letter-spacing: -0.02em; color: var(--ft-text); }
 
 .icon-btn { flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--ft-text-3); cursor: pointer; transition: background-color 0.15s, color 0.15s, border-color 0.15s; }
 .icon-btn:hover { color: var(--ft-text); background: color-mix(in srgb, var(--ft-text) 5%, transparent); }
 .icon-btn:focus-visible { outline: 2px solid var(--ft-primary); outline-offset: 1px; }
 
-.sider-scroll { flex: 1; overflow-y: auto; padding: 12px; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ft-text) 15%, transparent) transparent; }
+.sider-scroll { flex: 1; overflow-y: auto; padding: 8px 10px 14px; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ft-text) 15%, transparent) transparent; }
 .sider-scroll::-webkit-scrollbar { width: 5px; }
 .sider-scroll::-webkit-scrollbar-track { background: transparent; }
 .sider-scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--ft-text) 14%, transparent); border-radius: 999px; }
 .sider-scroll:hover::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--ft-text) 24%, transparent); }
-.group + .group { margin-top: 6px; }
-.group-title { padding: 10px 10px 4px; font-size: 11px; font-weight: 500; letter-spacing: 0.01em; color: var(--ft-text-3); }
-.item { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 10px; margin: 3px 0; border-radius: 8px; color: var(--ft-text-2); font-size: 14px; white-space: nowrap; overflow: hidden; transition: background-color 0.12s, color 0.12s; }
+.group + .group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ft-border); }
+.group-title { padding: 4px 10px 5px; font-size: 11px; font-weight: 500; letter-spacing: 0.01em; color: var(--ft-text-3); }
+.item { box-sizing: border-box; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 9px; margin: 1.5px 0; border: 1px solid transparent; border-radius: 8px; color: var(--ft-text-2); font-size: 13px; white-space: nowrap; overflow: hidden; transition: background-color 0.12s, color 0.12s, border-color 0.12s, box-shadow 0.12s; }
 .item-ico { flex: none; display: inline-flex; align-items: center; color: var(--ft-text-3); transition: color 0.12s; }
+.item-ico :deep(svg) { width: 15px; height: 15px; stroke-width: 1.65; }
 .item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Compact badges keep unread counts separate from navigation labels. */
-.badge { flex: none; box-sizing: border-box; min-width: 20px; height: 19px; padding: 0 5px; border-radius: 6px; background: var(--card-keycap-surface); background-clip: padding-box; border: 1px solid var(--card-hairline); border-color: var(--card-hairline-top) var(--card-hairline) var(--card-hairline-bottom); box-shadow: var(--card-keycap-shadow); color: var(--ft-text-2); font-size: 11px; line-height: 17px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
-.item:hover { color: var(--ft-text); background: color-mix(in srgb, var(--ft-text) 4.5%, transparent); }
+.badge { flex: none; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 6px; background: var(--card-keycap-surface); background-clip: padding-box; border: 1px solid var(--card-hairline); border-color: var(--card-hairline-top) var(--card-hairline) var(--card-hairline-bottom); box-shadow: var(--card-keycap-shadow); color: var(--ft-text-2); font-size: 11px; line-height: 16px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.item:hover { color: var(--ft-text); background: color-mix(in srgb, var(--ft-text) 4%, transparent); }
 .item:hover .item-ico { color: var(--ft-text-2); }
-/* A shared accent identifies the active route without changing business status colors. */
-.item.active { color: var(--ft-primary-text); background: var(--ft-primary-bg); font-weight: 600; }
-.item.active .item-ico { color: var(--ft-primary); }
+/* Elevated white pill identifies the active route through surface contrast instead of loud color fills. */
+.item.active {
+  color: var(--ft-text);
+  background: var(--card-surface-bg);
+  background-clip: padding-box;
+  border-color: var(--card-hairline-top) var(--card-hairline) var(--card-hairline-bottom);
+  box-shadow: var(--card-keycap-shadow);
+  font-weight: 600;
+}
+.item.active .item-ico { color: var(--ft-text); }
 .item.active .badge { border-color: var(--card-hairline-hover); color: var(--ft-text); }
 .item:focus-visible { outline: 2px solid var(--ft-primary); outline-offset: -2px; }
 
 /* Anchor identity and logout below the independently scrolling navigation. */
-.user-card { flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 16px; background: var(--card-surface-sheen); background-clip: padding-box; border: 1px solid var(--card-hairline); border-color: var(--card-hairline-top) var(--card-hairline) var(--card-hairline-bottom); border-radius: 0; border-width: 1px 0 0; box-shadow: none; min-width: 0; }
+.user-card { flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 12px; background: var(--card-surface-sheen); background-clip: padding-box; border: 1px solid var(--card-hairline); border-color: var(--card-hairline-top) var(--card-hairline) var(--card-hairline-bottom); border-radius: 0; border-width: 1px 0 0; box-shadow: none; min-width: 0; }
 .avatar { flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--ft-primary-bg); color: var(--ft-primary-text); border: 1px solid color-mix(in srgb, var(--ft-primary) 18%, transparent); font-size: 12.5px; font-weight: 600; }
 .user-meta { flex: 1; min-width: 0; line-height: 1.26; }
 .user-name { font-size: 13px; font-weight: 600; color: var(--ft-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

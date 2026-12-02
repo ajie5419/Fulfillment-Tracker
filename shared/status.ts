@@ -166,3 +166,146 @@ export function boardRiskSections<T extends Parameters<typeof hasWorkOrderRisk>[
     RISK: rows.filter(hasWorkOrderRisk),
   }
 }
+
+// ───────────── 总计划节点真实执行状态（关联各部门业务状态 + 排期健康度） ─────────────
+
+export type ExecutionTone = 'done' | 'late' | 'risk' | 'primary' | 'none'
+
+export interface ExecutionStatusBadge {
+  text: string
+  tone: ExecutionTone
+}
+
+export interface NodeExecutionInput {
+  done?: boolean
+  source?: boolean
+  upstream?: boolean
+  dateConflict?: boolean
+  selfDelayDays?: number
+  confirmStatus?: string | null
+  taskCount?: number
+  doneCount?: number
+  childCount?: number
+  tasks?: { statusText?: string | null; doneDate?: string | null }[]
+}
+
+const WAITING_TASK_STATUSES = new Set(['未开始', '待开工', '待采购', '待下单', '待接单', '待发放', '待签收', '未建清单', '清单为空'])
+
+function normalizeTaskStatus(raw: string): string {
+  const s = raw.trim()
+  if (s.startsWith('负责人 ')) return '进行中'
+  return s
+}
+
+function collectActiveStatuses(nodes: readonly NodeExecutionInput[]): string[] {
+  const out: string[] = []
+  for (const n of nodes) {
+    for (const t of n.tasks ?? []) {
+      if (t.doneDate || !t.statusText) continue
+      const norm = normalizeTaskStatus(t.statusText)
+      if (!norm || norm === '已完成' || norm === '已完工' || norm === '已到货' || norm === '合格入库') continue
+      out.push(norm)
+    }
+  }
+  return out
+}
+
+function withDelaySuffix(base: string, n: NodeExecutionInput): string {
+  if (n.source) return n.selfDelayDays && n.selfDelayDays > 0 ? `${base} · 晚${n.selfDelayDays}天` : `${base} · 延误`
+  if (n.upstream) return `${base} · 受影响`
+  return base
+}
+
+/** 汇总一组叶子节点（某阶段或汇总节点）的真实业务执行状态与风险色 */
+export function phaseExecutionStatus(leaves: readonly NodeExecutionInput[], published: boolean): ExecutionStatusBadge {
+  if (!published) return { text: '草稿', tone: 'none' }
+  const total = leaves.length
+  const done = leaves.filter(n => n.done).length
+  if (total > 0 && done === total) return { text: '已完成', tone: 'done' }
+
+  const unfinished = leaves.filter(n => !n.done)
+  const hasSource = leaves.some(n => n.source)
+  const hasUpstream = leaves.some(n => n.upstream)
+  const hasConflict = leaves.some(n => n.dateConflict)
+  const activeStatuses = collectActiveStatuses(unfinished)
+  const distinct = [...new Set(activeStatuses)]
+
+  let base: string
+  let waiting = false
+  if (distinct.length === 1 && distinct[0]) {
+    base = total > 1 && done > 0 ? `${distinct[0]} ${done}/${total}` : distinct[0]
+    waiting = WAITING_TASK_STATUSES.has(distinct[0])
+  } else if (distinct.length > 1) {
+    base = done > 0 ? `推进中 ${done}/${total}` : '推进中'
+  } else if (unfinished.length > 0 && unfinished.every(n => n.confirmStatus === 'PENDING')) {
+    base = '待接收'
+    waiting = true
+  } else if (unfinished.some(n => n.confirmStatus === 'REJECTED')) {
+    base = '已退回'
+  } else if (unfinished.length > 0 && unfinished.every(n => (n.taskCount ?? (n.tasks?.length ?? 0)) === 0)) {
+    if (done > 0) {
+      base = `推进中 ${done}/${total}`
+    } else {
+      base = '待分解'
+      waiting = true
+    }
+  } else {
+    base = done > 0 ? `推进中 ${done}/${total}` : '已分解'
+  }
+
+  const tone: ExecutionTone = hasSource
+    ? 'late'
+    : hasUpstream || hasConflict || unfinished.some(n => n.confirmStatus === 'REJECTED')
+      ? 'risk'
+      : waiting
+        ? 'none'
+        : 'primary'
+  const text = hasSource ? `${base} · 延误` : hasUpstream ? `${base} · 受影响` : base
+  return { text, tone }
+}
+
+/** 单个计划节点的真实执行状态（优先反映各部门挂靠任务的实际状态，颜色反映排期风险） */
+export function planNodeExecutionStatus(
+  node: NodeExecutionInput,
+  published: boolean,
+  descendants?: readonly NodeExecutionInput[],
+): ExecutionStatusBadge {
+  if (!published) return { text: '草稿', tone: 'none' }
+  if (node.done) return { text: '已完成', tone: 'done' }
+  if (descendants && descendants.length > 0) return phaseExecutionStatus(descendants, published)
+
+  if (node.confirmStatus === 'REJECTED') {
+    return { text: withDelaySuffix('已退回', node), tone: node.source ? 'late' : 'risk' }
+  }
+  if (node.confirmStatus === 'PENDING') {
+    return { text: withDelaySuffix('待接收', node), tone: node.source ? 'late' : node.upstream || node.dateConflict ? 'risk' : 'none' }
+  }
+
+  const active = collectActiveStatuses([node])
+  const distinct = [...new Set(active)]
+  const taskCount = node.taskCount ?? (node.tasks?.length ?? 0)
+  const doneCount = node.doneCount ?? 0
+
+  let base: string
+  let waiting = false
+  if (distinct.length === 1 && distinct[0]) {
+    base = distinct[0]
+    waiting = WAITING_TASK_STATUSES.has(distinct[0])
+  } else if (distinct.length > 1) {
+    base = doneCount > 0 && taskCount > 1 ? `执行中 ${doneCount}/${taskCount}` : '执行中'
+  } else if (taskCount === 0) {
+    base = '待分解'
+    waiting = true
+  } else {
+    base = '已分解'
+  }
+
+  const tone: ExecutionTone = node.source
+    ? 'late'
+    : node.upstream || node.dateConflict
+      ? 'risk'
+      : waiting
+        ? 'none'
+        : 'primary'
+  return { text: withDelaySuffix(base, node), tone }
+}
