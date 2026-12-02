@@ -1,11 +1,12 @@
 name: Deploy
 
 # release-please 合并发布 PR 后打的 tag 触发，例如 fulfillment-v0.1.0。
-# 具体步骤在 scripts/deploy-remote.sh（ECS 上执行），与 docs/上线手册.md 5.3 一致。
+# 部署主机执行 scripts/deploy-remote.sh，接入配置见 docs/发版手册.md。
 on:
   push:
     tags:
       - 'fulfillment-v*'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,6 +20,9 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
       # 取全历史，用来确认 tag 指向的 commit 真的在 main 上
       - uses: actions/checkout@v4
@@ -30,6 +34,10 @@ jobs:
       # fulfillment-v*，本 workflow 会把它部署上去。这里拒绝不在 main 上的 tag。
       - name: Verify tag is on main
         run: |
+          if [[ "$GITHUB_REF_TYPE" != tag || ! "$GITHUB_REF_NAME" =~ ^fulfillment-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::发布标签须符合 fulfillment-vX.Y.Z"
+            exit 1
+          fi
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
             echo "::error::tag $GITHUB_REF_NAME 指向的 commit($GITHUB_SHA)不在 main 上，拒绝部署"
@@ -42,6 +50,8 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          TS_OAUTH_CLIENT_ID: ${{ vars.TS_OAUTH_CLIENT_ID }}
+          TS_AUDIENCE: ${{ vars.TS_AUDIENCE }}
         run: |
           missing=""
           [ -n "$DEPLOY_HOST" ] || missing="$missing DEPLOY_HOST"
@@ -52,6 +62,19 @@ jobs:
             echo "::error::缺少仓库 Secrets:$missing（见 docs/发版手册.md）"
             exit 1
           fi
+          if [[ "${TS_OAUTH_CLIENT_ID:+set}" != "${TS_AUDIENCE:+set}" ]]; then
+            echo "::error::Tailscale 接入须同时配置 TS_OAUTH_CLIENT_ID 和 TS_AUDIENCE"
+            exit 1
+          fi
+
+      - name: Connect to the deployment tailnet
+        if: vars.TS_OAUTH_CLIENT_ID != ''
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ vars.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ vars.TS_AUDIENCE }}
+          tags: tag:fulfillment-deploy
+          ping: ${{ secrets.DEPLOY_HOST }}
 
       - name: Deploy over SSH
         env:
@@ -68,7 +91,7 @@ jobs:
           printf '%s\n' "$DEPLOY_HOST_KEY" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-          # 把仓库里的脚本送过去执行，ECS 上不依赖脚本版本
+          # 发送本次发布标签自带的部署脚本。
           ssh -i ~/.ssh/id_deploy -p "$DEPLOY_PORT" \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts \
             "$DEPLOY_USER@$DEPLOY_HOST" \

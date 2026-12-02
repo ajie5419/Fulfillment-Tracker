@@ -6,10 +6,6 @@ on:
   push:
     branches: [main]
 
-permissions:
-  contents: write
-  pull-requests: write
-
 concurrency:
   group: release-please
   cancel-in-progress: false
@@ -17,12 +13,31 @@ concurrency:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      # A tag pushed using GITHUB_TOKEN does not trigger Deploy's push event.
+      dispatch_tag: ${{ secrets.RELEASE_PLEASE_TOKEN == '' && steps.release.outputs.release_created == 'true' && steps.release.outputs.tag_name || '' }}
     steps:
-      # 优先用 PAT：GITHUB_TOKEN 创建的 PR 不会再触发其他 workflow，
-      # 发布 PR 上的 CI 就永远不会跑。没配 RELEASE_PLEASE_TOKEN 时退回 GITHUB_TOKEN，
-      # 发布 PR 仍会创建，但它的 CI 不会自动跑，需要手动 close/reopen 一次触发。
       - uses: googleapis/release-please-action@v4
+        id: release
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  dispatch-deployment:
+    needs: release-please
+    if: needs.release-please.outputs.dispatch_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Deploy for the released tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release-please.outputs.dispatch_tag }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/dispatches" -f ref="$RELEASE_TAG"
