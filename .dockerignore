@@ -3,6 +3,7 @@
 !Dockerfile
 !.dockerignore
 !package.json
+!.release-please-manifest.json
 !pnpm-lock.yaml
 !nuxt.config.ts
 !tsconfig.json

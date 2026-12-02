@@ -10,6 +10,7 @@ import '~/assets/mobile.css'
 <template>
   <div class="ft-m">
     <slot />
+    <AppVersion class="mobile-version" />
     <van-tabbar route placeholder safe-area-inset-bottom>
       <van-tabbar-item to="/m" icon="bell" replace>提醒</van-tabbar-item>
       <van-tabbar-item to="/m/work" icon="underway-o" replace>生产</van-tabbar-item>
@@ -18,3 +19,14 @@ import '~/assets/mobile.css'
     </van-tabbar>
   </div>
 </template>
+
+<style scoped>
+.ft-m { display: flex; flex-direction: column; }
+.mobile-version {
+  position: sticky;
+  bottom: calc(var(--van-tabbar-height) + env(safe-area-inset-bottom, 0px));
+  z-index: var(--van-tabbar-z-index);
+  margin-top: auto;
+  background: var(--ft-card-bg);
+}
+</style>

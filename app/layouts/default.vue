@@ -235,6 +235,7 @@ onBeforeUnmount(() => {
             </svg>
           </button>
         </div>
+        <AppVersion v-if="!collapsed" />
       </div>
     </a-layout-sider>
     <a-layout class="main" :class="{ 'main-full': collapsed || broken }">
@@ -279,6 +280,7 @@ onBeforeUnmount(() => {
       <div ref="contentEl" class="content ft-content">
         <slot />
       </div>
+      <AppVersion v-if="collapsed" />
     </a-layout>
     </a-layout>
   </a-layout>
