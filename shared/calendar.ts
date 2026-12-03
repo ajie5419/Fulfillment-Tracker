@@ -1,15 +1,8 @@
 /**
- * 项目日历（按周 / 按月统计计划完成台数、实际完成台数）的纯函数：前端翻页和服务端统计共用，不依赖任何运行时。
+ * 项目日历按 QMS 合同交期归日、归周、归月，台数取 QMS 工单数量。
  * 日期一律是工厂时区（北京时间）的 'YYYY-MM-DD'；周 = 周一到周日。
- *
- * 口径（zhao 10-21 定）：
- *   "完成" = 总计划的发运节点（最后一个节点）完成；台数取 QMS 工单数量。
- *   计划完成日：有已发布总计划的取最后一个节点的当前计划日；没有（或还是草稿）的取 QMS 交期。
- *   实际完成日：最后一个节点落了库的完成日（手动标记的完成日，或挂靠任务各自记录的完成日；规则见 server/services/calendar/rules.ts）。
- *     自动完成但有任务没记完成日的算已完成、不计入实际；没有已发布总计划的工单系统里没有完成日，也不计入实际。
- *   逾期未完成：计划完成日在本期、已过（早于今天）、还没完成；没有总计划的判断不了，单列"未排总计划"。
- *   预计完成（zhao 10-21 第二轮）：还没完成的工单，按预计完成日计入那一期；预计完成日取总计划推算的日期（没有的取计划完成日），
- *     早于今天的按今天算（已经晚了的，最早也是今天完成），所以过去的期没有"预计"，只有实际完成。
+ * QMS 已完工或已发布总计划的末节点已完成，均计入合同交期所属期间的已完成台数。
+ * 按实际完成日统计时，只使用已记录的完成日期。计划、预测和完工日期可与合同交期分属不同期间。
  */
 
 export type CalendarView = 'week' | 'month'
@@ -70,6 +63,8 @@ export function gridDays(p: Period): string[] {
 export interface CompletionLike {
   /** QMS 工单数量（台）；QMS 没填时为 0 */
   quantity: number
+  /** QMS 合同交期，决定日历归属 */
+  deliveryDay: string
   /** 计划完成日 */
   planDay: string
   /** 计划完成日从哪来：PLAN = 已发布总计划的最后一个节点；DELIVERY = QMS 交期（没有已发布总计划；已发布但一个节点都没有的也算这类，按"没排"处理） */
@@ -89,44 +84,45 @@ export interface Tally {
 }
 
 export interface PeriodSummary {
+  /** 合同交期在本期的全部有效工单 */
+  contractDue: Tally
+  /** 本期合同到期工单中目前已完成的部分 */
+  contractCompleted: Tally
   /** 计划完成日在本期 */
   planned: Tally
   /** 实际完成日在本期（不管计划在哪一期） */
   actual: Tally
-  /** 计划在本期、已过、还没完成（只算有已发布总计划的） */
+  /** 本期合同到期工单中已过交期且仍未完成的部分 */
   overdue: Tally
-  /** 计划在本期、没有已发布总计划（按 QMS 交期计入计划，实际完成判断不了） */
+  /** 本期合同到期工单中没有已发布总计划末节点的部分 */
   noPlan: Tally
-  /** 还没完成、预计在本期完成（预计完成日早于今天的按今天算） */
+  /** 未完成且预计日在本期的工单，无预计日时取计划日 */
   expected: Tally
-  /** 计划在本期、QMS 数量为 0 的工单数（台数没法算，提醒去 QMS 补） */
+  /** 合同交期在本期、QMS 数量缺失的工单数 */
   missingQuantity: number
 }
 
 const units = (q: number) => Math.max(0, q)
 
-/** 没完成的工单预计哪天完成：总计划推算的预计日（没有取计划完成日），早于今天的按今天 */
-export function expectedDayOf(c: Pick<CompletionLike, 'planDay' | 'expectedDay'>, today: string): string {
-  const d = c.expectedDay ?? c.planDay
-  return d < today ? today : d
-}
-
 export function summarize(items: readonly CompletionLike[], p: Pick<Period, 'start' | 'end'>, today: string): PeriodSummary {
   const t = (): Tally => ({ orders: 0, units: 0 })
-  const s: PeriodSummary = { planned: t(), actual: t(), overdue: t(), noPlan: t(), expected: t(), missingQuantity: 0 }
+  const s: PeriodSummary = { contractDue: t(), contractCompleted: t(), planned: t(), actual: t(), overdue: t(), noPlan: t(), expected: t(), missingQuantity: 0 }
   const add = (x: Tally, q: number) => {
     x.orders++
     x.units += units(q)
   }
   for (const c of items) {
-    if (inPeriod(p, c.planDay)) {
-      add(s.planned, c.quantity)
+    if (inPeriod(p, c.deliveryDay)) {
+      add(s.contractDue, c.quantity)
+      const state = completionState(c, today)
+      if (state === 'DONE') add(s.contractCompleted, c.quantity)
+      if (state === 'OVERDUE') add(s.overdue, c.quantity)
       if (c.quantity <= 0) s.missingQuantity++
       if (c.source === 'DELIVERY') add(s.noPlan, c.quantity)
-      else if (!c.done && c.planDay < today) add(s.overdue, c.quantity)
     }
+    if (inPeriod(p, c.planDay)) add(s.planned, c.quantity)
     if (c.done && inPeriod(p, c.actualDay)) add(s.actual, c.quantity)
-    if (!c.done && inPeriod(p, expectedDayOf(c, today))) add(s.expected, c.quantity)
+    if (!c.done && inPeriod(p, c.expectedDay ?? c.planDay)) add(s.expected, c.quantity)
   }
   return s
 }
@@ -135,8 +131,8 @@ export function summarize(items: readonly CompletionLike[], p: Pick<Period, 'sta
 export type CompletionState = 'DONE' | 'OVERDUE' | 'PENDING' | 'NO_PLAN'
 export const COMPLETION_STATE_TEXT: Readonly<Record<CompletionState, string>> = { DONE: '已完成', OVERDUE: '逾期未完成', PENDING: '未完成', NO_PLAN: '未排总计划' }
 
-export function completionState(c: Pick<CompletionLike, 'source' | 'done' | 'planDay'>, today: string): CompletionState {
-  if (c.source === 'DELIVERY') return 'NO_PLAN'
+export function completionState(c: Pick<CompletionLike, 'source' | 'done' | 'deliveryDay'>, today: string): CompletionState {
   if (c.done) return 'DONE'
-  return c.planDay < today ? 'OVERDUE' : 'PENDING'
+  if (c.deliveryDay < today) return 'OVERDUE'
+  return c.source === 'DELIVERY' ? 'NO_PLAN' : 'PENDING'
 }

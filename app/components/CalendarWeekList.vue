@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * 项目日历 · 列表显示（zhao 10-21 第三轮选的方案 C）：本月涉及的每一周（周一到周日，跨月的周也列满 7 天）一个分组行，
- * 写"第N周 10/26–11/1"和"X 单 · 共 Y 台"；本周的分组行用主色浅底。列：计划完成日 | 工单号 | 产品名称 | 台数 | 状态。
- * 跨月的周列满 7 天，和工作台"本周 / 下周"卡片的统计范围一致（点进来看到的单数、台数对得上）。
+ * 项目日历 · 列表显示：本月工单逐周分组，
+ * 写"第N周 10/26–11/1"和"X 单 · 共 Y 台"；本周的分组行用主色浅底。列：合同交期 | 工单号 | 产品名称 | 台数 | 状态。
+ * 工作台的周链接会展示指定周的全部七天，普通月份列表只展示本月日期。
  * focus 给了日期时滚动到那一周（工作台"本周 / 下周"点进来用）。
  * 按设计规范用 a-table + ft-table；分组行占满整行（colSpan）。状态同时给文字，不只靠颜色。
  */
@@ -27,14 +27,16 @@ const rows = computed<Row[]>(() => {
   for (let ws = periodOf('week', props.start).start; ws <= props.end; ws = addDay(ws, 7)) {
     n++
     const we = addDay(ws, 6)
-    const items = props.entries.filter((e) => e.day >= ws && e.day <= we).sort((a, b) => (a.day === b.day ? (a.no < b.no ? -1 : 1) : a.day < b.day ? -1 : 1))
-    const current = props.today >= ws && props.today <= we
+    const start = ws !== props.focus && ws < props.start ? props.start : ws
+    const end = ws !== props.focus && we > props.end ? props.end : we
+    const items = props.entries.filter((e) => e.day >= start && e.day <= end).sort((a, b) => (a.day === b.day ? (a.no < b.no ? -1 : 1) : a.day < b.day ? -1 : 1))
+    const current = props.today >= start && props.today <= end
     out.push({
       kind: 'group',
       key: `g-${ws}`,
       id: `wk-${ws}`,
       title: `第${n}周${current ? '（本周）' : ''}`,
-      range: `${md(ws)}–${md(we)}`,
+      range: `${md(start)}–${md(end)}`,
       current,
       orders: items.length,
       units: items.reduce((s, e) => s + Math.max(0, e.qty), 0),
@@ -49,7 +51,7 @@ const rows = computed<Row[]>(() => {
 const full = (r: Row) => (r.kind === 'item' ? {} : { colSpan: 5 })
 const hidden = (r: Row) => (r.kind === 'item' ? {} : { colSpan: 0 })
 const columns = [
-  { title: '计划完成日', key: 'day', className: 'col-nowrap', customCell: full },
+  { title: '合同交期', key: 'day', className: 'col-nowrap', customCell: full },
   { title: '工单号', key: 'no', className: 'col-nowrap', customCell: hidden },
   { title: '产品名称', key: 'product', className: 'col-product', customCell: hidden },
   { title: '台数', key: 'qty', className: 'col-nowrap', customCell: hidden },
@@ -61,7 +63,7 @@ const root = ref<HTMLElement | null>(null)
 function scrollToFocus() {
   const f = props.focus
   if (!f || !root.value) return
-  const el = root.value.querySelector<HTMLElement>(`#wk-${periodOf('week', f).start}`)
+  const el = root.value.querySelector<HTMLElement>(`#wk-${f}`)
   el?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 }
 onMounted(() => nextTick(scrollToFocus))
@@ -80,7 +82,7 @@ watch(() => [props.focus, props.start], () => nextTick(scrollToFocus))
             </span>
           </template>
           <template v-else-if="record.kind === 'empty'">
-            <span v-if="column.key === 'day'" class="empty">这周没有计划完成的工单</span>
+            <span v-if="column.key === 'day'" class="empty">这周没有合同到期的工单</span>
           </template>
           <template v-else>
             <span v-if="column.key === 'day'" class="date">{{ md(record.e.day) }} {{ weekdayOf(record.e.day) }}</span>
