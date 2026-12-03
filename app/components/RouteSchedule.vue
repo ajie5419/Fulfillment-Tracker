@@ -59,7 +59,7 @@ async function save() {
   if (!step.value || !dirty.value || !props.canEdit || busy.value) return
   busy.value = true
   try {
-    const res = await apiFetch(`/api/steps/${step.value.id}`, { method: 'PATCH', body: changes.value })
+    const res = await clientRequest(`/api/steps/${step.value.id}`, { method: 'PATCH', body: changes.value })
     message.success('编排已保存')
     if (res.planWarning) message.warning(res.planWarning)
     emit('changed')
