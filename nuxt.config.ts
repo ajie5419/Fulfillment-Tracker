@@ -1,11 +1,18 @@
 import { fileURLToPath } from 'node:url'
 import releases from './.release-please-manifest.json'
 
+const BUILD_UPDATE_CHECK_INTERVAL_MS = 60_000
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   future: { compatibilityVersion: 4 }, // 源码放 app/ 目录
   devtools: { enabled: false },
+  experimental: {
+    checkOutdatedBuildInterval: BUILD_UPDATE_CHECK_INTERVAL_MS,
+    // The update notice handles confirmation before a route change can reload the page.
+    emitRouteChunkError: 'manual',
+  },
   modules: ['@ant-design-vue/nuxt', '@vant/nuxt'],
   antd: { extractStyle: true }, // 服务端渲染时内联首屏样式，避免先闪一下无样式页面
   css: ['~/assets/base.css'],
