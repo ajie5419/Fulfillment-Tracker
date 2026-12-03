@@ -9,7 +9,7 @@ import type { CompletionState } from '#shared/calendar'
 
 export interface CalendarEntry {
   key: string
-  /** 计划完成日 */
+  /** QMS 合同交期 */
   day: string
   /** 工单号 */
   no: string
@@ -42,7 +42,7 @@ function total(day: string) {
 function cellLabel(d: string) {
   const t = total(d)
   const base = `${Number(d.slice(5, 7))}月${dayNum(d)}日${d === props.today ? '（今天）' : ''}`
-  return t.orders ? `${base}，计划完成 ${t.units} 台、${t.orders} 单${t.late ? '，有逾期' : ''}` : `${base}，没有工单`
+  return t.orders ? `${base}，合同到期 ${t.units} 台、${t.orders} 单${t.late ? '，有逾期' : ''}` : `${base}，没有到期工单`
 }
 
 const selItems = computed(() => byDay.value.get(props.selected) ?? [])
@@ -53,7 +53,7 @@ const selUnits = computed(() => selItems.value.reduce((n, e) => n + qtyOf(e), 0)
 <template>
   <div class="cal-a">
     <UiSectionCard tray padding="none">
-      <div class="grid" role="group" aria-label="月日历，点日子看当天的工单">
+      <div class="grid" role="group" aria-label="合同交期日历，选择日期查看到期工单">
         <div v-for="w in WEEKDAYS" :key="w" class="dow" aria-hidden="true">{{ w }}</div>
         <template v-for="d in days" :key="d">
           <button
@@ -86,7 +86,7 @@ const selUnits = computed(() => selItems.value.reduce((n, e) => n + qtyOf(e), 0)
         <UiStatusTag v-if="late(e)" tone="late">逾期</UiStatusTag>
         <b class="qty" :class="{ late: late(e) }">{{ e.qty > 0 ? e.qty : '?' }}<small>台</small></b>
       </div>
-      <div v-if="!selItems.length" class="empty">这天没有计划完成的工单</div>
+      <div v-if="!selItems.length" class="empty">这天没有合同到期的工单</div>
     </UiSectionCard>
   </div>
 </template>

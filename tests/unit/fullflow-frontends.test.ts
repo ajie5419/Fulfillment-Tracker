@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { parse } from 'vue/compiler-sfc'
 import * as Vue from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
+import * as calendar from '../../shared/calendar'
 import { mountScript } from '../helpers/vue-script'
 
 it.each(['index', 'drawings', 'payments', 'releases', 'settings', 'outsource', 'risks', 'parts', 'process', 'kitting', 'purchases', 'dev'])('%s has a single page root for Nuxt navigation', page => {
@@ -10,6 +11,54 @@ it.each(['index', 'drawings', 'payments', 'releases', 'settings', 'outsource', '
   expect(descriptor.template!.ast!.children.filter(node => node.type === 1)).toHaveLength(1)
 })
 afterEach(() => vi.unstubAllGlobals())
+it('keeps the contract totals on past, current and future month cards', async () => {
+  for (const key of ['computed', 'ref', 'onMounted', 'watch'] as const) vi.stubGlobal(key, Vue[key])
+  vi.stubGlobal('useRoute', () => ({ query: { mode: 'list' } }))
+  vi.stubGlobal('useRouter', () => ({}))
+  const trend = [
+    { day: '2026-11-01', units: 68, orders: 21 },
+    { day: '2026-12-01', units: 10, orders: 6 },
+    { day: '2027-01-01', units: 33, orders: 10 },
+  ].map(({ day, units, orders }) => ({
+    period: calendar.periodOf('month', day),
+    summary: { contractDue: { units, orders }, actual: { units: 0 }, expected: { units: 530 } },
+  }))
+  vi.stubGlobal('useApiFetch', () => ({ data: Vue.ref({ today: '2026-12-03', trend }) }))
+  const page = await mountScript('app/pages/calendar.vue', {}, { '#shared/calendar': calendar })
+  expect(page.state.monthCards).toMatchObject([
+    { value: 68, sub: '合同交期 · 21 单' },
+    { value: 10, sub: '合同交期 · 6 单', label: '12月（本月）' },
+    { value: 33, sub: '合同交期 · 10 单' },
+  ])
+  page.unmount()
+})
+
+it.each([
+  { focus: null, firstRange: '12/1–12/6', lastRange: '12/28–12/31', orders: ['DEC'], units: 10 },
+  { focus: '2026-11-30', firstRange: '11/30–12/6', lastRange: '12/28–12/31', orders: ['NOV', 'DEC'], units: 56 },
+  { focus: '2026-12-28', firstRange: '12/1–12/6', lastRange: '12/28–1/3', orders: ['DEC', 'JAN'], units: 11 },
+  { focus: '2026-99-99', firstRange: '12/1–12/6', lastRange: '12/28–12/31', orders: ['DEC'], units: 10 },
+])('restricts December list rows to their month, expanding only the linked week $focus', async ({ focus, firstRange, lastRange, orders, units }) => {
+  for (const key of ['computed', 'ref', 'onMounted', 'watch', 'nextTick'] as const) vi.stubGlobal(key, Vue[key])
+  const list = await mountScript('app/components/CalendarWeekList.vue', {
+    start: '2026-12-01', end: '2026-12-31', today: '2026-12-03', focus,
+    entries: [
+      { key: 'NOV', no: 'NOV', day: '2026-11-30', qty: 46 },
+      { key: 'DEC', no: 'DEC', day: '2026-12-02', qty: 10 },
+      { key: 'JAN', no: 'JAN', day: '2027-01-01', qty: 1 },
+    ],
+  }, { '#shared/calendar': calendar })
+  type Group = { kind: 'group'; range: string; units: number }
+  type Item = { kind: 'item'; e: { no: string } }
+  const rows: (Group | Item | { kind: 'empty' })[] = list.state.rows
+  const groups = rows.filter(row => row.kind === 'group')
+  expect(groups[0]?.range).toBe(firstRange)
+  expect(groups.at(-1)?.range).toBe(lastRange)
+  expect(rows.filter(row => row.kind === 'item').map(({ e }) => e.no)).toEqual(orders)
+  expect(groups.reduce((sum, g) => sum + g.units, 0)).toBe(units)
+  list.unmount()
+})
+
 it('desktop finish action immediately opens the shared finish state', async () => {
   for (const key of ['ref', 'computed', 'reactive'] as const) vi.stubGlobal(key, Vue[key])
   // No async master-data dependency is allowed before exposing the action host.

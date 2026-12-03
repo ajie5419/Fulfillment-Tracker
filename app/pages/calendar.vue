@@ -1,10 +1,9 @@
 <script setup lang="ts">
 /**
- * 项目日历（zhao 10-21）：按月看每个工单的计划完成日和台数。
+ * 项目日历：按 QMS 合同交期查看工单和台数。
  * 第三轮（zhao 选方案 A + C）：只按月翻页，"日历 / 列表"两种显示可以切换。
  *   日历：月格里只放当天合计台数，点格子在右边看当天的工单（CalendarGrid）；列表：按周分组的表格（CalendarWeekList）。
- *   上面 6 张月度卡片：过去的月份看完成台数，当前和后面的看预计完成台数。
- * 口径见 shared/calendar.ts：完成 = 总计划最后一个节点（发运）完成；台数 = QMS 工单数量；没有已发布总计划的按 QMS 交期计入计划。
+ *   6 张月度卡片、日历格和列表使用同一合同交期，台数取 QMS 工单数量。
  * 所有登录用户都能看全部工单（不分权限，不含金额）；点工单进工单详情，详情页仍按原来的可见范围。
  * 地址栏 ?mode=calendar|list&d=YYYY-MM-DD&wk=周一（列表滚到哪周，只有工作台点进来带）；显示方式另外记在本机（localStorage），下次打开沿用。旧链接 ?view=week 转成列表。
  */
@@ -64,25 +63,22 @@ function step(n: number) {
 const isCurrent = computed(() => !!data.value && data.value.today >= data.value.period.start && data.value.today <= data.value.period.end)
 const periodTitle = computed(() => (period.value ? `${period.value.start.slice(0, 4)}年${Number(period.value.start.slice(5, 7))}月` : ''))
 
-// ───── 6 张月度卡片：过去的看完成，当前和后面的看预计完成 ─────
 const monthCards = computed(() =>
   (data.value?.trend ?? []).map((t) => {
     const today = data.value?.today ?? ''
-    const past = t.period.end < today
     const cur = t.period.start <= today && today <= t.period.end
-    const s = t.summary
+    const due = t.summary.contractDue
     return {
       key: t.period.start,
       label: cur ? `${t.period.label}（本月）` : t.period.label,
-      value: past ? s.actual.units : cur ? s.actual.units + s.expected.units : s.expected.units,
-      tone: past ? ('done' as const) : ('primary' as const),
-      sub: past ? '已完成' : cur ? `已完成 ${s.actual.units} · 预计 ${s.expected.units}` : '预计完成',
+      value: due.units,
+      sub: `合同交期 · ${due.orders} 单`,
       to: { path: '/calendar', query: { mode: mode.value, d: t.period.start } },
     }
   }),
 )
 
-// ───── 本月涉及的整周（含跨月的几天）的工单（按预计完成日落点，统计仍按计划日）；日历格里本月以外的日子不显示，列表里跨月的周列满 7 天 ─────
+// 取回首尾完整周，让工作台的指定周链接可以展示跨月的工单。
 const days = computed(() => (period.value ? gridDays(period.value) : []))
 const entries = computed<CalendarEntry[]>(() => {
   const g = days.value
@@ -90,10 +86,10 @@ const entries = computed<CalendarEntry[]>(() => {
   const lastDay = g.at(-1)
   if (!firstDay || !lastDay || !data.value) return []
   return data.value.completions
-    .filter((c) => c.displayDay >= firstDay && c.displayDay <= lastDay)
+    .filter((c) => c.deliveryDay >= firstDay && c.deliveryDay <= lastDay)
     .map((c) => ({
       key: c.workOrderNumber,
-      day: c.displayDay,
+      day: c.deliveryDay,
       no: c.workOrderNumber,
       product: c.projectName ?? '',
       qty: c.quantity,
@@ -133,8 +129,7 @@ const focus = computed(() => {
       <div class="right">
         <a-segmented :value="mode" :options="modeOptions" @change="(v: string | number) => setMode(v as Mode)" />
         <UiHelpTip label="项目日历说明">
-          每个工单按总计划预计完成日落点，没有预计日时取计划日，没有已发布总计划时取 QMS 交期。计划台数和逾期仍按计划日统计，台数取 QMS 工单数量。台数标红 = 已过计划日还没完成。
-          上面的卡片：过去的月份看实际完成台数，当前和后面的月份看预计完成台数（按总计划推算的日期，已经晚了的按今天算）。
+          工单按 QMS 合同交期归入对应日期，台数取工单数量。超过交期仍未完成的工单标记为逾期，保留在原交期月份。
         </UiHelpTip>
         <UiRefreshButton @click="refresh()" />
       </div>
@@ -151,7 +146,7 @@ const focus = computed(() => {
     <a-spin :spinning="pending">
       <div v-if="data" class="ft-page">
         <div class="months">
-          <UiStatCard v-for="m in monthCards" :key="m.key" :label="m.label" :value="m.value" unit="台" :tone="m.tone" :sub="m.sub" :to="m.to" :active="m.key === data.period.start" icon="dot" />
+          <UiStatCard v-for="m in monthCards" :key="m.key" :label="m.label" :value="m.value" unit="台" tone="primary" :sub="m.sub" :to="m.to" :active="m.key === data.period.start" icon="dot" />
         </div>
 
         <CalendarGrid

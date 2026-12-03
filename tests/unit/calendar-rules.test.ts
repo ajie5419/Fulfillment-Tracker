@@ -1,4 +1,4 @@
-/** 项目日历（zhao 10-21）：周 / 月的起止、翻页、格子天数；按发运节点统计计划 / 实际 / 逾期台数；没有总计划的按 QMS 交期计入 */
+/** 项目日历：周/月范围、合同交期归属及计划、预测和实际完成指标 */
 import { describe, expect, it } from 'vitest'
 import { stableDoneDay } from '../../server/services/calendar/rules'
 import { type CompletionLike, completionState, gridDays, periodOf, shiftPeriod, summarize } from '../../shared/calendar'
@@ -28,62 +28,68 @@ describe('periodOf / shiftPeriod', () => {
   })
 })
 
-describe('summarize：按发运节点统计台数', () => {
+describe('summarize：按合同交期归属，保留独立的计划和完成统计', () => {
   const today = '2026-10-21'
   const oct = periodOf('month', today)
-  const c = (x: Partial<CompletionLike>): CompletionLike => ({ quantity: 1, planDay: '2026-10-25', source: 'PLAN', done: false, actualDay: null, ...x })
+  const c = (x: Partial<CompletionLike>): CompletionLike => ({ quantity: 1, deliveryDay: '2026-10-25', planDay: '2026-10-25', source: 'PLAN', done: false, actualDay: null, ...x })
 
   it('计划按计划完成日、实际按完成日分别计入（提前 / 推迟完成的计到实际完成那一期）', () => {
     const items = [
       c({ quantity: 2, planDay: '2026-10-10', done: true, actualDay: '2026-10-12' }),
-      c({ quantity: 1, planDay: '2026-11-05', done: true, actualDay: '2026-10-30' }), // 提前到 10 月完成
+      c({ quantity: 1, deliveryDay: '2026-11-06', planDay: '2026-11-05', done: true, actualDay: '2026-10-30' }), // 提前到 10 月完成
       c({ quantity: 3, planDay: '2026-10-28' }),
     ]
     const s = summarize(items, oct, today)
     expect(s.planned).toEqual({ orders: 2, units: 5 })
     expect(s.actual).toEqual({ orders: 2, units: 3 })
+    expect(s.contractDue).toEqual({ orders: 2, units: 5 })
+    expect(s.contractCompleted).toEqual({ orders: 1, units: 2 })
+    expect(summarize(items, periodOf('month', '2026-11-01'), today).contractCompleted).toEqual({ orders: 1, units: 1 })
     expect(summarize(items, periodOf('month', '2026-11-01'), today).planned).toEqual({ orders: 1, units: 1 })
     expect(summarize(items, periodOf('month', '2026-11-01'), today).actual).toEqual({ orders: 0, units: 0 })
   })
 
-  it('逾期未完成：计划日早于今天、没完成；今天到期的不算逾期', () => {
-    const s = summarize([c({ planDay: '2026-10-20', quantity: 2 }), c({ planDay: today }), c({ planDay: '2026-10-05', done: true, actualDay: '2026-10-06' })], oct, today)
+  it('逾期未完成：按合同交期判断；今天到期和已完成的工单不算逾期', () => {
+    const s = summarize([c({ deliveryDay: '2026-10-20', quantity: 2 }), c({ deliveryDay: today }), c({ deliveryDay: '2026-10-05', done: true, actualDay: '2026-10-06' })], oct, today)
     expect(s.overdue).toEqual({ orders: 1, units: 2 })
   })
 
-  it('没有已发布总计划：按 QMS 交期计入计划、单列"未排总计划"，不判逾期、不计实际', () => {
-    const s = summarize([c({ source: 'DELIVERY', planDay: '2026-10-02', quantity: 4 })], oct, today)
+  it('没有已发布总计划的逾期工单留在原合同交期，不计实际完成', () => {
+    const s = summarize([c({ source: 'DELIVERY', deliveryDay: '2026-10-02', planDay: '2026-10-02', quantity: 4 })], oct, today)
+    expect(s.contractDue).toEqual({ orders: 1, units: 4 })
     expect(s.planned).toEqual({ orders: 1, units: 4 })
     expect(s.noPlan).toEqual({ orders: 1, units: 4 })
-    expect(s.overdue.orders).toBe(0)
+    expect(s.overdue).toEqual({ orders: 1, units: 4 })
     expect(s.actual.orders).toBe(0)
   })
 
-  it('预计完成：没完成的按总计划推算日计入；没有推算日的按计划日；已晚的算今天；完成的不算', () => {
+  it('预计完成按原推算日或计划日计入；已过期的留在原期，已完成的不计预测', () => {
     const items = [
       c({ quantity: 2, planDay: '2026-10-25', expectedDay: '2026-11-03' }), // 推迟到 11 月
       c({ quantity: 1, planDay: '2026-10-28' }), // 没有推算日 → 按计划日
-      c({ quantity: 3, planDay: '2026-09-20', expectedDay: '2026-09-20' }), // 9 月就该完成、还没完成 → 今天
+      c({ quantity: 3, planDay: '2026-09-20', expectedDay: '2026-09-20' }), // 9 月的预测
       c({ quantity: 5, source: 'DELIVERY', planDay: '2026-12-01', expectedDay: null }),
       c({ quantity: 4, planDay: '2026-10-26', done: true, actualDay: '2026-10-20' }),
     ]
-    expect(summarize(items, oct, today).expected).toEqual({ orders: 2, units: 4 })
+    expect(summarize(items, oct, today).expected).toEqual({ orders: 1, units: 1 })
     expect(summarize(items, periodOf('month', '2026-11-01'), today).expected).toEqual({ orders: 1, units: 2 })
     expect(summarize(items, periodOf('month', '2026-12-01'), today).expected).toEqual({ orders: 1, units: 5 })
-    expect(summarize(items, periodOf('month', '2026-09-01'), today).expected).toEqual({ orders: 0, units: 0 })
+    expect(summarize(items, periodOf('month', '2026-09-01'), today).expected).toEqual({ orders: 1, units: 3 })
   })
 
   it('QMS 数量为 0：计工单数、不计台数，并提示缺数量', () => {
-    const s = summarize([c({ quantity: 0 }), c({ quantity: -1 })], oct, today)
-    expect(s.planned).toEqual({ orders: 2, units: 0 })
+    const s = summarize([c({ quantity: 0, planDay: '2026-11-02' }), c({ quantity: -1 })], oct, today)
+    expect(s.contractDue).toEqual({ orders: 2, units: 0 })
+    expect(s.planned).toEqual({ orders: 1, units: 0 })
     expect(s.missingQuantity).toBe(2)
   })
 
   it('完成状态', () => {
-    expect(completionState({ source: 'DELIVERY', done: false, planDay: '2026-10-01' }, today)).toBe('NO_PLAN')
-    expect(completionState({ source: 'PLAN', done: true, planDay: '2026-10-01' }, today)).toBe('DONE')
-    expect(completionState({ source: 'PLAN', done: false, planDay: '2026-10-20' }, today)).toBe('OVERDUE')
-    expect(completionState({ source: 'PLAN', done: false, planDay: today }, today)).toBe('PENDING')
+    expect(completionState({ source: 'DELIVERY', done: false, deliveryDay: today }, today)).toBe('NO_PLAN')
+    expect(completionState({ source: 'DELIVERY', done: true, deliveryDay: '2026-10-01' }, today)).toBe('DONE')
+    expect(completionState({ source: 'DELIVERY', done: false, deliveryDay: '2026-10-01' }, today)).toBe('OVERDUE')
+    expect(completionState({ source: 'PLAN', done: false, deliveryDay: '2026-10-20' }, today)).toBe('OVERDUE')
+    expect(completionState({ source: 'PLAN', done: false, deliveryDay: today }, today)).toBe('PENDING')
   })
 })
 
@@ -102,9 +108,10 @@ describe('stableDoneDay：实际完成日只认落库的日期', () => {
     expect(stableDoneDay({ done: true, doneBy: 'AUTO', actualDay: '2026-10-21' }, [t('step', null)])).toBeNull()
   })
   it('已完成但没有完成日：不计实际、不算逾期', () => {
-    const s = summarize([{ quantity: 2, planDay: '2026-10-10', source: 'PLAN', done: true, actualDay: null }], periodOf('month', '2026-10-21'), '2026-10-21')
+    const s = summarize([{ quantity: 2, deliveryDay: '2026-10-10', planDay: '2026-10-10', source: 'PLAN', done: true, actualDay: null }], periodOf('month', '2026-10-21'), '2026-10-21')
+    expect(s.contractCompleted).toEqual({ orders: 1, units: 2 })
     expect(s.actual.orders).toBe(0)
     expect(s.overdue.orders).toBe(0)
-    expect(completionState({ source: 'PLAN', done: true, planDay: '2026-10-10' }, '2026-10-21')).toBe('DONE')
+    expect(completionState({ source: 'PLAN', done: true, deliveryDay: '2026-10-10' }, '2026-10-21')).toBe('DONE')
   })
 })

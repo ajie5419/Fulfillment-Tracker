@@ -1,5 +1,5 @@
 /**
- * 项目日历：按周 / 按月看计划完成台数、实际完成台数，以及每个工单的计划完成日。口径见 shared/calendar.ts。
+ * 项目日历按 QMS 合同交期展示各周、各月应交工单。口径见 shared/calendar.ts。
  * 可见范围：所有登录用户看全部工单（zhao 10-21 定"不分权限"）；日历只给工单号、项目、客户、台数、日期和状态，不含金额。
  * 日历上点工单跳工单详情（/wo/:no），详情页仍按原来的可见范围判断。
  * 完成情况与总计划页同源（loadPlans → forecast），只看已发布的总计划（草稿不算，和看板、领导总览一致）。
@@ -24,15 +24,13 @@ import {
 } from '../../../shared/calendar'
 
 export interface Completion extends CompletionLike {
-  /** 列表/月格落点；独立于计划台数和逾期统计日期 */
+  /** 日历和列表的展示日，等于合同交期 */
   displayDay: string
   workOrderNumber: string
   projectName: string | null
   customerName: string
-  /** 预计完成日（有总计划、没完成时按总计划推算；完成的 = 实际完成日） */
+  /** 已发布总计划末节点的推算日期；可核实的实际完工日见 actualDay */
   expectedDay: string | null
-  /** QMS 合同交期 */
-  deliveryDay: string
   /** 最后一个节点叫什么（一般是"发运"）；没有总计划为 null */
   nodeName: string | null
   nodeId: string | null
@@ -40,9 +38,8 @@ export interface Completion extends CompletionLike {
 }
 
 /**
- * 全部有效工单（没删除、没取消）的完成情况。
- * QMS 已完工的工单（zhao 10-22）：有已发布总计划的照常算（历史期的计划 / 实际完成台数还要用），总计划里发运节点没点完成的按"已完成"算
- * （和自动完成一样，没有落库完成日就不计入实际完成台数，也不再判逾期）；没有总计划的（多是上系统前的老工单）不进日历。
+ * 读取全部有效工单。QMS 已完工的历史单即使没有总计划，也按合同交期显示为已完成；
+ * 只有存在已记录的末节点完成日期，才另行计入实际完成日的统计。
  */
 async function loadAll(now: Date) {
   const today = shanghaiDay(now)
@@ -58,16 +55,14 @@ async function loadAll(now: Date) {
   for (const w of wos) {
     const plan = plans.get(w.workOrderNumber)
     const completed = isClosedWorkOrder(w.status)
-    if (completed && !plan) continue
     const deliveryDay = dateFieldDay(w.deliveryDate)
     const last = plan?.nodes.find((n) => n.id === plan.forecast.lastNodeId)
     const lastEst = plan && last ? plan.forecast.nodes.find((x) => x.id === last.id) : undefined
-    const base = { workOrderNumber: w.workOrderNumber, projectName: w.projectName, customerName: w.customerName, quantity: w.quantity, deliveryDay }
+    const base = { workOrderNumber: w.workOrderNumber, projectName: w.projectName, customerName: w.customerName, quantity: w.quantity, deliveryDay, displayDay: deliveryDay }
     if (plan && last && lastEst) {
       const c = {
         ...base,
         planDay: dateFieldDay(last.planDate),
-        displayDay: lastEst.expectedDay ?? dateFieldDay(last.planDate),
         source: 'PLAN' as const,
         done: lastEst.done || completed,
         // 只认落库的完成日（见 rules.ts）；自动完成但日期会变的算已完成、不计入实际完成台数
@@ -78,7 +73,7 @@ async function loadAll(now: Date) {
       }
       completions.push({ ...c, state: completionState(c, today) })
     } else {
-      const c = { ...base, planDay: deliveryDay, displayDay: deliveryDay, source: 'DELIVERY' as const, done: false, actualDay: null, expectedDay: null, nodeName: null, nodeId: null }
+      const c = { ...base, planDay: deliveryDay, source: 'DELIVERY' as const, done: completed, actualDay: null, expectedDay: null, nodeName: null, nodeId: null }
       completions.push({ ...c, state: completionState(c, today) })
     }
   }
@@ -94,7 +89,7 @@ export interface CalendarData {
   period: Period
   summary: PeriodSummary
   trend: { period: Period; summary: PeriodSummary }[]
-  /** 展示落点在本期涉及的整周里（月视图含首尾跨月的几天，列表按整周分组要用）、或实际完成在本期的工单（按展示落点排） */
+  /** 合同交期在本期涉及的整周内的工单，按交期、工单号排序 */
   completions: Completion[]
 }
 
@@ -111,7 +106,7 @@ export async function getCalendar(view: CalendarView, day: string | null, now = 
     period,
     summary: summarize(completions, period, today),
     trend,
-    completions: completions.filter((c) => inPeriod(grid, c.displayDay) || (c.done && inPeriod(period, c.actualDay))).sort((a, b) => (a.displayDay < b.displayDay ? -1 : a.displayDay > b.displayDay ? 1 : 0)),
+    completions: completions.filter((c) => inPeriod(grid, c.deliveryDay)),
   }
 }
 
