@@ -7,6 +7,10 @@ type Endpoint<H extends EventHandler, B = never, Q = never> = { response: ApiPay
 
 /** 仅类型：响应取自端点，输入取自端点原有 schema；不引入服务端运行时代码。 */
 export interface ClientApi {
+  '/api/steps/:id': { PATCH: Endpoint<typeof import('../../server/api/steps/[id].patch').default, import('../../server/api/steps/[id].patch').RequestBody> }
+  '/api/parts': { GET: Endpoint<typeof import('../../server/api/parts/index.get').default, never, import('../../server/api/parts/index.get').RequestQuery>; POST: Endpoint<typeof import('../../server/api/parts/index.post').default, import('../../server/api/parts/index.post').RequestBody> }
+  '/api/transit': { GET: Endpoint<typeof import('../../server/api/transit.get').default, never, import('../../server/api/transit.get').RequestQuery> }
+  '/api/production/progress': { GET: Endpoint<typeof import('../../server/api/production/progress.get').default, never, import('../../server/api/production/progress.get').RequestQuery> }
   '/api/board-directory': { GET: Endpoint<typeof import('../../server/api/board-directory.get').default, never, import('../../server/api/board-directory.get').RequestQuery> }
   '/api/reminders': { GET: Endpoint<typeof import('../../server/api/reminders/index.get').default, never, never> }
   '/api/alerts/:id/convert': { POST: Endpoint<typeof import('../../server/api/alerts/[id]/convert.post').default, never, never> }

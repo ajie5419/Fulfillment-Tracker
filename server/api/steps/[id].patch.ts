@@ -3,6 +3,7 @@ import { updateStep } from '../../services/flow/steps'
 import { stepFields } from '../../schemas/flow'
 
 const body = z.object(stepFields).partial().strict()
+export type RequestBody = z.input<typeof body>
 
 /** 修改工序：生产部、外协专员、该工单项目经理、管理员 */
 export default defineFlowHandler(async (event, user) => {

@@ -1,3 +1,4 @@
+import { PRODUCT_NAME_MAX, SET_LABEL_MAX } from '../../shared/production-group'
 import { splitReasonField } from './split-reason'
 /** 接口请求体的 zod 片段（多个路由共用）。放在 api/ 外面，避免被当成路由。 */
 import { z } from 'zod'
@@ -30,6 +31,8 @@ export const stepFields = {
 export const source = z.enum(['MOBILE', 'PC']).default('PC')
 
 export const partFields = {
+  productName: z.string().trim().max(PRODUCT_NAME_MAX).nullish(),
+  setLabel: z.string().trim().max(SET_LABEL_MAX).nullish(),
   name: z.string().trim().min(1, '请填写工件名称').max(191),
   drawingNo: z.string().trim().max(191).nullish(),
   revision: z.string().trim().max(64).nullish(),

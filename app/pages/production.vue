@@ -17,7 +17,12 @@ const { data: me } = await useMe()
 
 const q = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] as string) : '')
 const tabOf = (v: string): ProductionTab => ((PRODUCTION_TABS as readonly string[]).includes(v) ? (v as ProductionTab) : 'ready')
-const filter = reactive({ tab: tabOf(q('tab')), view: q('view') === 'board' ? 'board' : 'list', wo: q('wo'), supplierId: q('supplierId'), mine: q('mine') === '1' })
+function viewFromQuery() {
+  const view = q('view')
+  if (['board','list','timeline','matrix'].includes(view)) return view
+  return q('tab') || q('step') || q('mine') || q('supplierId') ? 'list' : 'matrix'
+}
+const filter = reactive({ tab: tabOf(q('tab')), view: viewFromQuery(), wo: q('wo'), supplierId: q('supplierId'), mine: q('mine') === '1' })
 // 本地改了写回地址栏；地址栏变了（全局搜索、提醒里的同页链接）反向同步
 watch(filter, (f) => {
   router.replace({
@@ -25,7 +30,7 @@ watch(filter, (f) => {
       ...route.query,
       step: undefined, // 定位用的 step 只用一次
       tab: f.tab === 'ready' ? undefined : f.tab,
-      view: f.view === 'board' ? 'board' : undefined,
+      view: f.view,
       wo: f.wo || undefined,
       supplierId: f.supplierId || undefined,
       mine: f.mine ? '1' : undefined,
@@ -34,14 +39,14 @@ watch(filter, (f) => {
 })
 watch(() => route.query, () => {
   filter.tab = tabOf(q('tab'))
-  filter.view = q('view') === 'board' ? 'board' : 'list'
+  filter.view = viewFromQuery()
   filter.wo = q('wo')
   filter.supplierId = q('supplierId')
   filter.mine = q('mine') === '1'
 })
 
 const { data, pending, error, refresh } = await useApiFetch('/api/production', {
-  query: computed(() => ({ wo: filter.wo || undefined, supplierId: filter.supplierId || undefined, mine: filter.mine ? '1' : undefined })),
+  query: computed(() => ({ wo: filter.wo || undefined, supplierId: ['list','board'].includes(filter.view) && filter.supplierId || undefined, mine: ['list','board'].includes(filter.view) && filter.mine ? '1' : undefined })),
   default: () => ({ rows: [], unroutedParts: 0 }),
 })
 type Row = (typeof data.value.rows)[number]
@@ -71,7 +76,7 @@ useOneShotQuery(['step'], { fetches: [{ pending, error }] }, ({ step: id }) => {
   filter.tab = tabForRow(row, filter.tab)
   focusStep.value = id
   nextTick(() => document.querySelector('.focus-row')?.scrollIntoView({ block: 'center' }))
-  return { tab: filter.tab === 'ready' ? undefined : filter.tab, view: undefined }
+  return { tab: filter.tab === 'ready' ? undefined : filter.tab, view: 'list' }
 })
 // 没指定页签进来（如全局搜索点外协厂 / 班组）："可以开工"是空的就切到第一个有内容的页签，免得以为没有活
 // 挂载后再判断（服务端渲染时不改，免得水合后页签显示和数据对不上）
@@ -150,6 +155,14 @@ function dateInfo(r: Row): { text: string; tone: 'late' | 'none' } {
   if (r.column === 'ready' && r.planStartDate) return { text: `应开工 ${dayText(r.planStartDate)}`, tone: 'none' }
   return r.dueDate ? { text: `要求 ${dayText(r.dueDate)} 完成`, tone: 'none' } : { text: '未定日期', tone: 'none' }
 }
+const progressRef = ref<{ refresh: () => Promise<unknown> } | null>(null)
+const progressView = computed(() => ['matrix','timeline'].includes(filter.view))
+const actions = computed(() => Object.fromEntries(rows.value.filter(r => canAct(r, actionOf(r))).map(r => [r.stepId,actionTextOf(r)])))
+function runProgressAction(id: string) {
+  const row = rows.value.find(r => r.stepId === id)
+  if (row && canAct(row, actionOf(row))) runAction(row)
+}
+function refreshAll() { return Promise.all([refresh(), progressRef.value?.refresh()]) }
 const tableColumns = [
   { title: '工单', key: 'wo', width: 150 },
   { title: '工件 · 工序', key: 'name' },
@@ -164,7 +177,13 @@ const EMPTY_TEXT: Record<ProductionTab, string> = { ready: '没有可以开工�
 
 <template>
   <div class="ft-page">
-    <div class="stats">
+    <UiPageHero title="生产调度"><template #actions>
+      <a-select :value="filter.wo || undefined" allow-clear show-search option-filter-prop="label" placeholder="全部工单" :options="woOptions" class="filter-wo" @change="(v: unknown) => (filter.wo = (v as string) ?? '')" />
+      <a-segmented v-model:value="filter.view" class="tabs-seg" :options="[{value:'matrix',label:'进度表'},{value:'timeline',label:'时间线'},{value:'list',label:'待办工序'},{value:'board',label:'看板'}]" />
+      <UiRefreshButton @click="refreshAll()" /></template></UiPageHero>
+    <a-alert v-if="progressView && error" type="warning" message="工序操作加载失败"><template #action><a-button size="small" @click="refresh()">重试</a-button></template></a-alert>
+    <DeliveryProgress v-if="progressView" ref="progressRef" :wo="filter.wo" :timeline="filter.view==='timeline'" :actions="actions" @part="openPart" @act="runProgressAction" />
+    <template v-else><div class="stats">
       <UiStatCard label="可以开工" :value="shown(counts.ready)" unit="道" tone="primary" accent icon="dot" clickable :active="filter.view === 'list' && filter.tab === 'ready'" sub="上一道已完成，第一道物料图纸已齐" @click="filter.view = 'list'; filter.tab = 'ready'" />
       <UiStatCard label="进行中" :value="shown(counts.active)" unit="道" tone="primary" accent icon="ring" clickable :active="filter.view === 'list' && filter.tab === 'active'" sub="加工中 + 在外加工" @click="filter.view = 'list'; filter.tab = 'active'" />
       <UiStatCard label="已超期" :value="shown(counts.overdue)" unit="道" tone="late" accent icon="alert" clickable :active="filter.view === 'list' && filter.tab === 'overdue'" sub="要求完成 / 承诺返回 / 应开工日已过" @click="filter.view = 'list'; filter.tab = 'overdue'" />
@@ -174,11 +193,10 @@ const EMPTY_TEXT: Record<ProductionTab, string> = { ready: '没有可以开工�
 
     <UiSectionCard tray>
       <template #title>
-        <span class="ft-title">生产调度 <UiHelpTip>跨工单看工序，每行一个主按钮：没有负责人先"指定负责人"；可以开工的自制 / 厂内外协点"开工"，厂外外协点"发出"；加工中点"完工"（可部分完工、报废）；在外的 QMS 漏报检时点"登记返厂"。"可以开工"= 上一道已完成或已有部分返回；第一道还要求挂着的关键物料都到货、设计任务都完成。排工序、改日期到"工序编排"。</UiHelpTip></span>
+        <span class="ft-title">工序队列 <UiHelpTip>跨工单看工序，每行一个主按钮：没有负责人先"指定负责人"；可以开工的自制 / 厂内外协点"开工"，厂外外协点"发出"；加工中点"完工"（可部分完工、报废）；在外的 QMS 漏报检时点"登记返厂"。"可以开工"= 上一道已完成或已有部分返回；第一道还要求挂着的关键物料都到货、设计任务都完成。排工序、改日期到"工序编排"。</UiHelpTip></span>
       </template>
       <template #extra>
         <a-segmented v-if="filter.view === 'list'" v-model:value="filter.tab" class="tabs-seg" :options="tabOptions" />
-        <a-select :value="filter.wo || undefined" allow-clear show-search option-filter-prop="label" placeholder="全部工单" :options="woOptions" class="filter-wo" @change="(v: unknown) => (filter.wo = (v as string) ?? '')" />
         <UiFilterButton :count="chips.length" @clear="clearFilters">
           <label class="ft-filter-row"><span>班组 / 外协厂</span><a-select :value="filter.supplierId || undefined" allow-clear show-search option-filter-prop="label" placeholder="全部" :options="supplierOptions" @change="(v: unknown) => (filter.supplierId = (v as string) ?? '')" /></label>
           <label v-if="myTeams.length" class="ft-filter-row"><span>本班组</span>
@@ -186,8 +204,6 @@ const EMPTY_TEXT: Record<ProductionTab, string> = { ready: '没有可以开工�
           </label>
           <a-checkbox v-model:checked="filter.mine">{{ myTeams.length ? '只看我的（我负责的 + 本班组的）' : '只看我负责的' }}</a-checkbox>
         </UiFilterButton>
-        <a-segmented v-model:value="filter.view" :options="[{ value: 'list', label: '列表' }, { value: 'board', label: '看板' }]" />
-        <UiRefreshButton @click="refresh()" />
       </template>
 
       <UiFilterChips :items="chips" @clear-all="clearFilters" />
@@ -263,10 +279,10 @@ const EMPTY_TEXT: Record<ProductionTab, string> = { ready: '没有可以开工�
           </section>
         </div>
       </a-spin>
-    </UiSectionCard>
+    </UiSectionCard></template>
 
-    <StepActionHost ref="host" @done="refresh()" />
-    <PartDrawer :part-id="drawerPartId" @close="closePart" @changed="refresh()" />
+    <StepActionHost ref="host" @done="refreshAll()" />
+    <PartDrawer :part-id="drawerPartId" @close="closePart" @changed="refreshAll()" />
   </div>
 </template>
 

@@ -87,6 +87,31 @@ describe.skipIf(!DB)('生产管理重设计（第一批）', () => {
   }
   const rowOf = async (stepId: string) => (await s.workshop.listProduction({ workOrderNumber: WO }, { userId: 'test-reader', isAdmin: true })).rows.find((r) => r.stepId === stepId)
 
+  it('进度矩阵遵守工单范围，支持历史工件、排队工序、部分完工和作废的下图单', async () => {
+    const { listDeliveryProgress } = await import('../../server/services/flow/delivery-progress')
+    const { part, cut, paint } = await makePart('分套面板')
+    expect(part).toMatchObject({ productName: null, setLabel: null })
+    await s.steps.updatePart(part.id, { productName: ' 侧模 ', setLabel: '01' })
+    await s.steps.updatePart(part.id, { drawingNo: 'CM-01' })
+    await db.flowEvent.createMany({ data: (['REPORT','SCRAP'] as const).map(type => ({
+      stepId: cut.id, type, qty: 1, source: 'PC', occurredAt: new Date(),
+    })) })
+    const drawing = await db.release.create({ data: { type: 'DRAWING', partIds: [part.id], workOrderNumber: WO,
+      releaseNo: 'TEST-MATRIX-DRAW', description: '下图', issuerId: 'prd-a' } })
+    try {
+      const result = await listDeliveryProgress([WO], WO)
+      const row = result.parts.find(p => p.id === part.id)
+      expect(row).toMatchObject({ productName: '侧模', setLabel:'01', drawing: {done:1,planned:1},
+        steps:[{id:cut.id,done:1},{id:paint.id,done:0}] })
+      expect(await listDeliveryProgress([], WO)).toEqual({orders:[],parts:[]})
+      expect(await listDeliveryProgress([DONE_WO], DONE_WO)).toEqual({orders:[],parts:[]})
+      await db.release.update({where:{id:drawing.id}, data:{status:'VOID'}})
+      expect((await listDeliveryProgress([WO], WO)).parts.find(p=>p.id===part.id)?.drawing).toBeNull()
+    } finally {
+      await db.release.delete({where:{id:drawing.id}})
+    }
+  })
+
   it('可以开工：第一道缺料算卡住并写明原因，料到齐后变可以开工；后面的道等上一道做完（排队中不列出）', async () => {
     const { part, cut, paint } = await makePart('缺料件')
     const line = await db.purchaseLine.create({ data: { workOrderNumber: WO, partId: part.id, materialName: '钢板', quantity: 1, needDate: day('2026-11-20') } })
