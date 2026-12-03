@@ -220,6 +220,9 @@ enum PartStatus {
 }
 
 model Part {
+  /// Optional delivery grouping for this entire part batch.
+  productName     String?            @db.VarChar(191)
+  setLabel        String?            @db.VarChar(64)
   id              String             @id @default(cuid())
   workOrderNumber String             @db.VarChar(64)
   name            String

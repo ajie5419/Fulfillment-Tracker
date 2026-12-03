@@ -1,0 +1,3 @@
+ALTER TABLE `part`
+  ADD COLUMN `productName` VARCHAR(191) NULL,
+  ADD COLUMN `setLabel` VARCHAR(64) NULL;

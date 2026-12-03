@@ -8,6 +8,8 @@
  * 地址栏：?tab=send|out|match|back ?wo= ?supplierId=；旧地址 /unmatched 跳到 ?tab=match。
  * ?step=（外协在外的提醒跳过来，只用一次）：在"在外"里标出这道；已经不在外了（返回了等）转到生产调度去定位。
  */
+import { factoryDay } from '#shared/dates'
+import { returnWeek, outstanding } from '#shared/return-week'
 import { primaryAction, type PrimaryAction } from '#shared/production'
 
 const route = useRoute()
@@ -34,16 +36,30 @@ const { data: transit, pending: transitPending, error: transitError, refresh: re
   query: computed(() => ({ workOrderNumber: filter.wo || undefined, supplierId: filter.supplierId || undefined })),
   default: () => [],
 })
-const { data: unmatched, error: unmatchedError, refresh: refreshUnmatched } = await useApiFetch('/api/unmatched', { default: () => [] })
+const { data: unmatched, pending: unmatchedPending, error: unmatchedError, refresh: refreshUnmatched } = await useApiFetch('/api/unmatched', { default: () => [] })
 type ProdRow = (typeof prod.value.rows)[number]
 type TransitRow = (typeof transit.value)[number]
 
 const toSend = computed(() => prod.value.rows.filter((r) => r.column === 'ready' && r.mode === 'EXTERNAL_OUTSOURCE'))
 const back = computed(() => prod.value.rows.filter((r) => r.column === 'done' && r.mode !== 'SELF'))
+const today = factoryDay(new Date())
+const days = computed(() => returnWeek(transit.value, today))
+const selectedDay = ref('')
+const remaining = computed(() => transit.value.reduce((n,r) => n + outstanding(r),0))
+const lateCount = computed(() => transit.value.filter(r => r.overdueDays > 0).length)
+const shownTransit = (value: number) => transitPending.value || transitError.value ? '—' : value
+function chooseDay(day: string) {
+  selectedDay.value = selectedDay.value === day ? '' : day
+  filter.tab = 'out'
+}
+watch(() => [filter.wo,filter.supplierId,filter.tab] as const, ([, ,tab], [wo,sup]) => {
+  if (tab !== 'out' || wo !== filter.wo || sup !== filter.supplierId) selectedDay.value = ''
+})
 /** 在外按外协厂分组：有超期的厂在前，组内超期天数多的在前 */
 const outGroups = computed(() => {
   const m = new Map<string, { key: string; name: string; rows: TransitRow[]; late: number }>()
   for (const r of transit.value) {
+    if (selectedDay.value && dayText(r.promisedReturnDate) !== selectedDay.value) continue
     const key = r.supplierId ?? '-'
     const g = m.get(key) ?? { key, name: r.supplierName ?? '未填外协厂', rows: [], late: 0 }
     g.rows.push(r)
@@ -51,14 +67,14 @@ const outGroups = computed(() => {
     m.set(key, g)
   }
   const groups = [...m.values()]
-  for (const g of groups) g.rows.sort((a, b) => b.overdueDays - a.overdueDays)
+  for (const g of groups) g.rows.sort((a, b) => b.overdueDays - a.overdueDays || (dayText(a.promisedReturnDate) || '~').localeCompare(dayText(b.promisedReturnDate) || '~'))
   return groups.sort((a, b) => b.late - a.late || b.rows.length - a.rows.length)
 })
 const tabOptions = computed(() => [
-  { value: 'send', label: `待发出 ${prodError.value ? '—' : toSend.value.length}` },
-  { value: 'out', label: `在外 ${transitError.value ? '—' : transit.value.length}` },
-  { value: 'match', label: `待确认匹配 ${unmatchedError.value ? '—' : unmatched.value.length}` },
-  { value: 'back', label: '近 7 天返回' },
+  { value: 'send', label: `待发出 ${prodError.value || prodPending.value ? '—' : toSend.value.length}` },
+  { value: 'out', label: `在外 ${transitError.value || transitPending.value ? '—' : transit.value.length}` },
+  { value: 'match', label: `待确认匹配 ${unmatchedError.value || unmatchedPending.value ? '—' : unmatched.value.length}` },
+  { value: 'back', label: `近 7 天返回 ${prodError.value || prodPending.value ? '—' : back.value.length}` },
 ])
 const woOptions = computed(() => workOrders.value.map((w) => ({ value: w.workOrderNumber, label: `${w.workOrderNumber}　${w.projectName ?? w.customerName}` })))
 const supplierOptions = computed(() => master.value.suppliers.filter((s) => s.kind !== 'TEAM').map((s) => ({ value: s.id, label: s.label })))
@@ -73,6 +89,7 @@ useOneShotQuery(['step'], { fetches: [{ pending: transitPending, error: transitE
     return false
   }
   filter.tab = 'out'
+  selectedDay.value = ''
   focusStep.value = id ?? ''
   nextTick(() => document.querySelector('.focus-row')?.scrollIntoView({ block: 'center' }))
   return { tab: 'out' }
@@ -113,16 +130,27 @@ const backColumns = [
 </script>
 
 <template>
-  <div>
+  <div class="ft-page">
+  <UiPageHero title="外协管理"><template #actions>
+    <a-select :value="filter.wo || undefined" allow-clear show-search option-filter-prop="label" placeholder="全部工单" :options="woOptions" class="filter-wo" @change="(v: unknown) => (filter.wo = (v as string) ?? '')" />
+    <UiRefreshButton @click="refreshAll()" /></template></UiPageHero>
+  <div class="metrics">
+    <UiStatCard label="待发出" :value="prodPending || prodError ? '—' : toSend.length" unit="道" tone="primary" clickable @click="filter.tab='send'" />
+    <UiStatCard label="在外工序" :value="shownTransit(transit.length)" unit="道" tone="primary" clickable @click="selectedDay='';filter.tab='out'" />
+    <UiStatCard label="超期未回" :value="shownTransit(lateCount)" unit="道" tone="late" />
+    <UiStatCard label="待返厂数量" :value="shownTransit(remaining)" unit="件" />
+  </div>
+  <UiSectionCard><template #title>本周承诺返厂</template><template #extra>{{ days[0]?.date }} 至 {{ days[6]?.date }}</template>
+    <a-result v-if="transitError" status="error" title="返厂计划加载失败"><template #extra><a-button @click="refreshTransit()">重试</a-button></template></a-result>
+    <div v-else class="week"><button v-for="day in days" :key="day.date" :class="{today:day.date===today,chosen:day.date===selectedDay}" :aria-pressed="day.date===selectedDay" @click="chooseDay(day.date)"><span>{{ day.date===today ? '今天' : day.weekday }}</span><b>{{ day.date.slice(8) }}</b><small :class="{late:day.quantity && day.date<today}">{{ transitPending ? '…' : day.quantity ? day.quantity+' 件'+(day.date<today ? '逾期' : '应回') : '—' }}</small></button></div>
+  </UiSectionCard>
   <UiSectionCard tray>
     <template #title>
-      <span class="ft-title">外协管理 <UiHelpTip>待发出：厂外外协可以开工了，点"发出"登记外协厂、承诺返回日和随件发料。在外：按外协厂分组，超期的在前；返厂以 QMS 报检为准自动记上，QMS 漏报检时点"登记返厂"。待确认匹配：QMS 报检没自动对上工序的，选一个关联或忽略。</UiHelpTip></span>
+      <span class="ft-title">外协台账 <UiHelpTip>待发出：厂外外协可以开工了，点"发出"登记外协厂、承诺返回日和随件发料。在外：按外协厂分组，超期的在前；返厂以 QMS 报检为准自动记上，QMS 漏报检时点"登记返厂"。待确认匹配：QMS 报检没自动对上工序的，选一个关联或忽略。</UiHelpTip></span>
     </template>
     <template #extra>
       <a-segmented v-model:value="filter.tab" class="tabs-seg" :options="tabOptions" />
       <a-select :value="filter.supplierId || undefined" allow-clear show-search option-filter-prop="label" placeholder="全部外协厂" :options="supplierOptions" class="filter-sup" @change="(v: unknown) => (filter.supplierId = (v as string) ?? '')" />
-      <a-select :value="filter.wo || undefined" allow-clear show-search option-filter-prop="label" placeholder="全部工单" :options="woOptions" class="filter-wo" @change="(v: unknown) => (filter.wo = (v as string) ?? '')" />
-      <UiRefreshButton @click="refreshAll()" />
     </template>
 
     <!-- 加载失败：数据是退回的默认空值，不能显示成"没有" -->
@@ -153,12 +181,13 @@ const backColumns = [
     </a-spin>
 
     <a-spin v-else-if="filter.tab === 'out'" :spinning="transitPending">
-      <a-empty v-if="!outGroups.length" description="没有在外的工件" />
+      <div v-if="selectedDay" class="day-filter">承诺返回 {{ selectedDay }} <a-button size="small" @click="selectedDay=''">显示全部日期</a-button></div>
+      <a-empty v-if="!outGroups.length" :description="selectedDay ? '当天没有待返厂的工件' : '没有在外的工件'" />
       <section v-for="g in outGroups" :key="g.key" class="group">
         <header class="group-head">
           <span class="group-name">{{ g.name }}</span>
           <UiStatusTag v-if="g.late" tone="late">{{ g.late }} 项超期</UiStatusTag>
-          <span class="muted">在外 {{ g.rows.length }} 项</span>
+          <span class="muted">{{ g.rows.length }} 道工序 · {{ g.rows.reduce((n,r)=>n+outstanding(r),0) }} 件未回</span>
         </header>
         <a-table class="ft-table" :columns="outColumns" :data-source="g.rows" row-key="stepId" :row-class-name="rowClass" size="small" :scroll="{ x: 820 }" :pagination="false">
           <template #bodyCell="{ column, record }">
@@ -170,8 +199,9 @@ const backColumns = [
             <template v-else-if="column.key === 'qty'"><span class="num">{{ record.returnedQty }} / {{ record.quantity }} 件</span></template>
             <template v-else-if="column.key === 'sent'"><span class="muted">{{ dayText(record.startedAt) || '—' }}</span></template>
             <template v-else-if="column.key === 'date'">
-              <UiStatusTag v-if="record.overdueDays > 0" tone="late">超 {{ record.overdueDays }} 天</UiStatusTag>
-              <span v-else class="muted">{{ dayText(record.promisedReturnDate) || '未填' }}</span>
+              <span class="muted">{{ dayText(record.promisedReturnDate) || '未填' }}</span>
+              <div v-if="record.overdueDays > 0"><UiStatusTag tone="late">超期 {{ record.overdueDays }} 天</UiStatusTag></div>
+              <div v-else-if="dayText(record.promisedReturnDate)===today"><UiStatusTag tone="risk">今日应回</UiStatusTag></div>
             </template>
             <template v-else-if="column.key === 'action'">
               <a-button v-if="canStep(record as TransitRow)" size="small" @click="host?.run('return', { ...(record as TransitRow), doneQty: record.returnedQty })">登记返厂</a-button>
@@ -202,6 +232,8 @@ const backColumns = [
 </template>
 
 <style scoped>
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.week{display:grid;grid-template-columns:repeat(7,minmax(65px,1fr));overflow-x:auto;gap:6px}.week button{font:inherit;display:grid;gap:4px;text-align:left;padding:10px;border:1px solid var(--ft-border);border-radius:var(--card-radius-inner);background:var(--ft-card-bg);cursor:pointer}.week b{font-size:21px;color:var(--ft-text)}.week span,.week small{font-size:12px;color:var(--ft-text-2)}.week .today,.week .chosen{background:var(--ft-primary-bg)}.week .chosen{border-color:var(--ft-primary)}.week .late{color:var(--ft-late-text)}.day-filter{margin:0 0 14px}.group-head{background:var(--ft-fill);padding:10px 12px}@media(max-width:900px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
 .tabs-seg { max-width: 100%; overflow-x: auto; }
 /* 从提醒跳过来的那道工序 */
 :deep(.focus-row) > td { background: var(--ft-primary-bg) !important; }

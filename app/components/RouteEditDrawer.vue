@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { PRODUCT_NAME_MAX, SET_LABEL_MAX } from '#shared/production-group'
 /**
  * 编排抽屉（生产管理重设计第一批）：工序编排页每个工件的"编排"按钮打开。原工件页表格里每格可改的下拉、日期框都搬到这里，列表只读。
  *   工序链：每道改工序 / 方式 / 班组或外协厂 / 负责人 / 应开工 / 要求完成 / 所属总计划节点，上移、下移、删除；末尾加一道；
@@ -30,6 +31,8 @@ interface StepRow {
   returnedQty: number
 }
 interface PartRow {
+  productName: string | null
+  setLabel: string | null
   id: string
   name: string
   drawingNo: string | null
@@ -117,15 +120,15 @@ watch([() => props.part?.id, () => props.workOrderNumber], () => {
 })
 
 // ───── 工件信息 ─────
-const info = reactive({ name: '', drawingNo: '', revision: '', quantity: 1, qmsPartId: '' })
+const info = reactive({ name: '', productName: '', setLabel: '', drawingNo: '', revision: '', quantity: 1, qmsPartId: '' })
 watch(() => props.part, (p) => {
-  if (p) Object.assign(info, { name: p.name, drawingNo: p.drawingNo ?? '', revision: p.revision ?? '', quantity: p.quantity, qmsPartId: p.qmsPartId ?? '' })
+  if (p) Object.assign(info, { name: p.name, productName: p.productName ?? '', setLabel: p.setLabel ?? '', drawingNo: p.drawingNo ?? '', revision: p.revision ?? '', quantity: p.quantity, qmsPartId: p.qmsPartId ?? '' })
 }, { immediate: true })
 async function saveInfo() {
   const part = props.part
   if (!part) return
   if (!info.name.trim()) return message.warning('请填写工件名称')
-  await call(() => apiFetch(`/api/parts/${part.id}`, { method: 'PATCH', body: { name: info.name, drawingNo: info.drawingNo || null, revision: info.revision || null, quantity: info.quantity, qmsPartId: info.qmsPartId || null } }), '已保存')
+  await call(() => apiFetch(`/api/parts/${part.id}`, { method: 'PATCH', body: { name: info.name, productName: info.productName || null, setLabel: info.setLabel || null, drawingNo: info.drawingNo || null, revision: info.revision || null, quantity: info.quantity, qmsPartId: info.qmsPartId || null } }), '已保存')
 }
 function removePart() {
   const p = props.part
@@ -215,7 +218,9 @@ function removePart() {
     <template v-else-if="part && tab === 'info'">
       <a-form layout="vertical" :disabled="!canRoute">
         <a-form-item label="工件名称" required><a-input v-model:value="info.name" /></a-form-item>
-        <a-form-item label="图号"><a-input v-model:value="info.drawingNo" /></a-form-item>
+        <a-form-item label="产品"><a-input v-model:value="info.productName" :maxlength="PRODUCT_NAME_MAX" placeholder="同一工单下按产品汇总" /></a-form-item>
+      <a-form-item label="套号"><a-input v-model:value="info.setLabel" :maxlength="SET_LABEL_MAX" placeholder="如 第 01 套" /></a-form-item>
+      <a-form-item label="图号"><a-input v-model:value="info.drawingNo" /></a-form-item>
         <a-form-item label="版号"><a-input v-model:value="info.revision" placeholder="可空，如 A" /></a-form-item>
         <a-form-item label="数量" required><a-input-number v-model:value="info.quantity" :min="1" style="width: 100%" /></a-form-item>
         <a-form-item label="QMS BOM 物料 ID" extra="填了以后，QMS 报检按物料 ID 自动匹配；不填则按名称和工序匹配"><a-input v-model:value="info.qmsPartId" /></a-form-item>

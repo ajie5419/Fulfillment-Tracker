@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { ClientResponse } from '~/utils/transport'
+import { PRODUCT_NAME_MAX, SET_LABEL_MAX } from '#shared/production-group'
 /**
  * 工序编排（生产管理重设计第一批，zhao 10-26 确认；原"生产管理"页）：工艺部、生产经理给工件排工序——只管排，不放开工完工按钮
  * （开工、完工、发出、返厂到"生产调度""外协"或手机端）。
@@ -50,10 +52,15 @@ const filterCounts = computed(() => {
 const filterOptions = computed(() => FILTERS.map((f) => ({ value: f, label: `${ROUTE_FILTER_TEXT[f]} ${error.value ? '—' : filterCounts.value[f]}` })))
 const shownParts = computed(() => (routeFilter.value === 'all' ? parts.value : parts.value.filter((p) => routeFilterOf(p) === routeFilter.value)))
 
+const layout = ref<'timeline' | 'list'>('timeline')
+const partId = ref('')
+const activePart = computed(() => shownParts.value.find(p => p.id === partId.value) ?? shownParts.value[0])
+const activeOrder = computed(() => workOrders.value.find(o => o.workOrderNumber === workOrderNumber.value))
+const templatePartId = ref<string | null>(null)
 const canRoute = computed(() => canDo(me.value, 'route', { workOrderNumber: workOrderNumber.value }))
 
 // ───── 总计划节点（同一工单，整页取一次）─────
-type PlanOpts = { published: boolean; nodes: { id: string; seq: number; name: string; deptText: string; planDate: string }[] }
+type PlanOpts = ClientResponse<'/api/plan/options','GET'>
 const { data: planOpts, error: planOptsError, refresh: refreshPlanOpts } = await useApiFetch<PlanOpts>('/api/plan/options', {
   query: { workOrderNumber },
   default: () => ({ published: false, nodes: [] }),
@@ -117,11 +124,11 @@ function onDetailEdit(p: { id: string; workOrderNumber: string }) {
 }
 
 // ───── 新建工件、BOM ─────
-const partForm = reactive({ open: false, name: '', drawingNo: '', revision: '', quantity: 1, qmsPartId: '' })
+const partForm = reactive({ open: false, name: '', productName: '', setLabel: '', drawingNo: '', revision: '', quantity: 1, qmsPartId: '' })
 async function createPart() {
   if (!partForm.name.trim()) return message.warning('请填写工件名称')
   try {
-    const p = await apiFetch('/api/parts', { method: 'POST', body: { workOrderNumber: workOrderNumber.value, name: partForm.name, drawingNo: partForm.drawingNo || null, revision: partForm.revision || null, quantity: partForm.quantity, qmsPartId: partForm.qmsPartId || null } })
+    const p = await apiFetch('/api/parts', { method: 'POST', body: { workOrderNumber: workOrderNumber.value, name: partForm.name, productName: partForm.productName || null, setLabel: partForm.setLabel || null, drawingNo: partForm.drawingNo || null, revision: partForm.revision || null, quantity: partForm.quantity, qmsPartId: partForm.qmsPartId || null } })
     message.success('已新建，接着排工序')
     partForm.open = false
     await refresh()
@@ -131,7 +138,7 @@ async function createPart() {
   }
 }
 function openCreate() {
-  Object.assign(partForm, { open: true, name: '', drawingNo: '', revision: '', quantity: 1, qmsPartId: '' })
+  Object.assign(partForm, { open: true, name: '', productName: '', setLabel: '', drawingNo: '', revision: '', quantity: 1, qmsPartId: '' })
 }
 const bomImportOpen = ref(false)
 
@@ -151,22 +158,24 @@ const woOptions = computed(() => workOrders.value.map((w) => ({ value: w.workOrd
 </script>
 
 <template>
-  <div>
+  <div class="ft-page">
+  <UiPageHero title="工序编排" :summary="activeOrder ? [activeOrder.workOrderNumber,activeOrder.projectName,'合同交期 '+dayText(activeOrder.deliveryDate)].filter(Boolean).join(' · ') : undefined"><template #actions>
+    <a-select v-model:value="workOrderNumber" show-search option-filter-prop="label" placeholder="选择工单" :options="woOptions" class="filter-wo" />
+    <UiRefreshButton @click="refresh()" /></template></UiPageHero>
   <UiSectionCard tray>
     <template #title>
-      <span class="ft-title">工序编排 <UiHelpTip>给工件排工序链：工序、方式（自制 / 厂内外协 / 厂外外协）、班组或外协厂、负责人、应开工和要求完成日、所属总计划节点。点"编排"在右侧改，勾选多个工件可批量套模板、批量设负责人 / 班组 / 日期。工件一般由技术部发放图纸时附 BOM 自动建好。开工、完工、发出在"生产调度"和"外协"做。</UiHelpTip></span>
+      <span class="ft-title">工件 <UiHelpTip>给工件排工序链：工序、方式（自制 / 厂内外协 / 厂外外协）、班组或外协厂、负责人、应开工和要求完成日、所属总计划节点。点"编排"在右侧改，勾选多个工件可批量套模板、批量设负责人 / 班组 / 日期。工件一般由技术部发放图纸时附 BOM 自动建好。开工、完工、发出在"生产调度"和"外协"做。</UiHelpTip></span>
     </template>
     <template #extra>
-      <a-select v-model:value="workOrderNumber" show-search option-filter-prop="label" placeholder="选择工单" :options="woOptions" class="filter-wo" />
+      <a-segmented v-model:value="layout" :options="[{value:'timeline',label:'排程时间线'},{value:'list',label:'工件清单'}]" />
       <a-segmented v-if="parts.length" v-model:value="routeFilter" class="tabs-seg" :options="filterOptions" />
       <template v-if="canRoute">
         <a-button :disabled="!workOrderNumber" @click="bomImportOpen = true">从 QMS BOM 导入</a-button>
         <a-button type="primary" :disabled="!workOrderNumber" @click="openCreate">新建工件</a-button>
       </template>
-      <UiRefreshButton @click="refresh()" />
     </template>
 
-    <div v-if="selected.length" class="batch-bar">
+    <div v-if="layout==='list' && selected.length" class="batch-bar">
       <span>已选 {{ selected.length }} 个工件</span>
       <a-button size="small" @click="openBatch('template')">套用模板</a-button>
       <a-button size="small" @click="openBatch('fields')">设负责人 / 班组 / 日期 / 节点</a-button>
@@ -184,6 +193,12 @@ const woOptions = computed(() => workOrders.value.map((w) => ({ value: w.workOrd
     <a-spin v-else :spinning="pending">
       <a-empty v-if="workOrderNumber && !parts.length" description="这个工单还没有工件：技术部发放图纸时附上 BOM 表，会按图号自动建好" />
       <a-empty v-else-if="parts.length && !shownParts.length" :description="`没有${ROUTE_FILTER_TEXT[routeFilter]}的工件`" />
+      <div v-else-if="layout==='timeline' && activePart" class="schedule-panel">
+        <div class="context"><div><b>{{ activePart.name }}</b><div class="muted">{{ [activePart.productName, activePart.setLabel || '未分套',activePart.drawingNo,activePart.quantity+' 件'].filter(Boolean).join(' · ') }}</div></div>
+          <a-select :value="activePart.id" aria-label="切换工件" show-search option-filter-prop="label" :options="shownParts.map(p=>({value:p.id,label:[p.name,p.setLabel,p.drawingNo].filter(Boolean).join(' · ')}))" style="min-width:170px" @change="(v:unknown)=>partId=String(v)" />
+        </div>
+        <RouteSchedule :key="activePart.id" :part="activePart" :contract="dayText(activeOrder?.deliveryDate)" :plan="planOpts" :plan-error="!!planOptsError" :can-edit="canRoute" @changed="refresh()" @manage="editId=activePart.id" @template="templatePartId=activePart.id" />
+      </div>
       <a-table v-else-if="shownParts.length" class="ft-table" :columns="columns" :data-source="shownParts" row-key="id" size="small"  :row-selection="rowSelection" :scroll="{ x: 900 }" :pagination="shownParts.length > 50 ? { pageSize: 50, showSizeChanger: false } : false">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'part'">
@@ -210,12 +225,13 @@ const woOptions = computed(() => workOrders.value.map((w) => ({ value: w.workOrd
           </template>
         </template>
       </a-table>
-      <p v-if="shownParts.length" class="legend muted">
+      <p v-if="layout==='list' && shownParts.length" class="legend muted">
         工序链：<span class="step-chip c-done">已完成</span> <span class="step-chip c-cur">当前</span> <span class="step-chip c-late">超期 / 有异常</span> <span class="step-chip c-todo">未开始</span> <span class="step-chip c-todo fill">待补充</span>
       </p>
     </a-spin>
   </UiSectionCard>
 
+  <PartTemplateModal v-if="activePart && templatePartId===activePart.id" :target="{partId:activePart.id,partName:activePart.name,mode:'apply'}" @close="templatePartId=null" @done="templatePartId=null;refresh()" />
   <RouteEditDrawer :part="editPart" :work-order-number="workOrderNumber ?? ''" :plan-opts="planOpts" :can-route="canRoute" @close="editId = null" @changed="refresh()" @deleted="editId = null; refresh()" />
   <RouteBatchModal :open="batch.open" :mode="batch.mode" :part-ids="selected" :plan-opts="planOpts" @close="batch.open = false" @done="afterBatch" />
   <PartDrawer :part-id="detailId" :tab="detailTab" :focus-step-id="detailStepId" @close="detailId = null; detailStepId = null" @changed="refresh()" @edit="onDetailEdit" />
@@ -224,6 +240,8 @@ const woOptions = computed(() => workOrders.value.map((w) => ({ value: w.workOrd
   <a-modal :open="partForm.open" title="新建工件" ok-text="保存" @ok="createPart" @cancel="partForm.open = false">
     <a-form layout="vertical">
       <a-form-item label="工件名称" required><a-input v-model:value="partForm.name" placeholder="如：主梁结构件" /></a-form-item>
+      <a-form-item label="产品"><a-input v-model:value="partForm.productName" :maxlength="PRODUCT_NAME_MAX" placeholder="同一工单下按产品汇总" /></a-form-item>
+      <a-form-item label="套号"><a-input v-model:value="partForm.setLabel" :maxlength="SET_LABEL_MAX" placeholder="如 第 01 套" /></a-form-item>
       <a-form-item label="图号"><a-input v-model:value="partForm.drawingNo" /></a-form-item>
       <a-form-item label="版号"><a-input v-model:value="partForm.revision" placeholder="可空，如 A" /></a-form-item>
       <a-form-item label="数量" required><a-input-number v-model:value="partForm.quantity" :min="1" style="width: 100%" /></a-form-item>
@@ -234,6 +252,7 @@ const woOptions = computed(() => workOrders.value.map((w) => ({ value: w.workOrd
 </template>
 
 <style scoped>
+.context{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:0 0 14px}.context b{font-size:19px}
 .tabs-seg { max-width: 100%; overflow-x: auto; }
 /* 卡片右上角的切换和筛选：窄屏时换行、不超出卡片 */
 :deep(.ant-card-extra) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; max-width: 100%; }

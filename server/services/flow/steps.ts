@@ -1,3 +1,4 @@
+import { recordAudit } from '../audit/record'
 import { recordSplit } from '../plan/split-submission'
 /**
  * 工件和工序链的增删改。工件挂在工单（qms_work_order.workOrderNumber）下，工序链按 seq 排序。
@@ -158,6 +159,8 @@ export async function listEvents(partId: string) {
 // ───────────── 工件 ─────────────
 
 export interface PartInput {
+  productName?: string | null
+  setLabel?: string | null
   name: string
   drawingNo?: string | null
   revision?: string | null
@@ -168,24 +171,31 @@ export interface PartInput {
 export async function createPart(workOrderNumber: string, input: PartInput) {
   const wo = await prisma.qmsWorkOrder.findFirst({ where: { workOrderNumber, isDeleted: false }, select: { workOrderNumber: true } })
   if (!wo) throw new FlowError('工单不存在或已删除')
-  return prisma.part.create({
-    data: {
-      workOrderNumber,
-      name: input.name.trim(),
-      drawingNo: input.drawingNo?.trim() || null,
-      revision: input.revision?.trim() || null,
-      quantity: input.quantity,
-      qmsPartId: input.qmsPartId?.trim() || null,
-    },
+  return prisma.$transaction(async (tx) => {
+    const part = await tx.part.create({ data: {
+      workOrderNumber, name: input.name.trim(), drawingNo: input.drawingNo?.trim() || null,
+      revision: input.revision?.trim() || null, quantity: input.quantity, qmsPartId: input.qmsPartId?.trim() || null,
+      productName: input.productName?.trim() || null, setLabel: input.setLabel?.trim() || null,
+    } })
+    if (part.productName || part.setLabel) await auditDeliveryGroup(tx, part)
+    return part
   })
+}
+
+function auditDeliveryGroup(tx: Tx, part: { id: string; workOrderNumber: string; productName: string | null; setLabel: string | null }) {
+  const { workOrderNumber, productName, setLabel } = part
+  return recordAudit(tx, { action: 'part.deliveryGroup', entityType: 'Part', entityId: part.id,
+    metadata: { workOrderNumber, productName, setLabel } })
 }
 
 export async function updatePart(partId: string, input: Partial<PartInput>) {
   return prisma.$transaction(async (tx) => {
-    await lockPart(tx, partId)
-    return tx.part.update({
+    const previous = await lockPart(tx, partId)
+    const updated = await tx.part.update({
       where: { id: partId },
       data: {
+        ...(input.productName !== undefined ? { productName: input.productName?.trim() || null } : {}),
+        ...(input.setLabel !== undefined ? { setLabel: input.setLabel?.trim() || null } : {}),
         ...(input.name !== undefined ? { name: input.name.trim() } : {}),
         ...(input.drawingNo !== undefined ? { drawingNo: input.drawingNo?.trim() || null } : {}),
         ...(input.revision !== undefined ? { revision: input.revision?.trim() || null } : {}),
@@ -193,6 +203,8 @@ export async function updatePart(partId: string, input: Partial<PartInput>) {
         ...(input.qmsPartId !== undefined ? { qmsPartId: input.qmsPartId?.trim() || null } : {}),
       },
     })
+    if (updated.productName !== previous.productName || updated.setLabel !== previous.setLabel) await auditDeliveryGroup(tx, updated)
+    return updated
   })
 }
 
