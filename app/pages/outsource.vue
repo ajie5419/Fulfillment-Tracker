@@ -4,7 +4,7 @@
  *   待发出：厂外外协、可以开工了的工序，点"发出"（选外协厂、承诺返回日、随件发料）；
  *   在外：已发出没全部返回的，按外协厂分组（一个电话问完一家），超期标红；QMS 报检自动登记返厂；
  *   待确认匹配：原 /unmatched，QMS 报检没自动对上工序的，人工关联或忽略；
- *   近 7 天完成：显示最近完工的外协工序，分批返回数量在「在外」查看。
+ *   近 7 天返回：显示最近完工或已全部返厂且仍有异常的外协工序。
  * 地址栏：?tab=send|out|match|back ?wo= ?supplierId=；旧地址 /unmatched 跳到 ?tab=match。
  * ?step=（外协在外的提醒跳过来，只用一次）：在"在外"里标出这道；已经不在外了（返回了等）转到生产调度去定位。
  */
@@ -30,7 +30,7 @@ watch(() => route.query, () => {
   filter.supplierId = q('supplierId')
 })
 
-const query = computed(() => ({ wo: filter.wo || undefined, supplierId: filter.supplierId || undefined }))
+const query = computed(() => ({ inspections: 'returned', wo: filter.wo || undefined, supplierId: filter.supplierId || undefined }))
 const { data: prod, pending: prodPending, error: prodError, refresh: refreshProd } = await useApiFetch('/api/production', { query, default: () => ({ rows: [], unroutedParts: 0 }) })
 const { data: transit, pending: transitPending, error: transitError, refresh: refreshTransit } = await useApiFetch('/api/transit', {
   query: computed(() => ({ workOrderNumber: filter.wo || undefined, supplierId: filter.supplierId || undefined })),
@@ -41,7 +41,7 @@ type ProdRow = (typeof prod.value.rows)[number]
 type TransitRow = (typeof transit.value)[number]
 
 const toSend = computed(() => prod.value.rows.filter((r) => r.column === 'ready' && r.mode === 'EXTERNAL_OUTSOURCE'))
-const back = computed(() => prod.value.rows.filter((r) => r.column === 'done' && r.mode !== 'SELF'))
+const back = computed(() => prod.value.rows.filter((r) => r.recentReturnAt))
 const today = factoryDay(new Date())
 const days = computed(() => returnWeek(transit.value, today))
 const selectedDay = ref('')
@@ -74,7 +74,7 @@ const tabOptions = computed(() => [
   { value: 'send', label: `待发出 ${prodError.value || prodPending.value ? '—' : toSend.value.length}` },
   { value: 'out', label: `在外 ${transitError.value || transitPending.value ? '—' : transit.value.length}` },
   { value: 'match', label: `待确认匹配 ${unmatchedError.value || unmatchedPending.value ? '—' : unmatched.value.length}` },
-  { value: 'back', label: `近 7 天完成 ${prodError.value || prodPending.value ? '—' : back.value.length}` },
+  { value: 'back', label: `近 7 天返回 ${prodError.value || prodPending.value ? '—' : back.value.length}` },
 ])
 const woOptions = computed(() => workOrders.value.map((w) => ({ value: w.workOrderNumber, label: `${w.workOrderNumber}　${w.projectName ?? w.customerName}` })))
 const supplierOptions = computed(() => master.value.suppliers.filter((s) => s.kind !== 'TEAM').map((s) => ({ value: s.id, label: s.label })))
@@ -117,6 +117,7 @@ const outColumns = [
   { title: '工件 · 工序', key: 'name' },
   { title: '工单', key: 'wo', width: 130 },
   { title: '已返厂 / 发出', key: 'qty', width: 110 },
+  { title: '检验状态', key: 'inspection', width: 165 },
   { title: '发出', key: 'sent', width: 110 },
   { title: '承诺返回', key: 'date', width: 140 },
 ]
@@ -124,7 +125,8 @@ const backColumns = [
   { title: '工件 · 工序', key: 'name' },
   { title: '工单', key: 'wo', width: 130 },
   { title: '外协厂', key: 'sup', width: 170 },
-  { title: '完成', key: 'date', width: 150 },
+  { title: '检验状态', key: 'inspection', width: 165 },
+  { title: '返回日期', key: 'date', width: 130 },
 ]
 </script>
 
@@ -145,7 +147,7 @@ const backColumns = [
   </UiSectionCard>
   <UiSectionCard tray>
     <template #title>
-      <span class="ft-title">外协台账 <UiHelpTip>待发出：厂外外协可以开工了，点"发出"登记外协厂、承诺返回日和随件发料。在外：按外协厂分组，超期的在前；QMS 提交外协报检后，按报检数量分批累计已返厂件数。待确认匹配：QMS 报检没自动对上工序的，选一个关联或忽略。</UiHelpTip></span>
+      <span class="ft-title">外协台账 <UiHelpTip>待发出：厂外外协可以开工了，点"发出"登记外协厂、承诺返回日和随件发料。在外：按外协厂分组，超期的在前；QMS 提交外协报检后，按报检数量分批累计已返厂件数。检验状态随 QMS 更新，合格结案后显示「检验合格」。待确认匹配：QMS 报检没自动对上工序的，选一个关联或忽略。</UiHelpTip></span>
     </template>
     <template #extra>
       <a-segmented v-model:value="filter.tab" class="tabs-seg" :options="tabOptions" />
@@ -196,6 +198,7 @@ const backColumns = [
             </template>
             <template v-else-if="column.key === 'wo'"><WoLink :no="record.workOrderNumber" /></template>
             <template v-else-if="column.key === 'qty'"><span class="num">{{ record.returnedQty }} / {{ record.quantity }} 件</span></template>
+            <OutsourceInspectionStatus v-else-if="column.key === 'inspection'" :batches="record.inspectionBatches" />
             <template v-else-if="column.key === 'sent'"><span class="muted">{{ dayText(record.startedAt) || '—' }}</span></template>
             <template v-else-if="column.key === 'date'">
               <span class="muted">{{ dayText(record.promisedReturnDate) || '未填' }}</span>
@@ -210,13 +213,14 @@ const backColumns = [
     <UnmatchedTable v-else-if="filter.tab === 'match'" @changed="refreshAll()" />
 
     <a-spin v-else :spinning="prodPending">
-      <a-empty v-if="!back.length" description="近 7 天没有完成的外协工序" />
+      <a-empty v-if="!back.length" description="近 7 天没有返回的外协工序" />
       <a-table v-else class="ft-table" :columns="backColumns" :data-source="back" row-key="stepId" size="small" :scroll="{ x: 820 }" :pagination="false">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'"><button type="button" class="name-btn" @click="drawerPartId = record.partId">{{ record.partName }}</button><span class="muted"> · </span>{{ record.processName }}</template>
           <template v-else-if="column.key === 'wo'"><WoLink :no="record.workOrderNumber" /></template>
           <template v-else-if="column.key === 'sup'">{{ record.supplierName ?? '—' }}</template>
-          <template v-else-if="column.key === 'date'"><span class="muted">{{ dayText(record.finishedAt) }}</span></template>
+          <OutsourceInspectionStatus v-else-if="column.key === 'inspection'" :batches="record.inspectionBatches" />
+          <template v-else-if="column.key === 'date'"><span class="muted">{{ dayText(record.recentReturnAt) }}</span></template>
         </template>
       </a-table>
     </a-spin>

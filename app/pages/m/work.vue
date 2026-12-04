@@ -42,7 +42,7 @@ function setScope(m: 'mine' | 'all') {
 }
 
 const { data, pending, error, refresh } = await useApiFetch('/api/production', {
-  query: computed(() => ({ mine: scope.value === 'mine' ? '1' : '0', wo: wo.value || undefined })),
+  query: computed(() => ({ inspections: seg.value === 'out' || q('stepId') ? 'outside' : undefined, mine: scope.value === 'mine' ? '1' : '0', wo: wo.value || undefined })),
   default: () => ({ rows: [], unroutedParts: 0 }),
 })
 type Row = (typeof data.value.rows)[number]
@@ -176,6 +176,7 @@ const EMPTY: Record<Seg, string> = { ready: '没有能开工的工序', working:
           <van-progress :percentage="percent(r)" :show-pivot="false" :class="late(r) ? 'm-progress-late' : 'm-progress-primary'" />
           <span class="m-progress-text">{{ seg === 'out' ? '已返厂' : '已完成' }} {{ r.doneQty }}/{{ r.quantity }}</span>
         </div>
+        <div v-if="seg === 'out'" class="m-meta"><span>检验状态</span><OutsourceInspectionStatus :batches="r.inspectionBatches" /></div>
         <div v-if="seg !== 'out' && canStep(r)" class="m-foot-row">
           <span class="m-spacer" />
           <van-button v-if="r.column === 'ready'" size="small" type="primary" @click="start(r)">{{ r.mode === 'EXTERNAL_OUTSOURCE' ? '发出' : '开工' }}</van-button>

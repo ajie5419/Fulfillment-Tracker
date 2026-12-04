@@ -2,7 +2,7 @@ import { isOutside } from '../../../shared/production'
 /** 外协在途：已发出（OUT）还没全部返回的步骤。 */
 import { prisma } from '../../utils/prisma'
 import { overdueDays } from './dates'
-import { RETURN_TYPES } from './flow'
+import { loadReturnInspections } from './return-inspections'
 import { loadNames } from './names'
 
 /** visibleWorkOrders：可见工单（undefined = 全部，见 server/utils/auth.ts 的 getScope） */
@@ -22,20 +22,15 @@ export async function listTransit(filter: { workOrderNumber?: string; supplierId
     orderBy: [{ promisedReturnDate: 'asc' }, { startedAt: 'asc' }],
   })
   const stepIds = steps.map((s) => s.id)
-  const [names, sums, sends] = await Promise.all([
+  const [names, returns, sends] = await Promise.all([
     loadNames({ process: steps.map((s) => s.processId), supplier: steps.map((s) => s.supplierId), user: steps.map((s) => s.ownerId) }),
-    prisma.flowEvent.groupBy({
-      by: ['stepId'],
-      where: { stepId: { in: stepIds }, type: { in: RETURN_TYPES } },
-      _sum: { qty: true },
-    }),
+    loadReturnInspections(stepIds),
     // 发出时登记的随件发料
     prisma.flowEvent.findMany({ where: { stepId: { in: stepIds }, type: 'SEND', note: { not: null } }, select: { stepId: true, note: true }, orderBy: { occurredAt: 'asc' } }),
   ])
-  const returned = new Map(sums.map((s) => [s.stepId, s._sum.qty ?? 0]))
   const sendNote = new Map(sends.map((e) => [e.stepId, e.note]))
   const now = new Date()
-  return steps.filter(s => isOutside({ ...s, quantity: s.part.quantity, doneQty: returned.get(s.id) ?? 0 })).map((s) => ({
+  return steps.filter(s => isOutside({ ...s, quantity: s.part.quantity, doneQty: returns.get(s.id)?.returnedQty ?? 0 })).map((s) => ({
     stepId: s.id,
     seq: s.seq,
     workOrderNumber: s.part.workOrderNumber,
@@ -43,7 +38,8 @@ export async function listTransit(filter: { workOrderNumber?: string; supplierId
     partName: s.part.name,
     qmsPartId: s.part.qmsPartId,
     quantity: s.part.quantity,
-    returnedQty: returned.get(s.id) ?? 0,
+    returnedQty: returns.get(s.id)?.returnedQty ?? 0,
+    inspectionBatches: returns.get(s.id)?.batches ?? [],
     processId: s.processId,
     processName: names.process.get(s.processId) ?? s.processId,
     supplierId: s.supplierId,

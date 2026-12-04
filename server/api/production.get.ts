@@ -3,6 +3,7 @@ import { listProduction } from '../services/flow/workshop'
 
 const query = z.object({
   wo: z.string().max(64).optional(),
+  inspections: z.enum(['outside', 'returned']).optional(),
   supplierId: z.string().max(64).optional(),
   /** 1 = 只看我的：本人负责的 + 本人当班组长的班组的自制工序 */
   mine: z.enum(['1', '0']).optional(),
@@ -15,6 +16,7 @@ export default defineFlowHandler(async (event, user) => {
   if (q.wo) await assertCanSee(event, q.wo)
   return listProduction({
     workOrderNumber: q.wo || undefined,
+    inspections: q.inspections,
     supplierId: q.supplierId || undefined,
     mine: q.mine === '1' ? { userId: user.qmsUserId, teamIds: (await getRoleContext(event)).leadOf ?? [] } : undefined,
     visibleWorkOrders,
