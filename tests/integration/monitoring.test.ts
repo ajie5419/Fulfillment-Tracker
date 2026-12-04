@@ -1,5 +1,4 @@
 /** W11：真实 fulfillment_test，含真实业务开工后旧停滞预警的扫描消除。 */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -36,8 +35,6 @@ describe.skipIf(!DB)('状态监控与 W11 扫描（真实 MySQL）', () => {
   }
 
   beforeAll(async () => {
-    // 直接调用已安装的 CLI，避免 npx 的注册表检查占用数据库测试的启动超时。
-    execFileSync(process.execPath, ['node_modules/prisma/build/index.js', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     db = (await import('../../server/utils/prisma')).prisma
     scan = await import('../../server/services/alerts/scan')

@@ -4,7 +4,6 @@
  * QMS 故障与凭据错误；模板新建/改名冲突/套用（复制、开工日推算）/改模板不影响已套用工件/另存为模板/删除；演示 BOM 与清除。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import ExcelJS from 'exceljs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -38,7 +37,6 @@ describe.skipIf(!DB)('R8 BOM 导入与路线模板', () => {
   const load = (wo: string, devTools = false) => s.source.loadWorkOrderBom(wo, { config, devTools })
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     s = {
       sync: await import('../../server/services/sync/sync'),

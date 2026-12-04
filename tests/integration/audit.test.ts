@@ -17,7 +17,6 @@ describe.skipIf(!DB)('transactional audit on disposable MySQL', () => {
 
   beforeAll(async () => {
     process.env.DATABASE_URL = DB
-    execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'pipe' })
     db = (await import('../../server/utils/prisma')).prisma
     payments = await import('../../server/services/purchases/payments')
     stage = await import('../../server/services/purchases/stage')

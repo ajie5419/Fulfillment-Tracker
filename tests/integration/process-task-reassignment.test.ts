@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import type { MaterialListStatus, PrismaClient, ProcessDocStatus } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -31,7 +30,6 @@ describe.skipIf(!DB)('design task reassignment reconciles process requirements',
   }
 
   beforeAll(async () => {
-    execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     db = (await import('../../server/utils/prisma')).prisma
     drawings = await import('../../server/services/drawings/drawings')

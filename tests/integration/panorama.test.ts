@@ -1,5 +1,4 @@
 /** 真实 MySQL：全景复用看板分类，超期口径在列表 / 看板 / 总览 / 驾驶舱一致。 */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cockpitMetrics, mergeCockpitItems } from '../../shared/board-cockpit'
@@ -40,7 +39,6 @@ describe.skipIf(!DB)('项目全景与超期统一（服务）', () => {
   }
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     db = (await import('../../server/utils/prisma')).prisma
     board = await import('../../server/services/issues/board')

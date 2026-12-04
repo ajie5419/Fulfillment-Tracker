@@ -5,7 +5,6 @@
  * 列表（数据库里先筛选排序再截断、跨工单、我负责的）、看板与每日汇总的"未齐套节点"。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -64,7 +63,6 @@ describe.skipIf(!DB)('齐套（R12）', () => {
   }
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     s = {
       steps: await import('../../server/services/flow/steps'),

@@ -1,5 +1,4 @@
 /** 真实 MySQL：本地事务回滚与同幂等标识的并发串行；QMS 使用内存替身。 */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -40,7 +39,6 @@ describe.skipIf(!DB)('工单本地保存恢复', () => {
     await db.qmsWorkOrder.deleteMany({ where: { workOrderNumber: { startsWith: prefix } } })
   }
   beforeAll(async () => {
-    execFileSync('./node_modules/.bin/prisma', ['migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     db = (await import('../../server/utils/prisma')).prisma
     manage = await import('../../server/services/workorder/manage')

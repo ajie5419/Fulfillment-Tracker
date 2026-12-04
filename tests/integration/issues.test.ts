@@ -4,7 +4,6 @@
  * 红色自动转异常（A4）、黄色手动转、W4 黄/红与待确认消除、每日汇总同日一条、可见范围、照片魔数与大小。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -45,7 +44,6 @@ describe.skipIf(!DB)('异常闭环与看板', () => {
   const as = (userId: string) => ({ userId, isAdmin: false })
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     s = {
       steps: await import('../../server/services/flow/steps'),

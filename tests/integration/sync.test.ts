@@ -5,7 +5,6 @@
  * 演示数据清除不删真实行；A8 幂等：同一批数据同步两次，流转记录和待办不重复。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { startMockIdentityBridge } from '../../scripts/mock-identity-bridge.mjs'
@@ -49,7 +48,6 @@ describe.skipIf(!DB)('QMS 数据同步', () => {
   const counts = () => Promise.all([db.flowEvent.count(), db.todo.count(), db.unmatchedInspection.count(), db.issue.count()])
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     s = {
       sync: await import('../../server/services/sync/sync'),

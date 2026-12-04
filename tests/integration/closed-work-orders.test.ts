@@ -4,7 +4,6 @@
  * 进度类预警（W6）不再报、已有的自动消除；W4 异常照常报。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -30,7 +29,6 @@ describe.skipIf(!DB)('已完工 / 已取消的工单', () => {
   }
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     board = await import('../../server/services/issues/board')
     scan = await import('../../server/services/alerts/scan')

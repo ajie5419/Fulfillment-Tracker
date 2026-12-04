@@ -3,7 +3,6 @@
  * 覆盖：新建（按人 + 按部门/角色）、签收/拒收与权限、W5 升级（签收 + 变更影响确认）、确认变更影响待办、"等变更"让 W2/W3 不计时、自动解除、作废。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { recordInspectionReturn } from '../helpers/inspection-return'
@@ -54,7 +53,6 @@ describe.skipIf(!DB)('发放签收与设计变更（R9）', () => {
   }
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     s = {
       steps: await import('../../server/services/flow/steps'),

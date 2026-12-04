@@ -6,7 +6,6 @@
  * 预计日顺延 / 预计交期；W9 只报源头节点（按自身延误）、交期风险单独一条工单级红、自动清除；超时未确认（W5 阈值）；看板、领导总览、每日汇总。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import { PrismaClient } from '@prisma/client'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -74,7 +73,6 @@ describe.skipIf(!DB)('项目部总计划（R14）', () => {
   const dayStr = (n: number) => dayOff(n).toISOString().slice(0, 10)
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     s = {
       plan: await import('../../server/services/plan/plan'),

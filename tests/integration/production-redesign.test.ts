@@ -2,7 +2,6 @@
  * 生产管理重设计第一批：生产调度列表的"可以开工 / 卡住"口径、批量编排（一个事务、规则同单道修改）、批量套模板。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -25,7 +24,6 @@ describe.skipIf(!DB)('生产管理重设计（第一批）', () => {
   const day = (d: string) => new Date(`${d}T00:00:00.000Z`)
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     s = {
       steps: await import('../../server/services/flow/steps'),
