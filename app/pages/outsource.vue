@@ -2,9 +2,9 @@
 /**
  * 外协（生产管理重设计第一批，zhao 10-26 确认）：外协专员每天来这里。
  *   待发出：厂外外协、可以开工了的工序，点"发出"（选外协厂、承诺返回日、随件发料）；
- *   在外：已发出没全部返回的，按外协厂分组（一个电话问完一家），超期标红；QMS 漏报检时"登记返厂"；
+ *   在外：已发出没全部返回的，按外协厂分组（一个电话问完一家），超期标红；QMS 报检自动登记返厂；
  *   待确认匹配：原 /unmatched，QMS 报检没自动对上工序的，人工关联或忽略；
- *   近 7 天返回：外协工序最近 7 天完成的。
+ *   近 7 天完成：显示最近完工的外协工序，分批返回数量在「在外」查看。
  * 地址栏：?tab=send|out|match|back ?wo= ?supplierId=；旧地址 /unmatched 跳到 ?tab=match。
  * ?step=（外协在外的提醒跳过来，只用一次）：在"在外"里标出这道；已经不在外了（返回了等）转到生产调度去定位。
  */
@@ -74,7 +74,7 @@ const tabOptions = computed(() => [
   { value: 'send', label: `待发出 ${prodError.value || prodPending.value ? '—' : toSend.value.length}` },
   { value: 'out', label: `在外 ${transitError.value || transitPending.value ? '—' : transit.value.length}` },
   { value: 'match', label: `待确认匹配 ${unmatchedError.value || unmatchedPending.value ? '—' : unmatched.value.length}` },
-  { value: 'back', label: `近 7 天返回 ${prodError.value || prodPending.value ? '—' : back.value.length}` },
+  { value: 'back', label: `近 7 天完成 ${prodError.value || prodPending.value ? '—' : back.value.length}` },
 ])
 const woOptions = computed(() => workOrders.value.map((w) => ({ value: w.workOrderNumber, label: `${w.workOrderNumber}　${w.projectName ?? w.customerName}` })))
 const supplierOptions = computed(() => master.value.suppliers.filter((s) => s.kind !== 'TEAM').map((s) => ({ value: s.id, label: s.label })))
@@ -116,10 +116,9 @@ const sendColumns = [
 const outColumns = [
   { title: '工件 · 工序', key: 'name' },
   { title: '工单', key: 'wo', width: 130 },
-  { title: '已回 / 发出', key: 'qty', width: 110 },
+  { title: '已返厂 / 发出', key: 'qty', width: 110 },
   { title: '发出', key: 'sent', width: 110 },
   { title: '承诺返回', key: 'date', width: 140 },
-  { title: '', key: 'action', width: 120, fixed: 'right' as const },
 ]
 const backColumns = [
   { title: '工件 · 工序', key: 'name' },
@@ -146,7 +145,7 @@ const backColumns = [
   </UiSectionCard>
   <UiSectionCard tray>
     <template #title>
-      <span class="ft-title">外协台账 <UiHelpTip>待发出：厂外外协可以开工了，点"发出"登记外协厂、承诺返回日和随件发料。在外：按外协厂分组，超期的在前；返厂以 QMS 报检为准自动记上，QMS 漏报检时点"登记返厂"。待确认匹配：QMS 报检没自动对上工序的，选一个关联或忽略。</UiHelpTip></span>
+      <span class="ft-title">外协台账 <UiHelpTip>待发出：厂外外协可以开工了，点"发出"登记外协厂、承诺返回日和随件发料。在外：按外协厂分组，超期的在前；QMS 提交外协报检后，按报检数量分批累计已返厂件数。待确认匹配：QMS 报检没自动对上工序的，选一个关联或忽略。</UiHelpTip></span>
     </template>
     <template #extra>
       <a-segmented v-model:value="filter.tab" class="tabs-seg" :options="tabOptions" />
@@ -203,9 +202,6 @@ const backColumns = [
               <div v-if="record.overdueDays > 0"><UiStatusTag tone="late">超期 {{ record.overdueDays }} 天</UiStatusTag></div>
               <div v-else-if="dayText(record.promisedReturnDate)===today"><UiStatusTag tone="risk">今日应回</UiStatusTag></div>
             </template>
-            <template v-else-if="column.key === 'action'">
-              <a-button v-if="canStep(record as TransitRow)" size="small" @click="host?.run('return', { ...(record as TransitRow), doneQty: record.returnedQty })">登记返厂</a-button>
-            </template>
           </template>
         </a-table>
       </section>
@@ -214,7 +210,7 @@ const backColumns = [
     <UnmatchedTable v-else-if="filter.tab === 'match'" @changed="refreshAll()" />
 
     <a-spin v-else :spinning="prodPending">
-      <a-empty v-if="!back.length" description="近 7 天没有返回的外协工序" />
+      <a-empty v-if="!back.length" description="近 7 天没有完成的外协工序" />
       <a-table v-else class="ft-table" :columns="backColumns" :data-source="back" row-key="stepId" size="small" :scroll="{ x: 820 }" :pagination="false">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'name'"><button type="button" class="name-btn" @click="drawerPartId = record.partId">{{ record.partName }}</button><span class="muted"> · </span>{{ record.processName }}</template>

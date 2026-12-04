@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import type { PrismaClient, StepMode } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { recordInspectionReturn } from '../helpers/inspection-return'
 import { getTestDatabaseUrl } from '../helpers/test-database'
 
 const DB = getTestDatabaseUrl(process.env.TEST_DATABASE_URL)
@@ -192,7 +193,7 @@ describe.skipIf(!DB)('外协主链路', () => {
     expect(await s.match.matchPendingInspections()).toEqual([])
     // 直接再调 recordReturn 也是幂等的
     const r = await db.$transaction((tx) =>
-      s.flow.recordReturn(tx, { stepId: steps[0]!.id, qty: 1, source: 'QMS_INSPECTION', qmsInspectionId: insId, occurredAt: new Date() }),
+      s.flow.recordReturn(tx, { stepId: steps[0]!.id, qty: 1, qmsInspectionId: insId, occurredAt: new Date() }),
     )
     expect(r.duplicate).toBe(true)
     expect(await count()).toEqual(before)
@@ -209,8 +210,8 @@ describe.skipIf(!DB)('外协主链路', () => {
     expect((await partOf(part.id)).currentStepId).toBe(weld!.id)
     expect(await todosOf(paint!.id)).toHaveLength(1)
 
-    // 手工补登 1 件，仍未齐
-    await s.flow.manualReturn({ stepId: weld!.id, qty: 1, actorId: 'u-out', source: 'MOBILE' })
+    // 第二批报检 1 件，仍未齐
+    await recordInspectionReturn(db, weld!.id, 1, 'u-out')
     expect((await stepOf(weld!.id)).status).toBe('OUT')
 
     const last = await s.match.matchInspection(await inspect({ partId: part.qmsPartId, quantity: 1 }))
@@ -220,10 +221,29 @@ describe.skipIf(!DB)('外协主链路', () => {
     expect(await todosOf(paint!.id)).toHaveLength(1)
 
     // 已完成的步骤再收到返厂：只记事件
-    await s.flow.manualReturn({ stepId: weld!.id, qty: 1, actorId: 'u-out', source: 'PC' })
+    await recordInspectionReturn(db, weld!.id, 1, 'u-out')
     expect((await stepOf(weld!.id)).status).toBe('DONE')
-    expect(await db.flowEvent.count({ where: { stepId: weld!.id, type: 'RETURN_MANUAL' } })).toBe(2)
+    expect(await db.flowEvent.count({ where: { stepId: weld!.id, type: 'RETURN', source: 'QMS_INSPECTION' } })).toBe(4)
     expect(await todosOf(paint!.id)).toHaveLength(1)
+  })
+
+  it('部分返厂后出现品质异常，后续报检仍自动累计，返齐后不再匹配这个异常工序', async () => {
+    const { part, steps: [weld] } = await makePart(2)
+    await send(weld!.id, 'S-WELD')
+    const report = () => inspect({ partId: part.qmsPartId, supplierId: 'S-WELD' })
+    const first = await report()
+    await db.qmsInspection.update({ where: { id: first }, data: { status: 'INSPECTING', inspectionResult: 'FAIL', unqualifiedQuantity: 1 } })
+    await s.match.matchPendingInspections()
+    const { syncNonconforming } = await import('../../server/services/issues/nonconforming')
+    await syncNonconforming()
+    expect((await stepOf(weld!.id)).status).toBe('BLOCKED')
+
+    const second = await report()
+    expect(await s.match.matchPendingInspections()).toContainEqual(expect.objectContaining({ inspectionId: second, status: 'matched', stepId: weld!.id }))
+    expect((await stepOf(weld!.id)).status).toBe('BLOCKED')
+    expect(await s.match.matchInspection(second)).toMatchObject({ status: 'skipped' })
+    expect(await db.$transaction(tx => s.flow.returnedQty(tx, weld!.id))).toBe(2)
+    expect(await s.match.matchInspection(await report())).toMatchObject({ status: 'unmatched', reason: 'NO_CANDIDATE' })
   })
 
   it('对不上的进入待确认，人工关联后效果与自动匹配相同', async () => {
@@ -269,7 +289,7 @@ describe.skipIf(!DB)('外协主链路', () => {
     await send(weld!.id, 'S-WELD')
     await s.match.matchInspection(await inspect({ partId: part.qmsPartId, supplierId: 'S-WELD' }))
     await send(paint!.id, 'S-PAINT')
-    await s.flow.manualReturn({ stepId: paint!.id, qty: 1, actorId: 'u-out', source: 'MOBILE' })
+    await recordInspectionReturn(db, paint!.id, 1, 'u-out')
     expect((await stepOf(paint!.id)).status).toBe('DONE')
     const startTodos = await todosOf(assy!.id)
     expect(startTodos).toHaveLength(1)

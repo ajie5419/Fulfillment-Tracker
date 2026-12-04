@@ -6,6 +6,7 @@
 import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { recordInspectionReturn } from '../helpers/inspection-return'
 import { getTestDatabaseUrl } from '../helpers/test-database'
 
 const DB = getTestDatabaseUrl(process.env.TEST_DATABASE_URL)
@@ -217,7 +218,7 @@ describe.skipIf(!DB)('发放签收与设计变更（R9）', () => {
     // P2：组焊已返厂 → 涂装有"安排发出"待办（W2）
     const p2 = await makePart()
     await send(p2.weld.id, new Date(+today() + 5 * DAY))
-    await s.flow.manualReturn({ stepId: p2.weld.id, qty: 1, actorId: 'u-out', source: 'PC' })
+    await recordInspectionReturn(db, p2.weld.id, 1, 'u-out')
     await s.scan.scanRules(new Date(Date.now() + 3 * DAY))
     const w2Key = s.rules.alertKey('W2', 'step', p2.paint.id)
     expect(await db.alert.findFirst({ where: { activeKey: w2Key, status: 'ACTIVE' } })).not.toBeNull()

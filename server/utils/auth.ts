@@ -191,7 +191,7 @@ export async function assertCanOperatePart(event: H3Event, op: Operation, partId
 
 /**
  * 工序上的操作：带上工序所属工单和工序责任人。
- * teamLeader：本班组班组长也可以（开工、完工、报工这几个接口传 true；发出、补登返厂不传）——只对自制工序生效。
+ * teamLeader：本班组班组长也可以（开工、完工、报工这几个接口传 true；发出不传）——只对自制工序生效。
  */
 export async function assertCanOperateStep(event: H3Event, op: Operation, stepId: string, opts: { teamLeader?: boolean } = {}) {
   const step = await prisma.routeStep.findUnique({ where: { id: stepId }, select: { ownerId: true, mode: true, supplierId: true, part: { select: { workOrderNumber: true } } } })

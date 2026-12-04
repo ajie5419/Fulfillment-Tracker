@@ -84,12 +84,12 @@ describe('生产调度：页签、超期、主按钮', () => {
     const c = tabCounts([row({}), row({ column: 'working', overdueDays: 2 }), row({ column: 'stuck', status: 'BLOCKED' })])
     expect(c).toEqual({ ready: 1, active: 1, overdue: 1, stuck: 1, done: 0 })
   })
-  it('主按钮：没负责人先指定；厂外发出、其余开工；加工中完工；在外登记返厂；卡住和完成没有', () => {
+  it('主按钮：没负责人先指定；厂外发出、其余开工；加工中完工；在外由 QMS 报检登记；卡住和完成没有', () => {
     expect(primaryAction(row({ ownerId: null }))).toBe('assign')
     expect(primaryAction(row({ mode: 'EXTERNAL_OUTSOURCE' }))).toBe('send')
     expect(primaryAction(row({ mode: 'IN_PLANT_OUTSOURCE' }))).toBe('start')
     expect(primaryAction(row({ column: 'working', status: 'IN_PROGRESS' }))).toBe('finish')
-    expect(primaryAction(row({ column: 'out', status: 'OUT' }))).toBe('return')
+    expect(primaryAction(row({ column: 'out', status: 'OUT' }))).toBeNull()
     expect(primaryAction(row({ column: 'stuck', status: 'BLOCKED' }))).toBeNull()
     expect(primaryAction(row({ column: 'done', status: 'DONE' }))).toBeNull()
   })

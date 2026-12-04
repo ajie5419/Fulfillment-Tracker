@@ -27,7 +27,7 @@ let events: { stepId: string; type: string; qty: number }[]
 const tx = db as never
 const node = { id: 'node', parts: [{ partId: 'part' }], purchases: [], needDate: new Date('2026-12-01') } as unknown as NodeWithLinks
 const kit = async () => (await loadKits([node], new Date())).get(node.id)!
-const returned = (stepId = 'last', qty = 2) => recordReturn(tx, { stepId, qty, source: 'QMS_INSPECTION', occurredAt: new Date() })
+const returned = (stepId = 'last', qty = 2) => recordReturn(tx, { stepId, qty, qmsInspectionId: 'inspection-' + events.length, occurredAt: new Date() })
 
 /** Simulate stored rows while exercising the real flow and kitting services; this is not a database-lock test. */
 beforeEach(() => {

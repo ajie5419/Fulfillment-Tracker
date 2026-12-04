@@ -3,7 +3,7 @@
  * 手机"生产"页签（生产管理重设计第一批，zhao 10-26 确认）：原"加工中""外协在途"和发出入口合成一页，一张卡一个按钮。
  *   能开工：可以开工的工序（口径同电脑端生产调度）——自制 / 厂内外协点"开工"，厂外外协点"发出"（进发出登记页）；
  *   在做：已开工的自制 / 厂内外协，点"完工"（可部分完工、报废）；
- *   在外：厂外外协已发出没全部返回的，QMS 漏报检时点"登记返厂"。
+ *   在外：厂外外协已发出没全部返回的，按 QMS 报检自动累计返厂数量。
  * 默认"我的"（我负责的，以及我当班组长的班组的自制工序），可切"全部"。地址栏 ?seg=ready|working|out、?mine=1|0、?stepId=（提醒跳过来定位到那一道，默认"全部"；只处理一次，处理完从地址栏删掉）、?wo=。
  * 能否操作与电脑端一致：生产部、外协专员、该工序负责人、管理员（后端同样拦）。
  */
@@ -57,12 +57,12 @@ const list = computed(() => {
 useOneShotQuery(['stepId'], { fetches: [{ pending, error }] }, ({ stepId: id }) => {
   focusId.value = id ?? ''
   const row = data.value.rows.find((r) => r.stepId === id)
-  const target = row ? segOfColumn(row.column) : null
+  const target = row && (isOutside(row) ? 'out' : segOfColumn(row.column))
   if (!target) showToast(row?.column === 'stuck' ? `这道工序卡住了：${row.stuckText ?? '请到电脑端生产调度查看'}` : '这道工序现在不在能开工 / 在做 / 在外里，可能已完成或还在排队')
   return { seg: target ?? seg.value, mine: scope.value === 'mine' ? '1' : '0' }
 })
 const segTitle = (s: Seg) => `${{ ready: '能开工', working: '在做', out: '在外' }[s]} ${error.value ? '—' : rowsOf(s).length}`
-// 班组长：本班组自制工序的开工、完工（含报工）；发出、登记返厂不行
+// 班组长：本班组自制工序的开工、完工（含报工）；发出不行
 const canStep = (r: Row) =>
   canDo(me.value, 'stepAction', { workOrderNumber: r.workOrderNumber, ownerId: r.ownerId, mode: r.mode, supplierId: r.supplierId, leaderAction: r.column === 'ready' || r.column === 'working' })
 const late = (r: Row) => r.overdueDays > 0 || r.startLateDays > 0
@@ -120,30 +120,10 @@ async function doFinish() {
   }
 }
 
-// ───── 登记返厂（QMS 漏报检时）─────
-const returning = ref<Row | null>(null)
-const returnQty = ref(1)
-function openReturn(r: Row) {
-  returning.value = r
-  returnQty.value = Math.max(r.quantity - r.doneQty, 1)
-}
-async function doReturn() {
-  const r = returning.value
-  if (!r) return
-  try {
-    await apiFetch(`/api/steps/${r.stepId}/return`, { method: 'POST', body: { qty: returnQty.value, source: 'MOBILE' } })
-    showSuccessToast('已登记返厂')
-    returning.value = null
-    await after()
-  } catch (e) {
-    showFailToast(apiError(e))
-  }
-}
-
 const percent = (r: Row) => (r.quantity > 0 ? Math.min(100, Math.round((r.doneQty / r.quantity) * 100)) : 0)
 const where = (r: Row) => (r.mode === 'SELF' ? `自制${r.supplierName ? ` · ${r.supplierName}` : ''}` : r.supplierName ?? (r.mode === 'IN_PLANT_OUTSOURCE' ? '厂内外协' : '未选外协厂'))
 function dateLine(r: Row) {
-  if (r.column === 'out') return r.promisedReturnDate ? (r.overdueDays ? `承诺返回已超 ${r.overdueDays} 天` : `承诺 ${dayText(r.promisedReturnDate)} 返回`) : '未填承诺返回日'
+  if (isOutside(r)) return r.promisedReturnDate ? (r.overdueDays ? `承诺返回已超 ${r.overdueDays} 天` : `承诺 ${dayText(r.promisedReturnDate)} 返回`) : '未填承诺返回日'
   if (r.column === 'ready') {
     if (r.startLateDays) return `应开工已过 ${r.startLateDays} 天`
     return r.planStartDate ? `应开工 ${dayText(r.planStartDate)}` : r.dueDate ? `要求 ${dayText(r.dueDate)} 完成` : '未定日期'
@@ -181,7 +161,8 @@ const EMPTY: Record<Seg, string> = { ready: '没有能开工的工序', working:
     <div v-else class="m-list">
       <MCard v-for="r in list" :key="r.stepId" :tone="late(r) ? 'late' : 'primary'" :class="{ focus: r.stepId === focusId }">
         <div class="m-row">
-          <van-tag v-if="late(r)" type="danger">{{ r.column === 'ready' ? '已过应开工日' : '已超期' }}</van-tag>
+          <van-tag v-if="r.status === 'BLOCKED'" type="danger">有异常</van-tag>
+          <van-tag v-else-if="late(r)" type="danger">{{ r.column === 'ready' ? '已过应开工日' : '已超期' }}</van-tag>
           <van-tag v-else type="primary">{{ r.column === 'ready' ? (r.mode === 'EXTERNAL_OUTSOURCE' ? '待发出' : '可以开工') : r.column === 'working' ? '加工中' : '在外加工' }}</van-tag>
           <span class="wo">{{ r.workOrderNumber }}</span>
         </div>
@@ -191,15 +172,14 @@ const EMPTY: Record<Seg, string> = { ready: '没有能开工的工序', working:
           <span :class="{ 'm-text-late': late(r) }">{{ dateLine(r) }}</span>
         </div>
         <div class="m-meta"><span>负责人 {{ r.ownerName ?? (r.leaderName ? `班组长 ${r.leaderName}` : '未指定') }}</span></div>
-        <div v-if="r.doneQty" class="m-progress">
+        <div v-if="r.doneQty || seg === 'out'" class="m-progress">
           <van-progress :percentage="percent(r)" :show-pivot="false" :class="late(r) ? 'm-progress-late' : 'm-progress-primary'" />
-          <span class="m-progress-text">{{ r.column === 'out' ? '已回' : '已完成' }} {{ r.doneQty }}/{{ r.quantity }}</span>
+          <span class="m-progress-text">{{ seg === 'out' ? '已返厂' : '已完成' }} {{ r.doneQty }}/{{ r.quantity }}</span>
         </div>
-        <div v-if="canStep(r)" class="m-foot-row">
+        <div v-if="seg !== 'out' && canStep(r)" class="m-foot-row">
           <span class="m-spacer" />
           <van-button v-if="r.column === 'ready'" size="small" type="primary" @click="start(r)">{{ r.mode === 'EXTERNAL_OUTSOURCE' ? '发出' : '开工' }}</van-button>
           <van-button v-else-if="r.column === 'working'" size="small" type="primary" @click="openFinish(r)">完工</van-button>
-          <van-button v-else size="small" :type="r.overdueDays > 0 ? 'danger' : 'primary'" plain @click="openReturn(r)">登记返厂</van-button>
         </div>
       </MCard>
     </div>
@@ -220,14 +200,6 @@ const EMPTY: Record<Seg, string> = { ready: '没有能开工的工序', working:
           <p class="m-muted tip">{{ rest === 'CONTINUE' ? '工序继续加工，下一道先收到待办' : '本工序完成，报废的自动转异常，生产经理安排补料重做' }}</p>
         </template>
         <p v-else class="m-muted tip">完工后自动给下一道工序发待办</p>
-      </div>
-    </van-dialog>
-
-    <van-dialog :show="!!returning" title="登记返厂" show-cancel-button @confirm="doReturn" @cancel="returning = null">
-      <div class="dialog">
-        <p>{{ returning?.partName }} · {{ returning?.processName }}</p>
-        <p class="m-muted tip">QMS 漏报检时使用；全部返回后这道自动完成</p>
-        <van-stepper v-model="returnQty" :min="1" integer />
       </div>
     </van-dialog>
   </div>

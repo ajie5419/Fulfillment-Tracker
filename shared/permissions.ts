@@ -18,7 +18,7 @@ export interface StepActionTarget {
   ownerId?: string | null
   mode?: string | null
   supplierId?: string | null
-  /** 只有开工、完工、报工是班组长操作，发出 / 返厂不是。 */
+  /** 只有开工、完工、报工是班组长操作，发出不是。 */
   leaderAction?: boolean
 }
 

@@ -8,6 +8,7 @@
 import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { recordInspectionReturn } from '../helpers/inspection-return'
 import { getTestDatabaseUrl } from '../helpers/test-database'
 
 const DB = getTestDatabaseUrl(process.env.TEST_DATABASE_URL)
@@ -342,7 +343,7 @@ describe.skipIf(!DB)('班组长（生产管理重设计第二批）', () => {
     const next = await s.steps.addStep(part.id, { processId: 'TL-WELD', mode: 'SELF', supplierId: 'TL-TEAM' }, 'tl-a')
     await db.routeStep.update({ where: { id: next.id }, data: { ownerId: null } })
     await db.routeStep.update({ where: { id: out.id }, data: { status: 'OUT' } })
-    const results = await Promise.all(Array.from({ length: 4 }, () => s.flow.manualReturn({ stepId: out.id, qty: 1, actorId: 'tl-a', source: 'PC' })))
+    const results = await Promise.all(Array.from({ length: 4 }, () => recordInspectionReturn(db, out.id, 1, 'tl-a')))
     expect(results.filter((r) => r.todoCreated)).toHaveLength(1)
     expect(await openTodos(next.id)).toEqual([{ ownerId: 'tl-lead', action: 'ARRANGE_START' }])
     expect(await s.purchases.purchaseTx((tx) => s.flow.returnedQty(tx, out.id))).toBe(4)

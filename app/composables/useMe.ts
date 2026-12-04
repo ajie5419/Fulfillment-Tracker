@@ -61,7 +61,7 @@ export type Operation = 'purchasePlan' | 'purchasePlanConvert' | 'drawing' | 'pr
 /**
  * 当前用户能不能做某个操作（只用来隐藏 / 禁用按钮，后端 403 才是最终判断）。
  * 与 server/services/auth/permissions.ts 的 canOperate 一致：
- *   采购行、付款申请、工件工序编辑、总计划：该工单项目经理也可以；开工/完工/发出/返厂：该工序责任人也可以；
+ *   采购行、付款申请、工件工序编辑、总计划：该工单项目经理也可以；开工/完工/发出：该工序责任人也可以；
  *   本班组自制工序的开工、完工、报工：班组长也可以（target 带 mode、supplierId、leaderAction）。
  */
 export function canDo(me: Me | null | undefined, op: Operation, target: StepTarget = {}): boolean {

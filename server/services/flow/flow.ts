@@ -5,7 +5,7 @@ import { recordFlowEvent } from '../audit/record'
  *   待开工 PENDING ──发出登记（厂外外协）──→ 在外加工 OUT ──返厂──→ 已完成 DONE
  *   待开工 PENDING ──开工（自制/厂内外协）──→ 加工中 IN_PROGRESS ──完工 / 返厂──→ 已完成 DONE
  *
- * 返厂（QMS 报检或手工补登）统一走 recordReturn：第一次返厂就给下一道生成待办，
+ * 返厂（QMS 报检自动匹配或关联）统一走 recordReturn：第一次返厂就给下一道生成待办，
  * 数量全部返回才算完成（方案 4.3 分批返厂）。flow_event 只新增，这里不提供修改和删除。
  */
 import type { FlowEventType, FlowSource, Part, Prisma, RouteStep, StepMode } from '@prisma/client'
@@ -158,8 +158,7 @@ export function startStep(input: ActInput) {
 export interface ReturnInput {
   stepId: string
   qty: number
-  source: FlowSource
-  qmsInspectionId?: string | null
+  qmsInspectionId: string
   actorId?: string | null
   occurredAt: Date
 }
@@ -171,31 +170,23 @@ export interface ReturnResult {
 }
 
 /**
- * 返厂：QMS 报检匹配、人工关联、手工补登共用。调用方负责开事务。
+ * 自动匹配和待确认报检关联共用 QMS 报检号、数量和提交时间。调用方负责开事务。
  * 同一 qmsInspectionId 已记录过时直接返回 duplicate，不做任何改动（幂等）。
  */
 export async function recordReturn(tx: Tx, input: ReturnInput): Promise<ReturnResult> {
   if (input.qty < 0) throw new FlowError('返厂数量不能为负数')
   const step = await lockStep(tx, input.stepId)
-  if (input.qmsInspectionId) {
-    const existing = await tx.flowEvent.findUnique({ where: { qmsInspectionId: input.qmsInspectionId }, select: { id: true } })
-    if (existing) return { duplicate: true, stepDone: false, todoCreated: false }
-  }
+  const existing = await tx.flowEvent.findUnique({ where: { qmsInspectionId: input.qmsInspectionId }, select: { id: true } })
+  if (existing) return { duplicate: true, stepDone: false, todoCreated: false }
   return applyReturn(tx, step, {
-    type: input.qmsInspectionId ? 'RETURN' : 'RETURN_MANUAL',
+    type: 'RETURN',
     qty: input.qty,
-    source: input.source,
-    qmsInspectionId: input.qmsInspectionId ?? null,
+    source: 'QMS_INSPECTION',
+    qmsInspectionId: input.qmsInspectionId,
     actorId: input.actorId ?? null,
     occurredAt: input.occurredAt,
     forceDone: false,
   })
-}
-
-/** 手工补登返厂（漏报兜底），自带事务 */
-export async function manualReturn(input: { stepId: string; qty: number; actorId: string; source: FlowSource }) {
-  if (input.qty <= 0) throw new FlowError('返厂数量必须大于 0')
-  return prisma.$transaction((tx) => recordReturn(tx, { ...input, occurredAt: new Date() }))
 }
 
 export async function returnedQty(tx: Tx, stepId: string) {
@@ -217,7 +208,7 @@ export async function applyReturn(
   tx: Tx,
   step: RouteStep & { part: Part },
   e: {
-    type: FlowEventType
+    type: 'RETURN' | 'FINISH' | 'REPORT'
     qty: number
     source: FlowSource
     qmsInspectionId?: string | null
