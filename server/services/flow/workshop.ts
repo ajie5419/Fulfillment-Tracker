@@ -18,6 +18,7 @@ import { closedWorkOrders } from '../workorder/active'
 import { overdueDays } from './dates'
 import { resolveStepResponsibles } from './responsible'
 import { RETURN_TYPES } from './flow'
+import { loadReturnInspections } from './return-inspections'
 import { loadNames } from './names'
 import { type NotReadyReason, type PrereqState, prereqState, stepReadiness, stuckText } from './readiness'
 
@@ -31,6 +32,7 @@ export interface ProductionFilter {
   supplierId?: string
   /** 只看"我的"：本人负责的，以及本人当班组长的班组的自制工序（生产管理重设计第二批） */
   mine?: { userId: string; teamIds: string[] }
+  inspections?: 'outside' | 'returned'
   visibleWorkOrders?: string[]
   now?: Date
 }
@@ -66,13 +68,14 @@ function woWhere(filter: ProductionFilter): Prisma.PartWhereInput | undefined {
 /** 生产调度的工序行 + 还没排工序的工件数 */
 export async function listProduction(filter: ProductionFilter, actor: Actor) {
   const now = filter.now ?? new Date()
+  const recentSince = new Date(+now - DONE_DAYS * 86_400_000)
   const partWhere = woWhere(filter)
   const steps = await prisma.routeStep.findMany({
     where: {
       ...(filter.supplierId ? { supplierId: filter.supplierId } : {}),
       ...(filter.mine ? { AND: [mineWhere(filter.mine)] } : {}),
       ...(partWhere ? { part: partWhere } : {}),
-      OR: [{ status: { in: ['PENDING', 'IN_PROGRESS', 'OUT', 'BLOCKED'] } }, { status: 'DONE', finishedAt: { gte: new Date(+now - DONE_DAYS * 86_400_000) } }],
+      OR: [{ status: { in: ['PENDING', 'IN_PROGRESS', 'OUT', 'BLOCKED'] } }, { status: 'DONE', finishedAt: { gte: recentSince } }],
     },
     include: { part: { select: { workOrderNumber: true, name: true, quantity: true, drawingNo: true } } },
     orderBy: [{ dueDate: { sort: 'asc', nulls: 'last' } }, { seq: 'asc' }],
@@ -120,11 +123,20 @@ export async function listProduction(filter: ProductionFilter, actor: Actor) {
   const shown = classified.map((c) => c.s)
   // 谁负责（flow/responsible.ts）：没指定负责人、派到班组的由班组长负责，主按钮不再是"指定负责人"
   const responsibles = await resolveStepResponsibles(prisma, shown.map((s) => ({ ...s, workOrderNumber: s.part.workOrderNumber })))
-  const [names, issues] = await Promise.all([
+  const [names, issues, returns] = await Promise.all([
     loadNames({ process: shown.map((s) => s.processId), supplier: shown.map((s) => s.supplierId), user: [...shown.map((s) => s.ownerId), ...responsibles] }),
     openIssuesOfSteps(shown.filter((s) => s.status === 'BLOCKED').map((s) => s.id), actor),
+    loadReturnInspections(classified.filter(({ s, column }) => {
+      if (filter.inspections === 'outside') return s.mode === 'EXTERNAL_OUTSOURCE' && (column === 'out' || s.status === 'BLOCKED')
+      return filter.inspections === 'returned' && s.mode !== 'SELF' && (column === 'done' || s.status === 'BLOCKED')
+    }).map(({ s }) => s.id)),
   ])
   const rows = classified.map(({ s, column, stuck, prereq }, i) => {
+    const returned = returns.get(s.id)
+    // 异常工序即使整批已返回也会保留 BLOCKED，并且可能没有 finishedAt。
+    const fullyReturned = s.mode === 'EXTERNAL_OUTSOURCE' && s.status === 'BLOCKED' && returned && returned.returnedQty >= s.part.quantity
+    const returnedAt = filter.inspections === 'returned' && s.mode !== 'SELF' && (column === 'done' || fullyReturned)
+      ? returned?.lastReturnAt ?? s.finishedAt : null
     const leaderId = s.ownerId ? null : (responsibles[i] ?? null)
     const late = s.status === 'DONE' ? 0 : overdueDays(s.status === 'OUT' && s.promisedReturnDate ? s.promisedReturnDate : s.dueDate, now)
     const startLateDays = s.status === 'PENDING' ? overdueDays(s.planStartDate, now) : 0
@@ -138,7 +150,9 @@ export async function listProduction(filter: ProductionFilter, actor: Actor) {
       partName: s.part.name,
       drawingNo: s.part.drawingNo,
       quantity: s.part.quantity,
-      doneQty: doneQty.get(s.id) ?? 0,
+      doneQty: returned?.returnedQty ?? doneQty.get(s.id) ?? 0,
+      inspectionBatches: returned?.batches ?? [],
+      recentReturnAt: returnedAt && returnedAt >= recentSince ? returnedAt : null,
       processName: names.process.get(s.processId) ?? s.processId,
       mode: s.mode,
       supplierId: s.supplierId,

@@ -243,6 +243,50 @@ describe.skipIf(!DB)('外协主链路', () => {
     expect(await s.match.matchInspection(await report())).toMatchObject({ status: 'unmatched', reason: 'NO_CANDIDATE' })
   })
 
+  it('外协台账和手机按同一批报检展示最新结果，整批返齐的异常仍可在近期返回中查看', async () => {
+    const { listTransit } = await import('../../server/services/flow/transit')
+    const { listProduction } = await import('../../server/services/flow/workshop')
+    const { part, steps: [step] } = await makePart(5)
+    if (!step) throw new Error('缺少测试工序')
+    await send(step.id, 'S-WELD')
+    const transitRow = async () => (await listTransit({ workOrderNumber: WO })).find(r => r.stepId === step.id)
+    const productionRow = async (inspections: 'returned' | 'outside') =>
+      (await listProduction({ workOrderNumber: WO, inspections }, { userId: 'u-pm', isAdmin: true })).rows.find(r => r.stepId === step.id)
+    expect((await transitRow())?.inspectionBatches).toEqual([])
+
+    await db.flowEvent.create({ data: { stepId: step.id, type: 'RETURN_MANUAL', source: 'PC', qty: 1, occurredAt: new Date() } })
+    const newBatch = async (quantity: number) => {
+      const id = await inspect({ partId: part.qmsPartId, quantity, submittedAt: new Date() })
+      expect((await s.match.matchInspection(id)).status).toBe('matched')
+      return id
+    }
+    const first = await newBatch(2)
+    const second = await newBatch(1)
+    expect((await transitRow())?.inspectionBatches).toEqual(expect.arrayContaining([
+      expect.objectContaining({ requestNo: first, status: 'PENDING', quantity: 2 }),
+      expect.objectContaining({ requestNo: null, status: 'UNLINKED', quantity: 1 }),
+    ]))
+    await db.qmsInspection.update({ where: { id: first }, data: { status: 'INSPECTING', inspectionResult: 'FAIL', unqualifiedQuantity: 1 } })
+    await db.qmsInspection.update({ where: { id: second }, data: { status: 'CLOSED' } })
+    const row = await transitRow()
+    expect(row?.returnedQty).toBe(4)
+    expect(row?.inspectionBatches).toHaveLength(3)
+    expect(row?.inspectionBatches).toEqual(expect.arrayContaining([
+      expect.objectContaining({ requestNo: first, status: 'FAILED', quantity: 2, failedQty: 1 }),
+      expect.objectContaining({ requestNo: second, status: 'PASSED', quantity: 1 }),
+    ]))
+    expect((await productionRow('outside'))?.inspectionBatches).toEqual(row?.inspectionBatches)
+    expect(await listTransit({ workOrderNumber: WO, visibleWorkOrders: [] })).toEqual([])
+
+    await db.$transaction(tx => s.flow.blockStep(tx, step.id))
+    await newBatch(1)
+    expect(await transitRow()).toBeUndefined()
+    expect(await productionRow('returned')).toMatchObject({ status: 'BLOCKED', doneQty: 5, recentReturnAt: expect.any(Date) })
+    await db.qmsInspection.update({ where: { id: first }, data: { status: 'CLOSED', inspectionResult: 'PASS', linkedIssueNo: 'ZL1' } })
+    expect((await productionRow('returned'))?.inspectionBatches.find(b => b.requestNo === first))
+      .toMatchObject({ status: 'PASSED', quantity: 2, failedQty: null })
+  })
+
   it('对不上的进入待确认，人工关联后效果与自动匹配相同', async () => {
     const { part, steps } = await makePart()
     const [weld, paint] = steps
