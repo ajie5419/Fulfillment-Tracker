@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.0](https://github.com/ajie5419/Fulfillment-Tracker/compare/fulfillment-v0.1.1...fulfillment-v0.2.0) (2026-12-04)
+
+
+### Features
+
+* **outsource:** 在外协台账按批次显示检验状态 ([#102](https://github.com/ajie5419/Fulfillment-Tracker/issues/102)) ([e44aee5](https://github.com/ajie5419/Fulfillment-Tracker/commit/e44aee5d3920a9e9c5e12395989a6d4cfe7862f9))
+* **production:** 按产品与套号调度工序并跟踪外协返厂 ([#99](https://github.com/ajie5419/Fulfillment-Tracker/issues/99)) ([a05eb46](https://github.com/ajie5419/Fulfillment-Tracker/commit/a05eb46c751efa0b1b3612d786c87b02481333d8))
+* **ui:** 更新后弹窗并在确认时刷新页面 ([#97](https://github.com/ajie5419/Fulfillment-Tracker/issues/97)) ([75371c3](https://github.com/ajie5419/Fulfillment-Tracker/commit/75371c3e910e33972c5007d5fe0aa62e8d72800b))
+
+
+### Bug Fixes
+
+* **outsource:** 按 QMS 报检自动登记外协返厂 ([#100](https://github.com/ajie5419/Fulfillment-Tracker/issues/100)) ([c7a797b](https://github.com/ajie5419/Fulfillment-Tracker/commit/c7a797b2ee50d5f2a30558ddc33a463d9731db66))
+
 ## [0.1.1](https://github.com/ajie5419/Fulfillment-Tracker/compare/fulfillment-v0.1.0...fulfillment-v0.1.1) (2026-12-03)
 
 
