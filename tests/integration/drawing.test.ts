@@ -4,7 +4,6 @@
  * 发放单作废回退、客户确认节点、取消 / 改关联工件、W7 判定与升级阶梯（不转异常）、列表筛选与截断前排序、设计负荷、看板。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -58,7 +57,6 @@ describe.skipIf(!DB)('设计任务（R11）', () => {
   }
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     s = {
       steps: await import('../../server/services/flow/steps'),

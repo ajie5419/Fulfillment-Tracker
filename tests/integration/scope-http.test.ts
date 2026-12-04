@@ -4,7 +4,7 @@ import { readApiBody } from '../helpers/api-response'
  * 证明 canSee 收紧后项目经理看不到别人的工单（列表不含、详情 403），以及上传的魔数校验、大小限制、读取权限。
  * 运行：pnpm build && TEST_DATABASE_URL=mysql://… pnpm test:integration
  */
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
@@ -78,7 +78,6 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
 
   beforeAll(async () => {
     if (!existsSync(SERVER_ENTRY)) throw new Error('先运行 pnpm build')
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     db = new PrismaClient({ datasourceUrl: DB })
     uploadDir = await mkdtemp(join(tmpdir(), 'ft-http-uploads-'))
     const now = new Date()

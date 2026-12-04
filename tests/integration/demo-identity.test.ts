@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { PrismaClient } from '@prisma/client'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -13,7 +12,6 @@ describe.skipIf(!DB)('isolated demo identity and missing plan delivery', () => {
   let plan: typeof import('../../server/services/plan/plan')
   const wo = 'DEMO-IDENTITY-TEST'
   beforeAll(async () => {
-    execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     db = (await import('../../server/utils/prisma')).prisma
     repair = (await import('../../server/services/dev/repair-isolated-demo')).repairIsolatedDemo

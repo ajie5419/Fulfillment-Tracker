@@ -1,5 +1,4 @@
 /** 真实 MySQL 验证四类列表：稳定排序、总数、分页后集合等于全量；本批仅编写不运行。 */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -22,7 +21,6 @@ describe.skipIf(!DB)('数据库分页一致性', () => {
     await db.qmsWorkOrder.deleteMany({ where: { workOrderNumber: { in: visible } } })
   }
   beforeAll(async () => {
-    execFileSync('./node_modules/.bin/prisma', ['migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     db = (await import('../../server/utils/prisma')).prisma
     releases = await import('../../server/services/releases/queries')

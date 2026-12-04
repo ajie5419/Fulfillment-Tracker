@@ -5,7 +5,6 @@
  *   第一道的待办与生产调度同一条规则（readiness.ts firstStepTodoReady）：缺料缺图、等变更时不发，齐了再发。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { recordInspectionReturn } from '../helpers/inspection-return'
@@ -36,7 +35,6 @@ describe.skipIf(!DB)('班组长（生产管理重设计第二批）', () => {
   const day = (d: string) => new Date(`${d}T00:00:00.000Z`)
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     s = {
       steps: await import('../../server/services/flow/steps'),

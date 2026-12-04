@@ -4,7 +4,6 @@
  * 列表视图与统计；设计任务列表、总计划节点上带出料单 / 工艺状态。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -52,7 +51,6 @@ describe.skipIf(!DB)('工艺模块（料单、工艺）', () => {
   }
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     s = {
       steps: await import('../../server/services/flow/steps'),

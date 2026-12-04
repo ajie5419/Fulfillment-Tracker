@@ -2,7 +2,6 @@
  * 生产管理补全（10-26）：派工到班组、部分完工 / 报废转异常、应开工日（待办截止日）、外协随件发料。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -26,7 +25,6 @@ describe.skipIf(!DB)('生产管理补全', () => {
   const day = (d: string) => new Date(`${d}T00:00:00.000Z`)
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     s = {
       steps: await import('../../server/services/flow/steps'),

@@ -41,10 +41,7 @@ jobs:
         run: pnpm typecheck
 
       - name: Unit tests
-        run: pnpm test
-
-      - name: Build
-        run: pnpm build
+        run: pnpm test --fileParallelism --maxWorkers=2
 
   integration:
     name: MySQL integration tests
@@ -78,14 +75,9 @@ jobs:
           cache: pnpm
       - name: Install
         run: pnpm install --frozen-lockfile
+      # HTTP 集成用例直接启动本次构建；此必需 job 同时验证应用能在无数据库配置时构建。
       - name: Build
-        env:
-          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
         run: pnpm build
-      - name: Deploy test schema
-        env:
-          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
-        run: pnpm exec prisma migrate deploy
       - name: Integration tests
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}

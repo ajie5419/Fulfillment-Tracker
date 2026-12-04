@@ -2,7 +2,6 @@
  * 第二批（10-26 借鉴 ERPNext 页面交互）：留言 @人、全局搜索、车间看板、工件时间线和关联记录数。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -29,7 +28,6 @@ describe.skipIf(!DB)('留言、搜索、车间看板、时间线', () => {
   const day = (d: string) => new Date(`${d}T00:00:00.000Z`)
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     s = {
       steps: await import('../../server/services/flow/steps'),

@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -11,7 +10,6 @@ describe.skipIf(!DB)('采购计划下发集成', () => {
   let purchases: typeof import('../../server/services/purchases/purchases')
   let todos: typeof import('../../server/services/flow/todos')
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     db = (await import('../../server/utils/prisma')).prisma
     plans = await import('../../server/services/purchases/plans')

@@ -2,7 +2,6 @@
  * 在真实 MySQL 上核对月卡、周明细和工作台的合同交期口径，以及独立的计划日、实际完成日。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
@@ -27,7 +26,6 @@ describe.skipIf(!DB)('项目日历', () => {
   }
 
   beforeAll(async () => {
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
     cal = await import('../../server/services/calendar/calendar')
     plan = await import('../../server/services/plan/plan')

@@ -3,7 +3,7 @@ import { readApiBody } from '../helpers/api-response'
  * 登录走通（R1 验收，A1 登录部分）：真实构建产物 + 真实 MySQL + 模拟身份桥。
  * 运行：pnpm build && TEST_DATABASE_URL=mysql://… pnpm test:integration
  */
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { PrismaClient } from '@prisma/client'
@@ -48,8 +48,6 @@ describe.skipIf(!DB)('身份桥登录走通', () => {
 
   beforeAll(async () => {
     if (!existsSync(SERVER_ENTRY)) throw new Error('先运行 pnpm build')
-    // 专用测试库：建表到最新迁移，再清空会话表
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     db = new PrismaClient({ datasourceUrl: DB })
     await db.session.deleteMany()
     await db.loginAttempt.deleteMany()

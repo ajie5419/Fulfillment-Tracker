@@ -2,7 +2,6 @@
  * 外协主链路（R3）：真实 MySQL 上直接调用服务层。
  * 运行：TEST_DATABASE_URL=mysql://…/fulfillment_test pnpm test:integration
  */
-import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import type { PrismaClient, StepMode } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -27,8 +26,6 @@ describe.skipIf(!DB)('外协主链路', () => {
   const day = (d: string) => new Date(`${d}T00:00:00.000Z`)
 
   beforeAll(async () => {
-    // 专用测试库：建表到最新迁移，再清空本测试用到的表
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB // 服务层用 server/utils/prisma 的全局客户端
     s = {
       steps: await import('../../server/services/flow/steps'),
