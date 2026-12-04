@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { recordInspectionReturn } from '../helpers/inspection-return'
 import { getTestDatabaseUrl } from '../helpers/test-database'
 
 const DB = getTestDatabaseUrl(process.env.TEST_DATABASE_URL)
@@ -131,11 +132,11 @@ describe.skipIf(!DB)('预警与提醒', () => {
   const today = () => new Date(`${s.rules.shanghaiDay(new Date())}T00:00:00.000Z`)
   const send = (stepId: string, promisedReturnDate = new Date(+today() + 7 * DAY)) =>
     s.flow.sendStep({ stepId, promisedReturnDate, actorId: 'u-out', source: 'MOBILE' })
-  /** 组焊发出并补登返厂 → 涂装生成"安排发出"待办，返回待办创建时间（W2 计时起点） */
+  /** 组焊发出并报检返厂 → 涂装生成"安排发出"待办，返回待办创建时间（W2 计时起点） */
   async function weldReturned() {
     const p = await makePart()
     await send(p.weld.id)
-    await s.flow.manualReturn({ stepId: p.weld.id, qty: 1, actorId: 'u-out', source: 'MOBILE' })
+    await recordInspectionReturn(db, p.weld.id, 1, 'u-out')
     const todo = await db.todo.findFirstOrThrow({ where: { refType: 'step', refId: p.paint.id, status: 'OPEN' } })
     return { ...p, t0: todo.createdAt }
   }
@@ -211,7 +212,7 @@ describe.skipIf(!DB)('预警与提醒', () => {
     expect((await db.alert.findFirstOrThrow({ where: { rule: 'W2', refId: paint.id } })).status).toBe('CLEARED')
   })
 
-  it('W3 漏报兜底（A5）：超期 1 天黄，补登返厂后消除；要求完成日已过直接红', async () => {
+  it('W3 漏报兜底（A5）：超期 1 天黄，报检返厂后消除；要求完成日已过直接红', async () => {
     const { weld } = await makePart()
     await send(weld.id, today()) // 今天到期
     const key = `W3:step:${weld.id}`
@@ -233,9 +234,9 @@ describe.skipIf(!DB)('预警与提醒', () => {
     // 我的提醒：电脑端外协"在外"、手机"生产"在外，都定位到这道
     expect((await s.reminders.listReminders('u-out')).items.find((i) => i.alertId === alert!.id)).toMatchObject({ link: `/outsource?tab=out&wo=${WO}&step=${weld.id}`, mobileLink: `/m/work?seg=out&wo=${WO}&stepId=${weld.id}` })
 
-    await s.flow.manualReturn({ stepId: weld.id, qty: 1, actorId: 'u-out', source: 'MOBILE' })
+    await recordInspectionReturn(db, weld.id, 1, 'u-out')
     expect((await alertOf(key))[0]).toMatchObject({ status: 'CLEARED', activeKey: null })
-    expect(await db.flowEvent.count({ where: { stepId: weld.id, type: 'RETURN_MANUAL' } })).toBe(1) // 记一次漏报（补登）
+    expect(await db.flowEvent.count({ where: { stepId: weld.id, type: 'RETURN', source: 'QMS_INSPECTION' } })).toBe(1) // 自动记录一次报检返厂
     await s.scan.scanRules(at(now, 5 * DAY))
     expect(await db.alert.count({ where: { refId: weld.id, status: 'ACTIVE' } })).toBe(0)
 

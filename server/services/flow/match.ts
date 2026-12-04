@@ -1,7 +1,7 @@
 /**
  * QMS 返厂报检 → 工件步骤 匹配（方案第 2 节匹配键）。
  *
- * 候选：报检的任一工单（主工单 + 关联工单 workOrderNumbers）下、状态为 在外加工/加工中 的外协步骤（厂内外协、厂外外协）。
+ * 候选：报检的任一工单（主工单 + 关联工单 workOrderNumbers）下、状态为 在外加工/加工中 的外协步骤，以及异常期间仍有工件在外的厂外工序。
  * 匹配键：有物料 ID 时用 物料 ID；没有时用 物料名称（去首尾空格）+ 工序（ID，或 ID 为空时比工序名称）。
  * 报检带外协单位时，步骤的外协单位也必须相同：优先 supplierId；没有 supplierId 而有 teamId（厂内外协班组）时
  * 用 teamId（qms_supplier 里 kind = TEAM 的同一 id）。
@@ -17,7 +17,8 @@ import { alertKey } from '../alerts/rules'
 import { isIncomingInspection } from '../purchases/constants'
 import { FlowError } from './errors'
 import { inspectionSupplierId, inspectionWorkOrders } from './inspection'
-import { recordReturn } from './flow'
+import { recordReturn, RETURN_TYPES } from './flow'
+import { isOutside } from '../../../shared/production'
 import { loadNames } from './names'
 
 export { inspectionSupplierId, inspectionWorkOrders }
@@ -36,7 +37,15 @@ export interface CandidateStep {
   supplierId: string | null
   /** qms_process.name */
   processName: string
-  part: { workOrderNumber: string; name: string; qmsPartId: string | null }
+  startedAt: Date | null
+  doneQty: number
+  part: { quantity: number; workOrderNumber: string; name: string; qmsPartId: string | null }
+}
+
+function acceptsInspection(step: CandidateStep) {
+  return OUTSOURCE_MODES.includes(step.mode) && (
+    ACTIVE_STATUSES.includes(step.status) || isOutside({ ...step, quantity: step.part.quantity })
+  )
 }
 
 /** 纯函数：从给定步骤里挑出与报检对得上的 */
@@ -47,7 +56,7 @@ export function findCandidates<T extends CandidateStep>(inspection: InspectionKe
   const supplierId = inspectionSupplierId(inspection)
   return steps.filter((s) => {
     if (!workOrders.includes(s.part.workOrderNumber)) return false
-    if (!ACTIVE_STATUSES.includes(s.status) || !OUTSOURCE_MODES.includes(s.mode)) return false
+    if (!acceptsInspection(s)) return false
     if (inspection.partId) {
       if (s.part.qmsPartId !== inspection.partId) return false
     } else {
@@ -75,16 +84,26 @@ export interface CandidateView {
 /** 这些工单下所有在外加工/加工中的外协步骤，带名称 */
 async function activeOutsourceSteps(tx: Prisma.TransactionClient | typeof prisma, workOrderNumbers: string[]) {
   const steps = await tx.routeStep.findMany({
-    where: { status: { in: ACTIVE_STATUSES }, mode: { in: OUTSOURCE_MODES }, part: { workOrderNumber: { in: workOrderNumbers } } },
-    include: { part: { select: { id: true, workOrderNumber: true, name: true, qmsPartId: true } } },
+    where: {
+      mode: { in: OUTSOURCE_MODES },
+      part: { workOrderNumber: { in: workOrderNumbers } },
+      OR: [{ status: { in: ACTIVE_STATUSES } }, { mode: 'EXTERNAL_OUTSOURCE', status: 'BLOCKED', startedAt: { not: null } }],
+    },
+    include: { part: { select: { id: true, workOrderNumber: true, name: true, qmsPartId: true, quantity: true } } },
     orderBy: [{ part: { workOrderNumber: 'asc' } }, { partId: 'asc' }, { seq: 'asc' }],
   })
   const names = await loadNames({ process: steps.map((s) => s.processId), supplier: steps.map((s) => s.supplierId) })
+  const blockedIds = steps.filter(s => s.status === 'BLOCKED').map(s => s.id)
+  const sums = blockedIds.length ? await tx.flowEvent.groupBy({
+    by: ['stepId'], where: { stepId: { in: blockedIds }, type: { in: RETURN_TYPES } }, _sum: { qty: true },
+  }) : []
+  const returned = new Map(sums.map(s => [s.stepId, s._sum.qty ?? 0]))
   return steps.map((s) => ({
     ...s,
+    doneQty: returned.get(s.id) ?? 0,
     processName: names.process.get(s.processId) ?? '',
     supplierName: s.supplierId ? (names.supplier.get(s.supplierId) ?? s.supplierId) : null,
-  }))
+  })).filter(acceptsInspection)
 }
 
 const toView = (s: Awaited<ReturnType<typeof activeOutsourceSteps>>[number]): CandidateView => ({
@@ -138,7 +157,6 @@ export async function matchInspection(inspectionId: string, lease?: LeaseGuard):
         const r = await recordReturn(tx, {
           stepId: matchedStep.id,
           qty: ins.quantity,
-          source: 'QMS_INSPECTION',
           qmsInspectionId: ins.id,
           actorId: ins.reporterId,
           occurredAt: ins.submittedAt,
@@ -248,7 +266,6 @@ export async function resolveUnmatched(id: string, stepId: string, actorId: stri
     const r = await recordReturn(tx, {
       stepId,
       qty: ins.quantity,
-      source: 'QMS_INSPECTION',
       qmsInspectionId: ins.id,
       actorId,
       occurredAt: ins.submittedAt,

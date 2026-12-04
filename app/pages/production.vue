@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 生产调度（生产管理重设计第一批，zhao 10-26 确认）：生产经理、班组每天来这里——跨工单看今天该开工的、在做的、超期的、卡住的，
- * 每行一个随状态变的主按钮（指定负责人 / 开工 / 发出 / 完工 / 登记返厂），不用再进工件页找按钮。
+ * 每行一个随状态变的主按钮（指定负责人 / 开工 / 发出 / 完工），不用再进工件页找按钮。
  *   列表视图：按页签（可以开工 / 进行中 / 已超期 / 卡住 / 近 7 天完成）；看板视图：原"车间看板"五列，卡片上同样有主按钮。
  *   "可以开工"口径与工作台待办一致（server/services/flow/readiness.ts）。点工件名打开工件抽屉。
  * 地址栏：?tab= ?view=board ?wo= ?supplierId= ?mine=1；旧地址 /workshop 跳到这里的看板视图。
@@ -193,7 +193,7 @@ const EMPTY_TEXT: Record<ProductionTab, string> = { ready: '没有可以开工�
 
     <UiSectionCard tray>
       <template #title>
-        <span class="ft-title">工序队列 <UiHelpTip>跨工单看工序，每行一个主按钮：没有负责人先"指定负责人"；可以开工的自制 / 厂内外协点"开工"，厂外外协点"发出"；加工中点"完工"（可部分完工、报废）；在外的 QMS 漏报检时点"登记返厂"。"可以开工"= 上一道已完成或已有部分返回；第一道还要求挂着的关键物料都到货、设计任务都完成。排工序、改日期到"工序编排"。</UiHelpTip></span>
+        <span class="ft-title">工序队列 <UiHelpTip>跨工单看工序，每行一个主按钮：没有负责人先"指定负责人"；可以开工的自制 / 厂内外协点"开工"，厂外外协点"发出"；加工中点"完工"（可部分完工、报废）；厂外工件在 QMS 报检后自动累计返厂数量。"可以开工"= 上一道已完成或已有部分返回；第一道还要求挂着的关键物料都到货、设计任务都完成。排工序、改日期到"工序编排"。</UiHelpTip></span>
       </template>
       <template #extra>
         <a-segmented v-if="filter.view === 'list'" v-model:value="filter.tab" class="tabs-seg" :options="tabOptions" />

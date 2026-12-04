@@ -83,7 +83,7 @@ describe('生产调度主按钮：班组长', () => {
     expect(leaderAction('start')).toBe(true)
     expect(leaderAction('finish')).toBe(true)
     expect(leaderAction('send')).toBe(false)
-    expect(leaderAction('return')).toBe(false)
+    expect(primaryAction({ ...ready, column: 'out', status: 'OUT', mode: 'EXTERNAL_OUTSOURCE', leaderId: 'lead' })).toBeNull()
     expect(leaderAction('assign')).toBe(false)
   })
 })

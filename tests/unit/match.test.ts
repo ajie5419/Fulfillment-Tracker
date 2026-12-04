@@ -8,12 +8,14 @@ function step(id: string, over: Partial<Omit<CandidateStep, 'part'>> & { part?: 
   return {
     id,
     status: 'OUT',
+    startedAt: new Date('2026-10-01'),
+    doneQty: 0,
     mode: 'EXTERNAL_OUTSOURCE',
     processId: 'P-WELD',
     processName: '组焊',
     supplierId: 'S-1',
     ...rest,
-    part: { workOrderNumber: WO, name: '主梁结构件', qmsPartId: 'BOM-1', ...part },
+    part: { quantity: 2, workOrderNumber: WO, name: '主梁结构件', qmsPartId: 'BOM-1', ...part },
   }
 }
 
@@ -58,6 +60,16 @@ describe('findCandidates', () => {
       step('in-plant', { mode: 'IN_PLANT_OUTSOURCE', status: 'IN_PROGRESS' }),
     ]
     expect(ids(findCandidates(inspection({ partId: 'BOM-1' }), steps))).toEqual(['in-plant'])
+  })
+
+  it('异常工序只有已发出且尚有余件在外时继续匹配', () => {
+    const steps = [
+      step('partial', { status: 'BLOCKED', doneQty: 1 }),
+      step('returned', { status: 'BLOCKED', doneQty: 2 }),
+      step('unsent', { status: 'BLOCKED', startedAt: null }),
+      step('in-plant', { status: 'BLOCKED', mode: 'IN_PLANT_OUTSOURCE' }),
+    ]
+    expect(ids(findCandidates(inspection(), steps))).toEqual(['partial'])
   })
 
   it('零个候选', () => {

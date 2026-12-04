@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { recordInspectionReturn } from '../helpers/inspection-return'
 import { getTestDatabaseUrl } from '../helpers/test-database'
 
 const DB = getTestDatabaseUrl(process.env.TEST_DATABASE_URL)
@@ -457,7 +458,7 @@ describe.skipIf(!DB)('异常闭环与看板', () => {
     const last = await s.steps.addStep(part.id, { processId: 'P-PAINT', mode: 'EXTERNAL_OUTSOURCE', supplierId: 'S-PAINT' }, 'u-out')
     const state = async () => (await db.part.findUniqueOrThrow({ where: { id: part.id } })).status
     await send(last.id)
-    await s.flow.manualReturn({ stepId: last.id, qty: 2, actorId: 'u-out', source: 'PC' })
+    await recordInspectionReturn(db, last.id, 2, 'u-out')
     expect(await state()).toBe('ACTIVE')
     await s.steps.deleteStep(first.id)
     expect(await state()).toBe('DONE')
@@ -474,7 +475,7 @@ describe.skipIf(!DB)('异常闭环与看板', () => {
   it('红色自动转异常（A4）：同事务生成异常、预警已转异常；不再重复生成预警、不再通知', async () => {
     const p = await makePart()
     await send(p.weld.id)
-    await s.flow.manualReturn({ stepId: p.weld.id, qty: 2, actorId: 'u-out', source: 'MOBILE' })
+    await recordInspectionReturn(db, p.weld.id, 2, 'u-out')
     const t0 = (await db.todo.findFirstOrThrow({ where: { refType: 'step', refId: p.paint.id, status: 'OPEN' } })).createdAt
     const key = `W2:step:${p.paint.id}`
     await s.scan.scanRules(at(t0, 2 * DAY))
@@ -501,7 +502,7 @@ describe.skipIf(!DB)('异常闭环与看板', () => {
     const q = await makePart()
     for (const st of [q.weld, q.paint]) {
       await send(st.id)
-      await s.flow.manualReturn({ stepId: st.id, qty: 2, actorId: 'u-out', source: 'MOBILE' })
+      await recordInspectionReturn(db, st.id, 2, 'u-out')
     }
     const t1 = (await db.todo.findFirstOrThrow({ where: { refType: 'step', refId: q.assy.id, status: 'OPEN' } })).createdAt
     await s.scan.scanRules(at(t1, 4 * DAY))
@@ -513,7 +514,7 @@ describe.skipIf(!DB)('异常闭环与看板', () => {
     const { FlowForbidden } = await import('../../server/services/flow/errors')
     const p = await makePart()
     await send(p.weld.id)
-    await s.flow.manualReturn({ stepId: p.weld.id, qty: 2, actorId: 'u-out', source: 'MOBILE' })
+    await recordInspectionReturn(db, p.weld.id, 2, 'u-out')
     const t0 = (await db.todo.findFirstOrThrow({ where: { refType: 'step', refId: p.paint.id, status: 'OPEN' } })).createdAt
     await s.scan.scanRules(at(t0, 2 * DAY))
     const alert = await db.alert.findUniqueOrThrow({ where: { activeKey: `W2:step:${p.paint.id}` } })
@@ -545,7 +546,7 @@ describe.skipIf(!DB)('异常闭环与看板', () => {
     // 红色不能手动转（会自动转）；W4 不能转
     const p2 = await makePart()
     await send(p2.weld.id)
-    await s.flow.manualReturn({ stepId: p2.weld.id, qty: 2, actorId: 'u-out', source: 'MOBILE' })
+    await recordInspectionReturn(db, p2.weld.id, 2, 'u-out')
     const t2 = (await db.todo.findFirstOrThrow({ where: { refType: 'step', refId: p2.paint.id, status: 'OPEN' } })).createdAt
     await s.scan.scanRules(at(t2, 4 * DAY))
     const red = await db.alert.findUniqueOrThrow({ where: { activeKey: `W2:step:${p2.paint.id}` } })
