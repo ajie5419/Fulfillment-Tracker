@@ -32,11 +32,17 @@ describe.skipIf(!url)('项目总览目录', () => {
     for (const i of [0, 107, 108]) {
       const workOrderNumber = nos[i]!
       await db.workOrderPlan.create({ data: { workOrderNumber, status: i === 0 ? 'DRAFT' : 'PUBLISHED' } })
-      await db.planNode.create({ data: { workOrderNumber, seq: 1, name: '发运', dept: 'PROJECT', planDate: new Date('2040-05-22') } })
+      if (i === 108) {
+        // 按主线顺序建 3 个节点（1 个已完成、2 个未完成，末节点发运仍晚 6 天），验证图表跨页汇总与未完成降序排序
+        await db.planNode.createMany({ data: [
+          { workOrderNumber, seq: 1, name: '备料', dept: 'PURCHASE', planDate: new Date('2040-05-10'), manualDoneAt: now, actualDate: new Date('2040-04-30') },
+          { workOrderNumber, seq: 2, name: '组装', dept: 'PRODUCTION', planDate: new Date('2040-05-18') },
+          { workOrderNumber, seq: 3, name: '发运', dept: 'PROJECT', planDate: new Date('2040-05-22') },
+        ] })
+      } else {
+        await db.planNode.create({ data: { workOrderNumber, seq: 1, name: '发运', dept: 'PROJECT', planDate: new Date('2040-05-22') } })
+      }
     }
-    // 给 nos[108] 再补一个未完成节点和一个已完成节点，验证图表跨页汇总与未完成降序排序
-    await db.planNode.create({ data: { workOrderNumber: nos[108]!, seq: 2, name: '组装', dept: 'PRODUCTION', planDate: new Date('2040-05-21') } })
-    await db.planNode.create({ data: { workOrderNumber: nos[108]!, seq: 3, name: '备料', dept: 'PURCHASE', planDate: new Date('2040-05-10'), manualDoneAt: now, actualDate: new Date('2040-04-30') } })
   })
   afterAll(async () => { if (db) { await clean(); await db.$disconnect() } })
   it('分页不漏单并在服务端组合搜索、交期和负责人范围', async () => {
