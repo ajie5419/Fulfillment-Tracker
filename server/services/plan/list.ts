@@ -1,3 +1,4 @@
+import { buildBoardCharts, type BoardProjectChartInput } from '../../../shared/board-charts'
 import { DELIVERY_HORIZON_DAYS, type DeliveryFilter } from '../../../shared/board-directory'
 import { addDays, parseDay } from '../../../shared/dates'
 import { MAX_PAGE_SIZE, paginationSchema, type PageInput, type PageResult } from '../../../shared/pagination'
@@ -116,32 +117,74 @@ export async function listBoardDirectory(scope: string[] | undefined, ctx: RoleC
       ...(delivery === 'soon' ? [{ deliveryDate: { gte: parseDay(today), lt: parseDay(addDays(until, 1)) } }] : []),
     ],
   }
-  const slice = (skip: number, take: number) => planRows(scope, ctx, now, { where, paging: { skip, take } })
   const offset = (page - 1) * pageSize
   let total = 0
-  let matches: Awaited<ReturnType<typeof planRows>>['rows'] = []
+  const rows: {
+    workOrderNumber: string
+    projectName: string | null
+    customerName: string
+    delayDays: number | null
+    expectedDelivery: string | null
+    status: PlanListStatus
+    review: boolean
+    dueSoon: boolean
+  }[] = []
+  const chartInputs: BoardProjectChartInput[] = []
   const available = await prisma.qmsWorkOrder.count({ where: base })
-  if (delivery === 'late') {
-    // Forecasts depend on the whole plan. Filter completed forecasts before paginating matches.
-    for (let skip = 0; ; skip += MAX_PAGE_SIZE) {
-      const batch = await slice(skip, MAX_PAGE_SIZE)
-      for (const row of batch.rows) {
-        if ((row.delayDays ?? 0) <= 0) continue
-        if (total >= offset && matches.length < pageSize) matches.push(row)
-        total++
+
+  // Forecasts and chart aggregations depend on the full filtered work-order set; stream in bounded batches.
+  for (let skip = 0; ; skip += MAX_PAGE_SIZE) {
+    const batch = await prisma.qmsWorkOrder.findMany({
+      where,
+      orderBy: [{ deliveryDate: 'asc' }, { workOrderNumber: 'asc' }],
+      skip,
+      take: MAX_PAGE_SIZE,
+      select: { workOrderNumber: true, projectName: true, customerName: true, deliveryDate: true },
+    })
+    if (!batch.length) break
+    const plans = await loadPlans({ workOrderNumbers: batch.map((w) => w.workOrderNumber) }, now)
+    for (const w of batch) {
+      const wo = w.workOrderNumber
+      const plan = plans.get(wo)
+      const nodes = plan?.nodes ?? []
+      const est = plan?.forecast.nodes ?? []
+      const status: PlanListStatus = !plan?.status || !nodes.length ? 'NONE' : plan.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT'
+      const published = status === 'PUBLISHED'
+      const delayDays = published ? (plan?.forecast.deliveryDelayDays ?? null) : null
+      if (delivery === 'late' && (delayDays ?? 0) <= 0) continue
+      const rowPage = Math.floor(total / pageSize) + 1
+      chartInputs.push({
+        workOrderNumber: wo,
+        projectName: w.projectName,
+        published,
+        page: rowPage,
+        nodes: est.map((e) => ({
+          childCount: e.children.length,
+          taskCount: e.taskCount,
+          done: e.done,
+          source: e.source,
+          upstream: e.upstream,
+          dateConflict: e.dateConflict,
+        })),
+      })
+      if (total >= offset && rows.length < pageSize) {
+        const deliveryDate = dateFieldDay(w.deliveryDate)
+        const dateConflicts = plan?.forecast.dateConflicts ?? []
+        rows.push({
+          workOrderNumber: wo,
+          projectName: w.projectName,
+          customerName: w.customerName,
+          delayDays,
+          expectedDelivery: published ? (plan?.forecast.expectedDelivery ?? null) : null,
+          status,
+          review: published && dateConflicts.length > 0,
+          dueSoon: deliveryDate >= today && deliveryDate <= until,
+        })
       }
-      if (batch.rows.length < MAX_PAGE_SIZE) break
+      total++
     }
-  } else {
-    const [result, count] = await Promise.all([slice(offset, pageSize),
-      q || options.mine === '1' || delivery === 'soon' ? prisma.qmsWorkOrder.count({ where }) : available])
-    total = count
-    matches = result.rows
+    if (batch.length < MAX_PAGE_SIZE) break
   }
-  const rows = matches.map(({ workOrderNumber, projectName, customerName, deliveryDate, delayDays, expectedDelivery, dateConflicts, status }) => ({
-    workOrderNumber, projectName, customerName, delayDays, expectedDelivery, status,
-    review: status === 'PUBLISHED' && dateConflicts.length > 0,
-    dueSoon: deliveryDate >= today && deliveryDate <= until,
-  }))
-  return { rows, page, pageSize, total, available }
+
+  return { rows, page, pageSize, total, available, charts: buildBoardCharts(chartInputs) }
 }

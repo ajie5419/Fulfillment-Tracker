@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { computed, ref } from 'vue'
+import * as boardCharts from '../../shared/board-charts'
 import * as dates from '../../shared/dates'
 import * as plan from '../../shared/plan'
 import * as status from '../../shared/status'
@@ -21,7 +22,7 @@ it('真实节点层级只自动展开源头所在的分支，并显示原业务�
   vi.stubGlobal('computed', computed)
   vi.stubGlobal('useApiFetch', () => ({ data: ref({ workOrder: {}, plan: { status: 'PUBLISHED' }, dateConflicts: [], nodes }), error: ref(null), refresh: vi.fn() }))
   const branch = loadComponent('app/components/BoardPlanBranch.vue', { '#shared/status': status })
-  const component = loadComponent('app/components/BoardOrderPlan.vue', { '#shared/dates': dates, '#shared/plan': plan, '#shared/status': status })
+  const component = loadComponent('app/components/BoardOrderPlan.vue', { '#shared/board-charts': boardCharts, '#shared/dates': dates, '#shared/plan': plan, '#shared/status': status })
   const wrapper = mount(component, { props: { wo: 'WO-1' }, global: {
     components: { BoardPlanBranch: branch },
     stubs: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } },

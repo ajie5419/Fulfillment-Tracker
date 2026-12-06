@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { RouteLocationRaw } from 'vue-router'
+import type { BoardProjectUnfinishedItem } from '#shared/board-charts'
 import { DELIVERY_HORIZON_DAYS, DIRECTORY_PAGE_SIZE, DIRECTORY_SEARCH_LIMIT, type DeliveryFilter } from '#shared/board-directory'
 import { PLAN_STATUS_TEXT } from '#shared/plan'
 
@@ -55,6 +57,19 @@ function select(wo: string) {
   const query = { ...route.query, wo, edge: undefined, dir: undefined }
   return props.mobile && !detailOpen.value ? router.push({ query }) : router.replace({ query })
 }
+function projectLink(item: BoardProjectUnfinishedItem): RouteLocationRaw {
+  return {
+    path: route.path,
+    query: {
+      ...route.query,
+      p: item.page > 1 ? String(item.page) : undefined,
+      wo: item.workOrderNumber,
+      edge: undefined,
+      dir: undefined,
+    },
+    hash: route.hash,
+  }
+}
 watch([ready, pages], () => {
   if (ready.value && params.value.page > Math.max(1, pages.value)) void turn(Math.max(1, pages.value))
 })
@@ -73,82 +88,149 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
 </script>
 
 <template>
-  <div class="directory" :class="{ mobile, detail: detailOpen }">
-    <aside aria-label="工单目录">
-      <div class="filters">
-        <div class="line">
+  <div class="board-overview" :class="{ mobile, detail: detailOpen }">
+    <div class="filter-bar" aria-label="筛选条件">
+      <div class="filter-controls">
+        <input
+          v-model="search"
+          type="search"
+          class="search-input"
+          aria-label="搜索工单"
+          placeholder="搜工单号、项目或客户"
+          :maxlength="DIRECTORY_SEARCH_LIMIT"
+          @input="scheduleSearch"
+          @keydown.enter="searchNow"
+        >
+        <select :value="params.delivery" aria-label="交期筛选" @change="filter({ delivery: ($event.target as HTMLSelectElement).value })">
+          <option value="all">全部交期</option>
+          <option value="late">预计拖期</option>
+          <option value="soon">{{ DELIVERY_HORIZON_DAYS }} 天内交付</option>
+        </select>
+        <label class="mine-check" title="我担任项目经理的工单">
+          <input type="checkbox" :checked="params.mine === '1'" @change="filter({ mine: params.mine === '1' ? undefined : '1' })">
+          我负责的
+        </label>
+      </div>
+      <div class="filter-right">
+        <small v-if="ready" class="count-text">匹配 {{ data?.total }} / {{ data?.available }} 个项目</small>
+        <small v-else-if="error" class="count-text">—</small>
+        <UiRefreshButton v-if="showRefresh" @click="emit('refresh')" />
+      </div>
+    </div>
+
+    <BoardOverviewCharts
+      class="overview-charts"
+      :charts="data?.charts"
+      :ready="ready"
+      :error="error"
+      :mobile="mobile"
+      :project-link="projectLink"
+      @retry="refresh()"
+    />
+
+    <div class="directory" :class="{ mobile, detail: detailOpen }">
+      <aside aria-label="工单目录">
+        <div class="aside-head line">
           <strong>在执行工单</strong>
-          <div class="dir-head-right">
-            <small v-if="ready">{{ data?.total }} / {{ data?.available }}</small>
-            <UiRefreshButton v-if="showRefresh" @click="emit('refresh')" />
-          </div>
+          <small v-if="ready">{{ data?.total }} / {{ data?.available }}</small>
+          <small v-else>—</small>
         </div>
-        <input v-model="search" type="search" aria-label="搜索工单" placeholder="搜工单号、项目或客户" :maxlength="DIRECTORY_SEARCH_LIMIT" @input="scheduleSearch" @keydown.enter="searchNow">
-        <div class="line">
-          <select :value="params.delivery" aria-label="交期筛选" @change="filter({ delivery: ($event.target as HTMLSelectElement).value })">
-            <option value="all">全部交期</option><option value="late">预计拖期</option><option value="soon">{{ DELIVERY_HORIZON_DAYS }} 天内交付</option>
-          </select>
-          <label title="我担任项目经理的工单"><input type="checkbox" :checked="params.mine === '1'" @change="filter({ mine: params.mine === '1' ? undefined : '1' })"> 我负责的</label>
+        <div ref="list" class="orders">
+          <p v-if="error" role="alert">目录加载失败 · {{ apiError(error) }} <button @click="refresh()">重试</button></p>
+          <p v-else-if="!ready">正在读取工单…</p>
+          <button v-for="r in rows" :key="r.workOrderNumber" class="order" :aria-pressed="r.workOrderNumber === selected?.workOrderNumber" @click="select(r.workOrderNumber)">
+            <span class="line"><b>{{ r.projectName || r.workOrderNumber }}</b>
+              <small v-if="(r.delayDays ?? 0) > 0" class="late">预计晚 {{ r.delayDays }} 天</small>
+              <small v-else-if="r.dueSoon">即将交付</small>
+              <small v-else-if="r.review">交期待核实</small>
+              <small v-else>{{ r.expectedDelivery ? '预计按期' : PLAN_STATUS_TEXT[r.status] }}</small>
+            </span>
+            <small>{{ [r.workOrderNumber, r.customerName].filter(Boolean).join(' · ') }}</small>
+          </button>
+          <p v-if="ready && !rows.length">没有匹配的工单</p>
         </div>
-      </div>
-      <div ref="list" class="orders">
-        <p v-if="error" role="alert">目录加载失败 · {{ apiError(error) }} <button @click="refresh()">重试</button></p>
+        <nav class="line pager" aria-label="目录分页">
+          <button :disabled="!ready || params.page <= 1" @click="turn(params.page - 1)">上一页</button>
+          <small>{{ ready ? (pages ? params.page : 0) + ' / ' + pages : '—' }}</small>
+          <button :disabled="!ready || params.page >= pages" @click="turn(params.page + 1)">下一页</button>
+        </nav>
+      </aside>
+      <section ref="workspace" class="workspace" aria-label="工单进展">
+        <div class="line toolbar">
+          <button class="back" @click="update({ dir: '1' })">‹ 工单目录</button>
+        </div>
+        <BoardOrderPlan v-if="selected && (!props.mobile || detailOpen)" :key="selected.workOrderNumber" ref="tree" :wo="selected.workOrderNumber" :mobile="mobile" />
+        <p v-else-if="error" role="alert">工单目录加载失败。<button @click="refresh()">重试</button></p>
         <p v-else-if="!ready">正在读取工单…</p>
-        <button v-for="r in rows" :key="r.workOrderNumber" class="order" :aria-pressed="r.workOrderNumber === selected?.workOrderNumber" @click="select(r.workOrderNumber)">
-          <span class="line"><b>{{ r.projectName || r.workOrderNumber }}</b>
-            <small v-if="(r.delayDays ?? 0) > 0" class="late">预计晚 {{ r.delayDays }} 天</small>
-            <small v-else-if="r.dueSoon">即将交付</small>
-            <small v-else-if="r.review">交期待核实</small>
-            <small v-else>{{ r.expectedDelivery ? '预计按期' : PLAN_STATUS_TEXT[r.status] }}</small>
-          </span>
-          <small>{{ [r.workOrderNumber, r.customerName].filter(Boolean).join(' · ') }}</small>
-        </button>
-        <p v-if="ready && !rows.length">没有匹配的工单</p>
-      </div>
-      <nav class="line pager" aria-label="目录分页">
-        <button :disabled="!ready || params.page <= 1" @click="turn(params.page - 1)">上一页</button>
-        <small>{{ ready ? (pages ? params.page : 0) + ' / ' + pages : '—' }}</small>
-        <button :disabled="!ready || params.page >= pages" @click="turn(params.page + 1)">下一页</button>
-      </nav>
-    </aside>
-    <section ref="workspace" class="workspace" aria-label="工单进展">
-      <div class="line toolbar">
-        <button class="back" @click="update({ dir: '1' })">‹ 工单目录</button>
-      </div>
-      <BoardOrderPlan v-if="selected && (!props.mobile || detailOpen)" :key="selected.workOrderNumber" ref="tree" :wo="selected.workOrderNumber" :mobile="mobile" />
-      <p v-else-if="error" role="alert">工单目录加载失败。<button @click="refresh()">重试</button></p>
-      <p v-else-if="!ready">正在读取工单…</p>
-      <p v-else>当前筛选下没有工单。</p>
-    </section>
+        <p v-else>当前筛选下没有工单。</p>
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.directory { display:grid; grid-template-columns:clamp(245px,23%,345px) minmax(0,1fr); height:clamp(350px,calc(100dvh - 118px),100dvh); border:1px solid var(--ft-border); border-radius:12px; overflow:hidden; background:var(--ft-fill); }
-aside { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--ft-border); background:var(--ft-card-bg); }
-.filters,.pager { padding:12px 14px; }
-.line { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-button,select,input[type=search] { font:inherit; color:var(--ft-text); background:var(--ft-card-bg); border:1px solid var(--ft-border); border-radius:5px; padding:4px 9px; }
-button,select,label { cursor:pointer; }
-button:disabled { opacity:.45; cursor:default; }
-input[type=search] { width:100%; margin:10px 0; padding:6px 9px; }
-small,.orders p,.workspace > p { color:var(--ft-text-3); }
-label,small { font-size:12px; }
-.orders { flex:1; min-height:0; overflow:auto; }
-.orders p,.workspace > p { padding:12px; }
-.order { width:100%; text-align:left; border:0; border-top:1px solid var(--ft-border); border-radius:0; padding:10px 14px; }
-.order:hover { background:var(--ft-fill); }
-.order[aria-pressed=true] { background:var(--ft-primary-bg); box-shadow:inset 3px 0 var(--ft-primary); }
-.order b { overflow-wrap:anywhere; }.order .line small { flex-shrink:0; }.late { color:var(--ft-late-text); }
-.pager { border-top:1px solid var(--ft-border); }
-.workspace { min-width:0; overflow:auto; padding:18px clamp(16px,2vw,24px) 28px; background:var(--card-surface-bg); }
-.dir-head-right { display:flex; align-items:center; gap:6px; }
-.toolbar { display:none; margin-bottom:14px; }.back { display:none; }
-.mobile { display:block; height:calc(100dvh - 165px); min-height:320px; }
-.mobile aside,.mobile .workspace { height:100%; }.mobile .workspace,.mobile.detail aside { display:none; }
-.mobile.detail .workspace,.mobile .toolbar,.mobile .back { display:block; }
-@media(max-width:700px) {
-  .directory { display:block; } aside,.workspace { height:100%; }
-  .workspace,.detail aside { display:none; }.detail .workspace,.toolbar,.back { display:block; }
+.board-overview { display: flex; flex-direction: column; gap: 16px; }
+.filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding: 10px 14px;
+  background: var(--ft-card-bg);
+  border: 1px solid var(--ft-border);
+  border-radius: var(--ft-card-radius);
+  box-shadow: var(--ft-card-shadow);
+}
+.filter-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; flex: 1; min-width: 0; }
+.search-input { width: clamp(200px, 28vw, 320px); max-width: 100%; padding: 6px 10px; }
+.mine-check { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ft-text-2); white-space: nowrap; }
+.filter-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.count-text { font-size: 12px; color: var(--ft-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.directory { display: grid; grid-template-columns: clamp(245px, 23%, 345px) minmax(0, 1fr); height: clamp(460px, calc(100dvh - 148px), 860px); border: 1px solid var(--ft-border); border-radius: 12px; overflow: hidden; background: var(--ft-fill); }
+aside { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--ft-border); background: var(--ft-card-bg); }
+.aside-head, .pager { padding: 12px 14px; }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+button, select, input[type=search] { font: inherit; color: var(--ft-text); background: var(--ft-card-bg); border: 1px solid var(--ft-border); border-radius: 6px; padding: 5px 10px; }
+button, select, label { cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+small, .orders p, .workspace > p { color: var(--ft-text-3); }
+label, small { font-size: 12px; }
+.orders { flex: 1; min-height: 0; overflow: auto; }
+.orders p, .workspace > p { padding: 12px; }
+.order { width: 100%; text-align: left; border: 0; border-top: 1px solid var(--ft-border); border-radius: 0; padding: 10px 14px; }
+.order:hover { background: var(--ft-fill); }
+.order[aria-pressed=true] { background: var(--ft-primary-bg); box-shadow: inset 3px 0 var(--ft-primary); }
+.order b { overflow-wrap: anywhere; }
+.order .line small { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.late { color: var(--ft-late-text); }
+.pager { border-top: 1px solid var(--ft-border); font-variant-numeric: tabular-nums; }
+.workspace { min-width: 0; overflow: auto; padding: 18px clamp(16px, 2vw, 24px) 28px; background: var(--card-surface-bg); }
+.toolbar { display: none; margin-bottom: 14px; }
+.back { display: none; }
+
+.board-overview.mobile { gap: 12px; }
+.board-overview.mobile .search-input { width: 100%; }
+.board-overview.mobile .directory { display: block; height: auto; min-height: 280px; }
+.board-overview.mobile aside { border-right: 0; }
+.board-overview.mobile .workspace { display: none; }
+.board-overview.mobile.detail .filter-bar,
+.board-overview.mobile.detail .overview-charts,
+.board-overview.mobile.detail aside { display: none; }
+.board-overview.mobile.detail .workspace,
+.board-overview.mobile.detail .toolbar,
+.board-overview.mobile.detail .back { display: block; }
+@media (max-width: 700px) {
+  .search-input { width: 100%; }
+  .directory { display: block; height: auto; min-height: 280px; }
+  aside { border-right: 0; }
+  .workspace { display: none; }
+  .board-overview.detail .filter-bar,
+  .board-overview.detail .overview-charts,
+  .board-overview.detail aside { display: none; }
+  .board-overview.detail .workspace,
+  .board-overview.detail .toolbar,
+  .board-overview.detail .back { display: block; }
 }
 </style>

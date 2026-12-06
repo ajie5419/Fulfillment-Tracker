@@ -32,7 +32,16 @@ describe.skipIf(!url)('项目总览目录', () => {
     for (const i of [0, 107, 108]) {
       const workOrderNumber = nos[i]!
       await db.workOrderPlan.create({ data: { workOrderNumber, status: i === 0 ? 'DRAFT' : 'PUBLISHED' } })
-      await db.planNode.create({ data: { workOrderNumber, seq: 1, name: '发运', dept: 'PROJECT', planDate: new Date('2040-05-22') } })
+      if (i === 108) {
+        // 按主线顺序建 3 个节点（补齐 startDate 避免 MISSING_START 冲突，1 个已完成、2 个未完成，末节点发运晚 6 天）
+        await db.planNode.createMany({ data: [
+          { workOrderNumber, seq: 1, name: '备料', dept: 'PURCHASE', startDate: new Date('2040-04-28'), planDate: new Date('2040-05-10'), manualDoneAt: now, actualDate: new Date('2040-04-30') },
+          { workOrderNumber, seq: 2, name: '组装', dept: 'PRODUCTION', startDate: new Date('2040-05-11'), planDate: new Date('2040-05-18') },
+          { workOrderNumber, seq: 3, name: '发运', dept: 'PROJECT', startDate: new Date('2040-05-19'), planDate: new Date('2040-05-22') },
+        ] })
+      } else {
+        await db.planNode.create({ data: { workOrderNumber, seq: 1, name: '发运', dept: 'PROJECT', planDate: new Date('2040-05-22') } })
+      }
     }
   })
   afterAll(async () => { if (db) { await clean(); await db.$disconnect() } })
@@ -42,10 +51,20 @@ describe.skipIf(!url)('项目总览目录', () => {
     expect(first.total).toBe(110)
     expect(first.rows).toHaveLength(DIRECTORY_PAGE_SIZE)
     expect(last.rows).toHaveLength(2)
+    // 图表统计覆盖全量筛选结果（不限于当前页），按未完成任务数降序
+    expect(first.charts.unfinishedProjects.map(p => [p.workOrderNumber, p.unfinished])).toEqual([
+      [nos[108], 2],
+      [nos[0], 1],
+      [nos[107], 1],
+    ])
+    expect(first.charts.totalTasks).toBe(5)
+    expect(first.charts.doneTasks).toBe(1)
     const mine = await directory(scope, ctx, { ...options, delivery: 'soon', q: '目标客户', mine: '1' }, now)
     expect(mine.rows.map(r => r.workOrderNumber)).toEqual([nos[109]])
     expect(mine.rows[0]?.dueSoon).toBe(true)
     expect(mine.available).toBe(110)
+    expect(mine.charts.totalTasks).toBe(0)
+    expect(mine.charts.unfinishedProjects).toEqual([])
     expect((await directory([], ctx, options, now)).available).toBe(0)
   })
   it('先对完整范围判断预计拖期，再分页；草稿不参与', async () => {
@@ -53,5 +72,11 @@ describe.skipIf(!url)('项目总览目录', () => {
     expect(result.total).toBe(2)
     expect(result.rows.map(r => r.workOrderNumber)).toEqual([nos[108]])
     expect(result.rows[0]?.delayDays).toBe(6)
+    expect(result.charts.unfinishedProjects.map(p => [p.workOrderNumber, p.unfinished])).toEqual([
+      [nos[108], 2],
+      [nos[107], 1],
+    ])
+    expect(result.charts.totalTasks).toBe(4)
+    expect(result.charts.doneTasks).toBe(1)
   })
 })
