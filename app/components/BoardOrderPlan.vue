@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { isPlanProgressNode } from '#shared/board-charts'
 import { DAY_MS, todayDay } from '#shared/dates'
 import { PLAN_STATUS_TEXT, planDisplayState } from '#shared/plan'
 import { phaseExecutionStatus } from '#shared/status'
@@ -55,7 +56,10 @@ const path = computed(() => {
 
 // ───── A：工期标尺 + 阶段里程碑统计 ─────
 const allNodes = computed(() => data.value?.nodes ?? [])
-const countsForProgress = (node: Node) => !groups.value.children.has(node.id) || node.taskCount > 0
+const countsForProgress = (node: Node) => isPlanProgressNode({
+  childCount: groups.value.children.get(node.id)?.length ?? 0,
+  taskCount: node.taskCount ?? 0,
+})
 const progressNodes = computed(() => allNodes.value.filter(countsForProgress))
 function progressOf(nodes: Node[]) {
   const total = nodes.length

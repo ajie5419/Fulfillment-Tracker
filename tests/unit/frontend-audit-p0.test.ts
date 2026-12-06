@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils'
 import * as Vue from 'vue'
 import { defineComponent, h } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as boardCharts from '../../shared/board-charts'
 import { loadComponent } from '../helpers/vue-component'
 import { DRAWING_STATUS_COLOR } from '../../app/composables/useDrawings'
 import { ISSUE_STATUS_COLOR } from '../../app/composables/useIssues'
@@ -88,7 +89,7 @@ describe('P0 图表几何精度', () => {
   })
 
   it('UiDonut 跳过零值圆弧并使用 pathLength=100 精确归一', () => {
-    const Donut = loadComponent('app/components/ui/Donut.vue', { '#components': { NuxtLink: NuxtLinkStub } })
+    const Donut = loadComponent('app/components/ui/Donut.vue', { '#components': { NuxtLink: NuxtLinkStub }, '#shared/board-charts': boardCharts })
     const w = mount(Donut, {
       props: {
         segments: [
