@@ -1,6 +1,7 @@
 /** 总计划常量、对象标识与链接；原算法入口保留兼容 re-export。 */
 import type { PlanNodeConfirm } from '@prisma/client'
 import { PLAN_CONFIRM_TEXT } from '../../../shared/plan'
+import type { DeptPlanTab } from '../../../shared/plan-view'
 import { alertKey } from '../alerts/rules'
 export { TASK_KIND_TEXT } from '../../../shared/plan'
 export type { BusinessDept } from '@prisma/client'
@@ -56,6 +57,6 @@ export const planNodeAlertLink = (refType: string, workOrderNumber: string, node
 export const w9SplitKey = (nodeId: string) => alertKey('W9', 'planSplit', nodeId)
 
 /** Returned nodes await project-plan adjustment, not department acceptance. */
-export function deptNodeTab(n: { done: boolean; confirmStatus: string | null }): 'pending' | 'returned' | 'active' | 'done' {
+export function deptNodeTab(n: { done: boolean; confirmStatus: string | null }): DeptPlanTab {
   return n.done ? 'done' : n.confirmStatus === 'REJECTED' ? 'returned' : n.confirmStatus === 'CONFIRMED' || !n.confirmStatus ? 'active' : 'pending'
 }

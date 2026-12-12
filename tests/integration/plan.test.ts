@@ -508,6 +508,10 @@ describe.skipIf(!DB)('项目部总计划（R14）', () => {
     const pn = pur.groups.flatMap((g) => g.nodes).find((n) => n.id === buy.id)!
     expect(pn).toMatchObject({ tab: 'returned', confirmStatus: 'REJECTED', confirmText: '已退回' })
     expect(pur.summary.returned).toBeGreaterThanOrEqual(1)
+    // 本工单技术部已接收的设计节点有有效任务，采购部只有待接收和已退回节点。
+    for (const user of ['u-techhead', 'u-buyhead']) {
+      expect((await deptPlan(await ctxOf(user), undefined, { wo: WO })).summary.unsplit).toBe(0)
+    }
     expect(pur.summary.pending).toBe(pur.groups.flatMap((g) => g.nodes).filter((n) => n.tab === 'pending').length)
     expect(pur.groups.flatMap((g) => g.nodes).filter((n) => n.tab === 'pending').map((n) => n.id)).not.toContain(buy.id)
 
@@ -762,7 +766,12 @@ describe.skipIf(!DB)('项目部总计划（R14）', () => {
     const to = (await db.reminder.findMany({ where: { alertId: red!.id } })).map((r) => r.userId)
     expect(to).toEqual(expect.arrayContaining(['u-prodhead', 'u-pm', 'u-pdh', 'u-lead']))
     expect(await db.alert.count({ where: { rule: 'W5' } })).toBe(0)
+    const { deptPlan } = await import('../../server/services/plan/dept')
+    const ctx = await ctxOf('u-prodhead')
+    const summary = async () => (await deptPlan(ctx, undefined, { wo: W9WO })).summary
+    expect(await summary()).toMatchObject({ pending: 1, active: 0, unsplit: 0 })
     await s.plan.confirmNode(b.id, 'u-prodhead')
+    expect(await summary()).toMatchObject({ pending: 0, active: 1, unsplit: 1 })
     await scanAfter(50)
     expect(await confirmAlert()).toBeNull()
   })
