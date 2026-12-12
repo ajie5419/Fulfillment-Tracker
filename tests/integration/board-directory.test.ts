@@ -80,8 +80,9 @@ describe.skipIf(!url)('项目总览目录', () => {
     expect(result.charts.doneTasks).toBe(1)
   })
 
-  it('同一工单的总览、计划列表和分页明细随父节点直接任务同步更新', async () => {
+  it('同一工单的总览、计划列表、分页明细和独立工单详情随父节点直接任务同步更新', async () => {
     const { listPlans, listPlansPage } = await import('../../server/services/plan/list')
+    const { getWorkOrderDetail } = await import('../../server/services/workorder/detail')
     const workOrderNumber = nos[112]! // 独立于上面的目录筛选范围
     const only = [workOrderNumber]
     const base = { workOrderNumber, dept: 'PRODUCTION' as const, startDate: new Date('2040-04-28'), planDate: new Date('2040-05-10') }
@@ -92,7 +93,7 @@ describe.skipIf(!url)('项目总览目录', () => {
       { ...base, parentId: parent.id, seq: 2, name: '焊接' },
     ] })
 
-    async function checkProgress(total: number) {
+    async function checkProgress(total: number, pct: number) {
       const board = await directory(only, ctx, options, now)
       expect(board.charts).toMatchObject({ totalTasks: total, doneTasks: 1, unfinishedTasks: total - 1 })
       const all = await listPlans(only, ctx, now)
@@ -100,9 +101,12 @@ describe.skipIf(!url)('项目总览目录', () => {
       for (const result of [all, page]) {
         expect(result.rows[0]).toMatchObject({ workOrderNumber, nodeCount: total, doneNodes: 1 })
       }
+      const detail = await getWorkOrderDetail(workOrderNumber, ctx, ctx, only, now)
+      expect(detail?.progress).toMatchObject({ total, done: 1, pct, onTrack: total - 1, source: 0, upstream: 0, review: 0 })
+      expect(detail?.nodes).toHaveLength(3)
     }
-    await checkProgress(2)
+    await checkProgress(2, 50)
     await db.planTask.create({ data: { workOrderNumber, planNodeId: parent.id, name: '生产复核', ownerId: ctx.userId, planDate: base.planDate } })
-    await checkProgress(3)
+    await checkProgress(3, 33)
   })
 })

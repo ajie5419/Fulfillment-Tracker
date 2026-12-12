@@ -32,7 +32,10 @@ export interface WorkOrderDetail {
   canEditPlan: boolean
   expectedDelivery: string | null
   delayDays: number | null
-  progress: { total: number; done: number; onTrack: number; source: number; upstream: number }
+  /** 整单风险使用完整计划的源头延误数。 */
+  sourceNodes: number
+  /** 与项目总览、项目计划共用进度节点范围，草稿只计总数。 */
+  progress: { total: number; done: number; pct: number; onTrack: number; source: number; upstream: number; review: number }
   stuck: { id: string; name: string; deptText: string; days: number } | null
   nodes: {
     id: string

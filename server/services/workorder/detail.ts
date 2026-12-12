@@ -18,6 +18,8 @@ import type { RoleContext } from '../auth/permissions'
 import { listIssues } from '../issues/issues'
 import { NODE_LINKS, loadKits } from '../kitting/kitting'
 import { getPlan } from '../plan/plan'
+import { boardTaskStatus } from '../../../shared/board-charts'
+import { summarizePlanProgress } from '../../../shared/plan'
 import { type NodeState, lagByDept, nodeState, sortActions, stuckNode } from '../../../shared/status'
 import { paymentText, pickMainAssembly, reasonCounts, taskListLink, taskState } from './rules'
 
@@ -87,8 +89,11 @@ export async function getWorkOrderDetail(workOrderNumber: string, ctx: RoleConte
   const main = pickMainAssembly(assemblies.map((a) => ({ ...a, needDay: dateFieldDay(a.needDate) })))
   const kit = main ? ((await loadKits([main], now)).get(main.id) ?? null) : null
 
-  // 卡点、谁在拖与预计交期、拖期同一口径：只按已发布的总计划算（草稿不算，和项目总览一致）
   const published = plan.plan?.status === 'PUBLISHED'
+  const { counted, total, done, pct } = summarizePlanProgress(plan.nodes, published)
+  const byState = Object.groupBy(counted, (node) => boardTaskStatus(node, published))
+
+  // 风险、卡点和部门延误仍看已发布的完整计划，保留汇总节点上的信号。
   const stuck = published ? stuckNode(nodes) : null
   const red = alerts.filter((a) => a.level === 'RED').length
   const yellow = alerts.filter((a) => a.level === 'YELLOW').length
@@ -156,12 +161,13 @@ export async function getWorkOrderDetail(workOrderNumber: string, ctx: RoleConte
     dateConflicts: plan.dateConflicts,
     expectedDelivery: published ? plan.expectedDelivery : null,
     delayDays: published ? plan.deliveryDelayDays : null,
+    sourceNodes: published ? plan.sourceNodes : 0,
     progress: {
-      total: nodes.length,
-      done: nodes.filter((n) => n.state === 'DONE').length,
-      onTrack: nodes.filter((n) => n.state === 'ON_TRACK').length,
-      source: nodes.filter((n) => n.state === 'SOURCE').length,
-      upstream: nodes.filter((n) => n.state === 'UPSTREAM').length,
+      total, done, pct,
+      onTrack: byState.ON_TRACK?.length ?? 0,
+      source: byState.SOURCE?.length ?? 0,
+      upstream: byState.UPSTREAM?.length ?? 0,
+      review: byState.REVIEW?.length ?? 0,
     },
     stuck: stuck ? { id: stuck.id, name: stuck.name, deptText: stuck.deptText, days: stuck.selfDelayDays } : null,
     nodes,

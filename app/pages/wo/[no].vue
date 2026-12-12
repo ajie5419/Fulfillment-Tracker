@@ -11,9 +11,12 @@
  * 编辑 / 取消工单（履约新建工单 10-27，写入 QMS 工单库）：项目部、项目部负责人、管理员（me.can.workOrder）在顶栏看到"编辑工单""取消工单"；
  *   取消要二次确认，只取消不删除；已取消的工单不再显示这两个按钮。手机端不加入口。
  */
-import type { WorkOrderDetail } from '#shared/workorder-view'
+import type { ClientResponse } from '../../utils/transport'
+import { PLAN_STATUS_TEXT } from '#shared/plan'
 import { BOARD_GROUP_TEXT, NODE_STATE_COLOR, NODE_STATE_TEXT, type NodeState, boardGroup, isClosedWorkOrder, woStatusText } from '#shared/status'
 import { deliveryBar, ganttRange, monthTicks, nodeBars, pct } from '#shared/gantt'
+
+type WorkOrderDetail = ClientResponse<'/api/work-orders/:no/detail', 'GET'>
 
 // 旧地址 ?tab=plan（总计划页签）跳到项目计划页，节点定位不丢
 definePageMeta({
@@ -43,7 +46,7 @@ const group = computed(() => {
   const x = d.value
   if (!x) return 'NO_PLAN' as const
   const color = x.alerts.red ? 'RED' : x.alerts.yellow || x.issues.overdue ? 'YELLOW' : 'GREEN'
-  return boardGroup({ hasPlan: x.published, delayDays: x.delayDays, delayedPlanNodes: x.progress.source, color, dateConflicts: x.dateConflicts })
+  return boardGroup({ hasPlan: x.published, delayDays: x.delayDays, delayedPlanNodes: x.sourceNodes, color, dateConflicts: x.dateConflicts })
 })
 const pill = computed(() => {
   const x = d.value
@@ -55,8 +58,8 @@ const pill = computed(() => {
       const conflicts = x.dateConflicts?.length ?? 0
       const text = conflicts
         ? `有风险 · 日期冲突待核实 ${conflicts} 项`
-        : x.progress.source
-          ? `有风险 · 源头延误节点 ${x.progress.source} 个`
+        : x.sourceNodes
+          ? `有风险 · 源头延误节点 ${x.sourceNodes} 个`
           : '有风险 · 有活动预警或超期异常'
       return { tone: 'risk', icon: 'warn' as const, text }
     }
@@ -236,14 +239,17 @@ function confirmCancel() {
               <div class="meta">
                 <span>项目经理 {{ d.workOrder.projectManagerName ?? '未设置' }}</span>
                 <span>客户 {{ d.workOrder.customerName }}</span>
-                <span v-if="d.plan">总计划{{ d.published ? '已发布' : '草稿（未发布，预计交期不计算）' }}（{{ d.nodes.length }} 个节点）</span>
+                <span v-if="d.plan">
+                  总计划{{ PLAN_STATUS_TEXT[d.plan.status] }}（{{ d.progress.total }} 个节点计入进度）
+                  <UiHelpTip label="节点进度说明">每个末级节点计一次。父节点直接挂有有效任务时也计一次。时间线保留全部节点。</UiHelpTip>
+                </span>
                 <span v-else>还没有总计划</span>
                 <span><NuxtLink :to="planLink()">编辑总计划</NuxtLink></span>
                 <span><a @click="refresh()">刷新</a></span>
               </div>
               <div class="dates">
                 <span>合同交期 <b>{{ d.workOrder.deliveryDate }}</b></span>
-                <span>预计交期 <b :class="{ 'ft-text-late': (d.delayDays ?? 0) > 0 }">{{ d.expectedDelivery ?? '—' }}</b></span>
+                <span>预计交期 <b :class="{ 'ft-text-late': (d.delayDays ?? 0) > 0 }">{{ d.plan && !d.published ? '发布后计算' : d.expectedDelivery ?? '—' }}</b></span>
                 <span v-if="d.delayDays != null">拖期 <b :class="(d.delayDays ?? 0) > 0 ? 'ft-text-late' : 'ft-text-done'">{{ d.delayDays > 0 ? `${d.delayDays} 天` : d.delayDays < 0 ? `提前 ${-d.delayDays} 天` : '0 天' }}</b></span>
                 <span v-if="d.stuck">卡在 <b class="ft-text-late">{{ d.stuck.name }}（{{ d.stuck.deptText }}）</b></span>
               </div>
@@ -282,12 +288,14 @@ function confirmCancel() {
             <div class="ring-row">
               <UiRing :value="d.progress.done" :total="d.progress.total" :color="NODE_STATE_COLOR.DONE" />
               <div>
-                <div class="m-label">总计划节点完成</div>
-                <div v-if="d.progress.total" class="m-sub">
-                  按计划 {{ d.progress.onTrack }} · <span :class="{ 'ft-text-late': d.progress.source + d.progress.upstream }">延误 {{ d.progress.source + d.progress.upstream }}</span>
-                  <div v-if="d.progress.source" class="ft-muted">其中源头 {{ d.progress.source }}、受上游影响 {{ d.progress.upstream }}</div>
+                <div class="m-label">总计划节点完成 <b v-if="d.progress.total">{{ d.progress.pct }}%</b></div>
+                <div v-if="!d.progress.total" class="m-sub ft-muted">还没有节点</div>
+                <div v-else-if="!d.published" class="m-sub ft-muted">发布后统计执行进度</div>
+                <div v-else class="m-sub">
+                  {{ NODE_STATE_TEXT.ON_TRACK }} {{ d.progress.onTrack }} · <span :class="{ 'ft-text-late': d.progress.source + d.progress.upstream }">延误 {{ d.progress.source + d.progress.upstream }}</span>
+                  <span v-if="d.progress.review" class="ft-text-risk"> · {{ NODE_STATE_TEXT.REVIEW }} {{ d.progress.review }}</span>
+                  <div v-if="d.progress.source || d.progress.upstream" class="ft-muted">其中源头 {{ d.progress.source }}、受上游影响 {{ d.progress.upstream }}</div>
                 </div>
-                <div v-else class="m-sub ft-muted">还没有节点</div>
               </div>
             </div>
           </UiSectionCard>
