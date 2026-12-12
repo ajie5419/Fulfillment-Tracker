@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import * as Vue from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import * as deadline from '../../shared/plan-split'
+import * as deptFilter from '../../app/composables/useDeptPlanFilter'
 import { loadComponent } from '../helpers/vue-component'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -20,6 +21,7 @@ it('requires a reason before sending a late split from the mobile department pla
   vi.stubGlobal('apiFetch', send)
   const component = loadComponent('app/pages/m/dept-plan.vue', {
     '#shared/plan-split': deadline, '~/utils/plan-status': { CONFIRM_TONE: {} },
+    '~/composables/useDeptPlanFilter': deptFilter,
   })
   // Exercise the actual setup handlers without imposing a Vant popup environment.
   let state: Record<string, unknown> = {}

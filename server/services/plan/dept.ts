@@ -9,6 +9,7 @@
  *   每个节点的字段和项目计划页 getPlan 完全一致（同一份现算结果），另加上级节点名。
  */
 import type { BusinessDept } from '@prisma/client'
+import { isUnsplitDeptNode } from '../../../shared/plan-split'
 import { prisma } from '../../utils/prisma'
 import { shanghaiDay } from '../alerts/rules'
 import { BUSINESS_DEPT_NAME, BUSINESS_DEPTS } from '../auth/departments'
@@ -16,8 +17,6 @@ import { type RoleContext, inDept, isLeaderLike } from '../auth/permissions'
 import { ACTIVE_WO_WHERE } from '../workorder/active'
 import { CONFIRM_PLAN_NODE, PLAN_REF, addDays, deptNodeTab } from './constants'
 import { getPlan } from './plan'
-
-export type DeptPlanTab = 'pending' | 'returned' | 'active' | 'done'
 
 /** 当前用户能看哪些部门的部门计划 */
 async function deptChoices(ctx: RoleContext): Promise<{ depts: BusinessDept[]; todoNodes: { id: string; workOrderNumber: string; dept: BusinessDept }[] }> {
@@ -96,7 +95,7 @@ export async function deptPlan(ctx: RoleContext, visible: string[] | undefined, 
       pending: nodes.filter((n) => n.tab === 'pending').length,
       returned: nodes.filter((n) => n.tab === 'returned').length,
       /** 已接收、没完成、还没分解任何任务 */
-      unsplit: nodes.filter((n) => n.tab === 'active' && n.unsplit).length,
+      unsplit: nodes.filter(isUnsplitDeptNode).length,
       overdueTasks: openTasks.filter((t) => t.overdue).length,
       /** 7 天内到期（含今天）的未完成任务 */
       dueSoonTasks: openTasks.filter((t) => !t.overdue && t.planDate && t.planDate >= today && t.planDate <= weekEnd).length,

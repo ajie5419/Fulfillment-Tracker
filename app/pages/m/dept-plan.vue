@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { splitTimeText, SPLIT_REASON_LIMIT } from '#shared/plan-split'
+import { isUnsplitDeptNode, splitTimeText, SPLIT_REASON_LIMIT } from '#shared/plan-split'
 import { CONFIRM_TONE } from '~/utils/plan-status'
 
 /**
@@ -7,7 +7,8 @@ import { CONFIRM_TONE } from '~/utils/plan-status'
  *   待接收：接收 / 退回（写原因）；执行中：看分解的任务、新增任务（名称 / 责任人 / 计划完成日）、任务负责人标完成。
  * 新建设计任务 / 采购行 / 装配节点、关联工序请到电脑端"部门计划"。?node= 定位节点（接收待办、提醒跳过来）。
  */
-import type { DeptPlanNode, DeptPlanView, PlanTask } from '#shared/plan-view'
+import { emptyDeptPlan, useDeptPlanFilter, type DeptPlanNode, type DeptPlanView } from '~/composables/useDeptPlanFilter'
+type PlanTask = DeptPlanNode['tasks'][number]
 
 definePageMeta({ layout: 'mobile' })
 const route = useRoute()
@@ -16,33 +17,18 @@ const q = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] a
 const dept = computed(() => q('dept'))
 const focusId = computed(() => q('node'))
 
-const EMPTY: DeptPlanView = { dept: null, deptText: null, deptOptions: [], workOrderOptions: [], groups: [], summary: { pending: 0, returned: 0, unsplit: 0, overdueTasks: 0, dueSoonTasks: 0, active: 0, done: 0 }, focusNodeId: null }
-const { data, pending, refresh } = await useApiFetch<DeptPlanView>('/api/plan/dept', {
+const { data, pending, error, refresh } = await useApiFetch<DeptPlanView>('/api/plan/dept', {
   query: computed(() => ({ dept: dept.value, node: focusId.value })),
-  default: () => EMPTY,
+  default: emptyDeptPlan,
 })
 
-type Tab = DeptPlanNode['tab']
-const tab = ref<Tab>('pending')
-/** 定位只做一次：之后接收、分解刷新数据时不再把页签拉回定位节点 */
-let handledFocus: string | null = null
-watch(
-  () => data.value,
-  async (v, old) => {
-    const focus = v.focusNodeId ? v.groups.flatMap((g) => g.nodes).find((n) => n.id === v.focusNodeId) : null
-    if (focus && focus.id !== handledFocus) {
-      handledFocus = focus.id
-      tab.value = focus.tab
-      await nextTick()
-      if (import.meta.client) document.getElementById(`m-node-${focus.id}`)?.scrollIntoView({ block: 'center' })
-    } else if (!focus && (!old || old === EMPTY)) {
-      if (!v.summary.pending && v.summary.active) tab.value = 'active'
-    }
-  },
-  { immediate: true },
-)
+const { tab, groups, emptyText, toggleUnsplit } = useDeptPlanFilter(data, true)
+const mobileTab = computed({
+  get: () => tab.value === 'unsplit' ? 'active' : tab.value,
+  set: (value: DeptPlanNode['tab']) => { tab.value = value },
+})
 const cards = computed(() =>
-  data.value.groups.flatMap((g) => g.nodes.filter((n) => n.tab === tab.value).map((n) => ({ node: n, wo: g.workOrder.workOrderNumber, project: g.workOrder.projectName ?? g.workOrder.customerName }))),
+  groups.value.flatMap(g => g.shown.map(node => ({ node, wo: g.workOrder.workOrderNumber, project: g.workOrder.projectName ?? g.workOrder.customerName }))),
 )
 
 // 部门切换（领导、项目部负责人、管理员）
@@ -139,21 +125,28 @@ const md = (d: string | null) => (d ? d.slice(5) : '')
     <van-nav-bar :title="`部门计划${data.deptText ? ` · ${data.deptText}` : ''}`" left-arrow @click-left="navigateTo('/m')">
       <template v-if="data.deptOptions.length > 1" #right><span class="link" role="button" @click="showDept = true">换部门</span></template>
     </van-nav-bar>
-    <van-tabs v-model:active="tab">
+    <van-tabs v-if="!pending && !error" v-model:active="mobileTab">
       <van-tab :title="`已退回（${data.summary.returned}）`" name="returned" />
       <van-tab :title="`待接收${data.summary.pending ? `（${data.summary.pending}）` : ''}`" name="pending" />
       <van-tab :title="`执行中${data.summary.active ? `（${data.summary.active}）` : ''}`" name="active" />
       <van-tab title="已完成" name="done" />
     </van-tabs>
-    <div v-if="tab === 'active' && (data.summary.unsplit || data.summary.overdueTasks)" class="m-hint late">
-      <UiStatusIcon kind="alert" :size="14" />
-      <template v-if="data.summary.unsplit">{{ data.summary.unsplit }} 个节点还没分解</template>
-      <template v-if="data.summary.unsplit && data.summary.overdueTasks">，</template>
-      <template v-if="data.summary.overdueTasks">任务逾期 {{ data.summary.overdueTasks }} 项</template>
+    <div v-if="!pending && !error && mobileTab === 'active' && (tab === 'unsplit' || data.summary.unsplit || data.summary.overdueTasks)" class="m-hint split-filter" :class="tab === 'unsplit' ? 'info' : 'late'">
+      <template v-if="tab === 'unsplit'">
+        <span>已接收未分解 {{ data.summary.unsplit }} 个节点</span>
+        <van-button size="small" plain type="primary" @click="toggleUnsplit">查看全部执行中</van-button>
+      </template>
+      <template v-else>
+        <van-button v-if="data.summary.unsplit" size="small" plain type="primary" @click="toggleUnsplit">只看未分解（{{ data.summary.unsplit }}）</van-button>
+        <span v-if="data.summary.overdueTasks">任务逾期 {{ data.summary.overdueTasks }} 项</span>
+      </template>
     </div>
     <van-loading v-if="pending" class="m-center" />
+    <van-empty v-else-if="error" image="error" :description="apiError(error)">
+      <van-button size="small" type="primary" @click="refresh()">重试</van-button>
+    </van-empty>
     <van-empty v-else-if="!data.deptOptions.length" description="你还没有对应的业务部门，请管理员在设置里配置部门对照" image-size="80" />
-    <van-empty v-else-if="!cards.length" :description="tab === 'returned' ? '没有已退回的节点' : tab === 'pending' ? '没有待接收的节点' : tab === 'active' ? '没有执行中的节点' : '还没有完成的节点'" image-size="80" />
+    <van-empty v-else-if="!cards.length" :description="emptyText" image-size="80" />
     <div v-else class="m-list">
       <MCard v-for="c in cards" :id="`m-node-${c.node.id}`" :key="c.node.id" :tone="toneOf(c.node)" :class="{ focus: c.node.id === data.focusNodeId }">
         <div class="m-row">
@@ -174,11 +167,12 @@ const md = (d: string | null) => (d ? d.slice(5) : '')
 
         <!-- 分解的任务 -->
         <div v-if="c.node.tab !== 'pending'" class="tasks">
-          <div v-if="!c.node.tasks.length" class="m-muted small">还没有分解任务</div>
+          <div v-if="isUnsplitDeptNode(c.node)" class="m-muted small">待分解任务</div>
           <div v-for="t in c.node.tasks" :key="`${t.kind}:${t.id}`" class="task">
             <div class="task-main">
               <div>{{ t.name }}<span class="m-muted small">　{{ t.kind === 'task' ? (t.ownerName ?? '') : t.kindText }}</span></div>
-              <div class="small" :class="{ 'm-text-late': (t.overdue || t.lateForNode) && !t.done }">
+              <div v-if="t.excluded" class="m-muted small">{{ t.statusText }}</div>
+              <div v-else class="small" :class="{ 'm-text-late': (t.overdue || t.lateForNode) && !t.done }">
                 {{ t.done ? `完成 ${md(t.doneDate)}` : `计划 ${md(t.planDate) || '未填'}` }}<template v-if="t.overdue && !t.done"> · 逾期</template><template v-else-if="t.lateForNode && !t.done"> · 晚于节点</template>
               </div>
             </div>
@@ -230,6 +224,7 @@ const md = (d: string | null) => (d ? d.slice(5) : '')
 <style scoped>
 .wo { font-size: 13px; color: var(--ft-text-2); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .name { margin-top: 6px; }
+.split-filter { align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .small { font-size: 12px; }
 .link { color: var(--ft-primary); }
 .focus { border-color: var(--ft-risk); }

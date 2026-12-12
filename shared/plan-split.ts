@@ -1,4 +1,5 @@
 import { DAY_MS, shanghaiDayStart } from './dates'
+import type { DeptPlanTab } from './plan-view'
 
 export const SPLIT_WINDOW_DAYS = 3
 export const SPLIT_REASON_LIMIT = 300
@@ -22,3 +23,8 @@ const deadlineFormat = new Intl.DateTimeFormat('zh-CN', {
 })
 
 export const splitTimeText = (date: string) => deadlineFormat.format(new Date(date))
+
+/** 部门计划的卡片和明细只看已进入执行中的未分解节点。 */
+export function isUnsplitDeptNode(node: { tab: DeptPlanTab; unsplit: boolean }): boolean {
+  return node.tab === 'active' && node.unsplit
+}

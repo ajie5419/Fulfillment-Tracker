@@ -1,5 +1,5 @@
 /**
- * 项目计划 / 部门计划页面共用的类型（对应 GET /api/plan、GET /api/plan/dept 的返回；前端用 import type 从 #shared/plan-view 引用）。
+ * 项目计划与部门计划共用的节点展示类型。部门计划响应由前端从接口契约派生。
  */
 export interface PlanTask {
   kind: string
@@ -111,28 +111,5 @@ export interface PlanView {
 
 export type CanCreate = PlanView['canCreate']
 
-/** 部门计划页的节点：项目计划的节点字段 + 上级节点名 + 页签（待接收 / 执行中 / 已完成） */
-export interface DeptPlanNode extends PlanNodeRow {
-  parentName: string | null
-  confirmedDay: string | null
-  tab: 'pending' | 'returned' | 'active' | 'done'
-}
-export interface DeptPlanGroup {
-  dateConflicts: import('./plan-schedule').PlanDateConflict[]
-  workOrder: PlanView['workOrder']
-  expectedDelivery: string | null
-  deliveryDelayDays: number | null
-  publishedDay: string | null
-  publishedByName: string | null
-  canCreate: CanCreate
-  nodes: DeptPlanNode[]
-}
-export interface DeptPlanView {
-  dept: string | null
-  deptText: string | null
-  deptOptions: { value: string; label: string }[]
-  workOrderOptions: { value: string; label: string }[]
-  groups: DeptPlanGroup[]
-  summary: { returned: number; pending: number; unsplit: number; overdueTasks: number; dueSoonTasks: number; active: number; done: number }
-  focusNodeId: string | null
-}
+/** 部门节点所属的业务页签。“未分解”只用来筛选执行中的节点。 */
+export type DeptPlanTab = 'pending' | 'returned' | 'active' | 'done'
