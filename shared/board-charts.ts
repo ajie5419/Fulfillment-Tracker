@@ -1,9 +1,7 @@
-/**
- * 项目总览图表统计口径（前后端共用，纯数据 + 纯函数）：
- *   与 BoardOrderPlan 现有「节点完成 / 阶段卡片 / 部门接力」卡片使用同一进度节点口径：
- *   无子节点的末级节点，或直接挂靠了有效任务的父节点（避免汇总行与子节点重复计数）。
- */
+/** 项目总览图表与项目计划共用节点进度统计。 */
+import { summarizePlanProgress, type PlanProgressNode } from './plan'
 import { NODE_STATE_TEXT, nodeState, type NodeState } from './status'
+export { isPlanProgressNode } from './plan'
 
 export const BOARD_CHART_MAX_PROJECTS = 8
 
@@ -33,10 +31,7 @@ export const BOARD_TASK_STATUS_TONE: Readonly<Record<BoardTaskStatus, BoardChart
   DRAFT: 'none',
 }
 
-export interface ProgressNodeSample {
-  childCount: number
-  taskCount: number
-  done: boolean
+export interface ProgressNodeSample extends PlanProgressNode {
   source: boolean
   upstream: boolean
   dateConflict?: boolean
@@ -75,11 +70,6 @@ export interface BoardDirectoryCharts {
   statusBreakdown: BoardTaskStatusItem[]
 }
 
-/** 进度节点口径：无子节点，或自身直接挂靠有效任务。与 BoardOrderPlan 现有卡片一致。 */
-export function isPlanProgressNode(node: Pick<ProgressNodeSample, 'childCount' | 'taskCount'>): boolean {
-  return node.childCount === 0 || node.taskCount > 0
-}
-
 /** 进度节点对应的任务状态（已发布沿用 shared/status 的 nodeState，草稿单列）。 */
 export function boardTaskStatus(
   node: Pick<ProgressNodeSample, 'done' | 'source' | 'upstream' | 'dateConflict'>,
@@ -109,14 +99,11 @@ export function buildBoardCharts(
   let doneTasks = 0
 
   for (const [order, project] of projects.entries()) {
-    const counted = project.nodes.filter(isPlanProgressNode)
-    let projectDone = 0
+    const { counted, done: projectDone, total: projectTotal } = summarizePlanProgress(project.nodes, project.published)
     for (const node of counted) {
       const status = boardTaskStatus(node, project.published)
       statusCounts.set(status, (statusCounts.get(status) ?? 0) + 1)
-      if (status === 'DONE') projectDone++
     }
-    const projectTotal = counted.length
     const unfinished = projectTotal - projectDone
     totalTasks += projectTotal
     doneTasks += projectDone

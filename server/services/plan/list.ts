@@ -1,9 +1,9 @@
-import { buildBoardCharts, type BoardProjectChartInput } from '../../../shared/board-charts'
+import { buildBoardCharts, type BoardProjectChartInput, type ProgressNodeSample } from '../../../shared/board-charts'
 import { DELIVERY_HORIZON_DAYS, type DeliveryFilter } from '../../../shared/board-directory'
 import { addDays, parseDay } from '../../../shared/dates'
 import { MAX_PAGE_SIZE, paginationSchema, type PageInput, type PageResult } from '../../../shared/pagination'
 import type { Prisma } from '@prisma/client'
-import type { PlanListStatus } from '../../../shared/plan'
+import { planDisplayState, summarizePlanProgress, type PlanListStatus } from '../../../shared/plan'
 /**
  * 项目计划列表（zhao 10-22：总计划从工单详情里拿出来，单独成"项目计划"菜单页）。
  *   每个在做的工单一行：计划状态（未编制 / 草稿 / 已发布）、节点完成数、待确认 / 未分解 / 源头延误节点数、预计交期与拖期；
@@ -17,8 +17,20 @@ import { loadNames } from '../flow/names'
 import { ACTIVE_WO_WHERE } from '../workorder/active'
 import { isClosedWorkOrder } from '../../../shared/status'
 import { loadPlans } from './plan'
+import type { NodeEstimate } from './estimate-types'
 
 export type { PlanListStatus } from '../../../shared/plan'
+
+function progressSample(e: NodeEstimate): ProgressNodeSample {
+  return {
+    childCount: e.children.length,
+    taskCount: e.taskCount,
+    done: e.done,
+    source: e.source,
+    upstream: e.upstream,
+    dateConflict: e.dateConflict,
+  }
+}
 
 async function planRows(visibleWorkOrders: string[] | undefined, ctx: RoleContext, now = new Date(), opts: { withClosed?: boolean; where?: Prisma.QmsWorkOrderWhereInput; paging?: { skip: number; take: number } } = {}) {
   const workOrders = await prisma.qmsWorkOrder.findMany({
@@ -43,8 +55,9 @@ async function planRows(visibleWorkOrders: string[] | undefined, ctx: RoleContex
     const plan = plans.get(wo)
     const nodes = plan?.nodes ?? []
     const est = plan?.forecast.nodes ?? []
-    const status: PlanListStatus = !plan?.status || !nodes.length ? 'NONE' : plan.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT'
+    const status = planDisplayState(plan?.status, nodes.length)
     const published = status === 'PUBLISHED'
+    const progress = summarizePlanProgress(est.map(progressSample), published)
     const m = metaOf.get(wo)
     return {
       workOrderNumber: wo,
@@ -54,8 +67,8 @@ async function planRows(visibleWorkOrders: string[] | undefined, ctx: RoleContex
       closed: isClosedWorkOrder(w.status),
       projectManagerName: user(pmOf.get(wo)),
       status,
-      nodeCount: nodes.length,
-      doneNodes: est.filter((e) => e.done).length,
+      nodeCount: progress.total,
+      doneNodes: progress.done,
       /** 已发布：等责任部门负责人确认的节点 */
       pendingConfirm: published ? nodes.filter((n) => n.confirmStatus === 'PENDING').length : 0,
       /** 已发布：没完成、还没有任何部门任务的节点 */
@@ -148,7 +161,7 @@ export async function listBoardDirectory(scope: string[] | undefined, ctx: RoleC
       const plan = plans.get(wo)
       const nodes = plan?.nodes ?? []
       const est = plan?.forecast.nodes ?? []
-      const status: PlanListStatus = !plan?.status || !nodes.length ? 'NONE' : plan.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT'
+      const status = planDisplayState(plan?.status, nodes.length)
       const published = status === 'PUBLISHED'
       const delayDays = published ? (plan?.forecast.deliveryDelayDays ?? null) : null
       if (delivery === 'late' && (delayDays ?? 0) <= 0) continue
@@ -158,14 +171,7 @@ export async function listBoardDirectory(scope: string[] | undefined, ctx: RoleC
         projectName: w.projectName,
         published,
         page: rowPage,
-        nodes: est.map((e) => ({
-          childCount: e.children.length,
-          taskCount: e.taskCount,
-          done: e.done,
-          source: e.source,
-          upstream: e.upstream,
-          dateConflict: e.dateConflict,
-        })),
+        nodes: est.map(progressSample),
       })
       if (total >= offset && rows.length < pageSize) {
         const deliveryDate = dateFieldDay(w.deliveryDate)

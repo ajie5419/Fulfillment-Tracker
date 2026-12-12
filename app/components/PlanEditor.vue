@@ -67,6 +67,7 @@ const { reasonOpen, reasonText, reasonFor, askDelete, submitReason } = usePlanNo
         <PlanSummaryPanel :data="data" :published="published" mode="meta" />
         <PlanGantt
           :nodes="data.nodes"
+          :published="published"
           :delivery-date="data.workOrder.deliveryDate"
           :today="today"
           :wo="wo"

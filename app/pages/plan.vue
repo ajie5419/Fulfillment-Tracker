@@ -4,7 +4,7 @@
  *   不带 ?wo：全部在做工单的计划卡片流（按状态分段筛选 + 进度条 + 待办/风险胶囊），点卡片进入该工单总计划。
  *   带 ?wo（&node= 定位节点）：该工单的总计划编制 / 发布 / 调整（PlanEditor）。
  */
-import { PLAN_STATUS_TEXT as STATUS_TEXT, type PlanListStatus } from '#shared/plan'
+import { PLAN_STATUS_TEXT as STATUS_TEXT, planProgressPercent, type PlanListStatus } from '#shared/plan'
 
 const route = useRoute()
 const router = useRouter()
@@ -60,7 +60,7 @@ const woOptions = computed(() => data.value.rows.map((r) => ({ value: r.workOrde
 function openPlan(no: unknown) {
   if (typeof no === 'string' && no) navigateTo({ path: '/plan', query: { wo: no } })
 }
-const donePct = (r: Row) => (r.nodeCount ? Math.round((r.doneNodes / r.nodeCount) * 100) : 0)
+const donePct = (r: Row) => planProgressPercent(r.doneNodes, r.nodeCount)
 const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.canEdit && !r.closed ? '查看 / 调整' : '查看')
 </script>
 
@@ -81,7 +81,7 @@ const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.c
         <div class="tray-head">
           <div class="tray-left">
             <a-segmented v-model:value="filter" :options="filterOptions" />
-            <UiHelpTip label="项目计划说明">每个工单一份总计划：项目经理、项目部按模板编制、发布、调整；发布后各部门在“部门计划”里接收本部门的节点、分解任务、委派责任人。点卡片进入该工单的计划。</UiHelpTip>
+            <UiHelpTip label="项目计划说明">每个工单一份总计划。项目经理、项目部按模板编制、发布、调整计划。各部门在“部门计划”里接收节点、分解任务、委派责任人。节点进度与项目总览一致，统计末级节点和直接挂有有效任务的父节点。点卡片进入该工单的计划。</UiHelpTip>
           </div>
           <div class="tools">
             <a-select

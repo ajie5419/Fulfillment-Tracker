@@ -1,4 +1,5 @@
 import { computed, ref, type Ref } from 'vue'
+import { summarizePlanProgress } from '#shared/plan'
 import type { PlanNodeRow } from '#shared/plan-view'
 import type { PlanData } from './usePlanData'
 
@@ -30,6 +31,7 @@ export function usePlanPhaseGroups(data: Ref<PlanData | null>) {
   const phaseGroups = computed(() => {
     const nodes = data.value?.nodes ?? []
     if (!hasPhase.value) return []
+    const published = data.value?.plan?.status === 'PUBLISHED'
     const runs: PlanNodeRow[][] = []
     for (const [i, n] of nodes.entries()) {
       const prev = nodes[i - 1]
@@ -39,6 +41,7 @@ export function usePlanPhaseGroups(data: Ref<PlanData | null>) {
     return runs.flatMap((group) => {
       const first = group[0]
       if (!first) return []
+      const { total, done } = summarizePlanProgress(group, published)
       const leaves = group.filter((m) => !m.childCount)
       const open = group.filter((m) => !m.done)
       const row: PhaseRow = {
@@ -46,8 +49,8 @@ export function usePlanPhaseGroups(data: Ref<PlanData | null>) {
         isPhase: true,
         phase: first.phase ?? '未分阶段',
         code: first.code.split('.')[0] ?? first.code,
-        count: group.filter((m) => !m.parentId).length,
-        done: group.filter((m) => !m.parentId && m.done).length,
+        count: total,
+        done,
         start: group.map((m) => m.startDate ?? m.planDate).sort()[0] ?? first.planDate,
         end: group.map((m) => m.planDate).sort().at(-1) ?? first.planDate,
         expected: open.length ? (open.map((m) => m.expectedDate).sort().at(-1) ?? null) : null,

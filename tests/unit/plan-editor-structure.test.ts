@@ -89,7 +89,7 @@ describe('PlanEditor 加载与阶段汇总', () => {
     expect(v.state.published).toBe(false)
     expect(v.state.hasPhase).toBe(true)
     expect(v.state.phaseGroups.map((g: any) => g.row)).toEqual([
-      { id: 'phase:n1', isPhase: true, phase: '设计', code: '1', count: 2, done: 1, start: '2026-11-01', end: '2026-11-10', expected: '2026-11-12', late: true, leaves: 3, accepted: 2, pending: 1 },
+      { id: 'phase:n1', isPhase: true, phase: '设计', code: '1', count: 3, done: 0, start: '2026-11-01', end: '2026-11-10', expected: '2026-11-12', late: true, leaves: 3, accepted: 2, pending: 1 },
       { id: 'phase:n5', isPhase: true, phase: '采购', code: '2', count: 1, done: 0, start: '2026-11-20', end: '2026-11-20', expected: '2026-11-20', late: false, leaves: 1, accepted: 0, pending: 1 },
       { id: 'phase:n6', isPhase: true, phase: '未分阶段', code: '3', count: 1, done: 0, start: '2026-11-30', end: '2026-11-30', expected: '2026-11-30', late: false, leaves: 1, accepted: 0, pending: 0 },
     ])
@@ -99,6 +99,20 @@ describe('PlanEditor 加载与阶段汇总', () => {
     expect(v.state.allOpen).toBe(true)
     expect(v.state.today).toBe(mobileTodo.factoryDay(new Date()))
     v.unmount()
+  })
+
+  it('发布后的阶段进度计入末级和直接挂任务的父节点，接收统计仍只看末级', async () => {
+    plan = planView({ plan: { status: 'PUBLISHED' }, nodes: NODES.map(n => ({ ...n })) })
+    const v = await open()
+    try {
+      const phase = () => v.state.phaseGroups[0].row
+      expect(phase()).toMatchObject({ count: 3, done: 2, leaves: 3, accepted: 2, pending: 1 })
+      v.state.data.nodes[1].taskCount = 1
+      v.state.toggleAll()
+      expect(phase()).toMatchObject({ count: 4, done: 2, leaves: 3, accepted: 2, pending: 1 })
+    } finally {
+      v.unmount()
+    }
   })
 
   it('没有任何节点带阶段时不分组，节点 = 1 级、子节点 = 2 级，折叠只针对汇总行', async () => {
