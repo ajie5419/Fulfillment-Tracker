@@ -60,7 +60,33 @@ it.each([
   const page = await listPlansPage(undefined, ctx, now, { page: 1, pageSize: 1 })
   const { charts } = await listBoardDirectory(undefined, ctx, { page: 1, pageSize: 1, q: '', delivery: 'all', mine: '0' }, now)
   expect(charts).toMatchObject({ totalTasks: total, doneTasks: done, unfinishedTasks: total - done })
+  const unsplit = published && !allDone ? 1 : 0
+  expect(all.summary.unsplit).toBe(unsplit)
   for (const result of [all, page]) {
-    expect(result.rows[0]).toMatchObject({ nodeCount: total, doneNodes: done })
+    expect(result.rows[0]).toMatchObject({ nodeCount: total, doneNodes: done, unsplit })
+  }
+})
+
+it('子节点已有有效任务时，纯汇总父节点不会让工单进入未分解汇总，任务取消后只计子节点', async () => {
+  const now = new Date('2026-11-10')
+  const base = { planDay: '2026-11-15', manualDoneDay: null, tasks: [] }
+  returns('qmsWorkOrder.findMany', [{ workOrderNumber: 'WO', deliveryDate: new Date('2026-12-01'), status: 'IN_PROGRESS' }])
+  returns('qmsWorkOrder.count', 1)
+  for (const excluded of [false, true]) {
+    const nodes: NodeFacts[] = [
+      { ...base, id: 'parent' },
+      { ...base, id: 'leaf', parent: 'parent', tasks: [
+        { kind: 'drawing', id: 'drawing', excluded, done: false, doneDay: null, planDay: base.planDay },
+      ] },
+    ]
+    const forecast = forecastPlan(nodes, '2026-12-01', '2026-11-10')
+    loadPlans.mockResolvedValue(new Map([['WO', { status: 'PUBLISHED', nodes, forecast }]]))
+    const all = await listPlans(undefined, ctx, now)
+    const page = await listPlansPage(undefined, ctx, now)
+    const expected = excluded ? 1 : 0
+    expect(all.summary.unsplit).toBe(expected)
+    for (const result of [all, page]) {
+      expect(result.rows[0]).toMatchObject({ nodeCount: 1, doneNodes: 0, unsplit: expected })
+    }
   }
 })
