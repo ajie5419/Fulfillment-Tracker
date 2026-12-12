@@ -1,9 +1,8 @@
-import { buildBoardCharts, type BoardProjectChartInput, type ProgressNodeSample } from '../../../shared/board-charts'
+import { buildBoardCharts, type BoardProjectChartInput } from '../../../shared/board-charts'
 import { DELIVERY_HORIZON_DAYS, type DeliveryFilter } from '../../../shared/board-directory'
 import { addDays, parseDay } from '../../../shared/dates'
 import { MAX_PAGE_SIZE, paginationSchema, type PageInput, type PageResult } from '../../../shared/pagination'
 import type { Prisma } from '@prisma/client'
-import { planDisplayState, summarizePlanProgress, type PlanListStatus } from '../../../shared/plan'
 import { isUnsplitPlanNode } from '../../../shared/plan-split'
 /**
  * 项目计划列表（zhao 10-22：总计划从工单详情里拿出来，单独成"项目计划"菜单页）。
@@ -18,20 +17,9 @@ import { loadNames } from '../flow/names'
 import { ACTIVE_WO_WHERE } from '../workorder/active'
 import { isClosedWorkOrder } from '../../../shared/status'
 import { loadPlans } from './plan'
-import type { NodeEstimate } from './estimate-types'
+import { planMetrics } from './metrics'
 
 export type { PlanListStatus } from '../../../shared/plan'
-
-function progressSample(e: NodeEstimate): ProgressNodeSample {
-  return {
-    childCount: e.children.length,
-    taskCount: e.taskCount,
-    done: e.done,
-    source: e.source,
-    upstream: e.upstream,
-    dateConflict: e.dateConflict,
-  }
-}
 
 async function planRows(visibleWorkOrders: string[] | undefined, ctx: RoleContext, now = new Date(), opts: { withClosed?: boolean; where?: Prisma.QmsWorkOrderWhereInput; paging?: { skip: number; take: number } } = {}) {
   const workOrders = await prisma.qmsWorkOrder.findMany({
@@ -56,28 +44,21 @@ async function planRows(visibleWorkOrders: string[] | undefined, ctx: RoleContex
     const plan = plans.get(wo)
     const nodes = plan?.nodes ?? []
     const est = plan?.forecast.nodes ?? []
-    const status = planDisplayState(plan?.status, nodes.length)
-    const published = status === 'PUBLISHED'
-    const progress = summarizePlanProgress(est.map(progressSample), published)
+    const closed = isClosedWorkOrder(w.status)
+    const { metrics, published, dateConflicts } = planMetrics(plan, closed)
     const m = metaOf.get(wo)
     return {
       workOrderNumber: wo,
       projectName: w.projectName,
       customerName: w.customerName,
       deliveryDate: dateFieldDay(w.deliveryDate),
-      closed: isClosedWorkOrder(w.status),
+      closed,
       projectManagerName: user(pmOf.get(wo)),
-      status,
-      nodeCount: progress.total,
-      doneNodes: progress.done,
+      ...metrics,
       /** 已发布：等责任部门负责人确认的节点 */
       pendingConfirm: published ? nodes.filter((n) => n.confirmStatus === 'PENDING').length : 0,
       unsplit: published ? est.filter(isUnsplitPlanNode).length : 0,
-      /** 已发布：源头延误节点（自身就已延误） */
-      sourceNodes: published ? (plan?.forecast.sourceNodes ?? 0) : 0,
-      dateConflicts: plan?.forecast.dateConflicts ?? [],
-      expectedDelivery: published ? (plan?.forecast.expectedDelivery ?? null) : null,
-      delayDays: published ? (plan?.forecast.deliveryDelayDays ?? null) : null,
+      dateConflicts,
       publishedDay: published && plan?.publishedAt ? shanghaiDay(plan.publishedAt) : null,
       publishedByName: published ? user(m?.publishedBy) : null,
       /** 能编制 / 发布 / 调整（该工单项目经理、项目部、管理员） */
@@ -92,8 +73,8 @@ async function planRows(visibleWorkOrders: string[] | undefined, ctx: RoleContex
       published: active.filter((r) => r.status === 'PUBLISHED').length,
       draft: active.filter((r) => r.status === 'DRAFT').length,
       none: active.filter((r) => r.status === 'NONE').length,
-      /** 已发布且拖期或有源头延误节点的工单 */
-      late: active.filter((r) => (r.delayDays ?? 0) > 0 || r.sourceNodes > 0).length,
+      late: active.filter(r => r.late).length,
+      risk: active.filter(r => r.risk).length,
       /** 已发布、还有未分解节点的工单 */
       unsplit: active.filter((r) => r.unsplit > 0).length,
     },
@@ -132,16 +113,12 @@ export async function listBoardDirectory(scope: string[] | undefined, ctx: RoleC
   }
   const offset = (page - 1) * pageSize
   let total = 0
-  const rows: {
+  const rows: (ReturnType<typeof planMetrics>['metrics'] & {
     workOrderNumber: string
     projectName: string | null
     customerName: string
-    delayDays: number | null
-    expectedDelivery: string | null
-    status: PlanListStatus
-    review: boolean
     dueSoon: boolean
-  }[] = []
+  })[] = []
   const chartInputs: BoardProjectChartInput[] = []
   const available = await prisma.qmsWorkOrder.count({ where: base })
 
@@ -158,32 +135,22 @@ export async function listBoardDirectory(scope: string[] | undefined, ctx: RoleC
     const plans = await loadPlans({ workOrderNumbers: batch.map((w) => w.workOrderNumber) }, now)
     for (const w of batch) {
       const wo = w.workOrderNumber
-      const plan = plans.get(wo)
-      const nodes = plan?.nodes ?? []
-      const est = plan?.forecast.nodes ?? []
-      const status = planDisplayState(plan?.status, nodes.length)
-      const published = status === 'PUBLISHED'
-      const delayDays = published ? (plan?.forecast.deliveryDelayDays ?? null) : null
-      if (delivery === 'late' && (delayDays ?? 0) <= 0) continue
+      const { metrics, counts } = planMetrics(plans.get(wo))
+      if ((delivery === 'late' || delivery === 'risk') && !metrics[delivery]) continue
       const rowPage = Math.floor(total / pageSize) + 1
       chartInputs.push({
         workOrderNumber: wo,
         projectName: w.projectName,
-        published,
         page: rowPage,
-        nodes: est.map(progressSample),
+        counts,
       })
       if (total >= offset && rows.length < pageSize) {
         const deliveryDate = dateFieldDay(w.deliveryDate)
-        const dateConflicts = plan?.forecast.dateConflicts ?? []
         rows.push({
           workOrderNumber: wo,
           projectName: w.projectName,
           customerName: w.customerName,
-          delayDays,
-          expectedDelivery: published ? (plan?.forecast.expectedDelivery ?? null) : null,
-          status,
-          review: published && dateConflicts.length > 0,
+          ...metrics,
           dueSoon: deliveryDate >= today && deliveryDate <= until,
         })
       }

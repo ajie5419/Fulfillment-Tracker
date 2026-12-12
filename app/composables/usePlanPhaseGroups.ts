@@ -1,5 +1,5 @@
 import { computed, ref, type Ref } from 'vue'
-import { summarizePlanProgress } from '#shared/plan'
+import { showNodeDelay, summarizePlanProgress } from '#shared/plan'
 import type { PlanNodeRow } from '#shared/plan-view'
 import type { PlanData } from './usePlanData'
 
@@ -41,7 +41,7 @@ export function usePlanPhaseGroups(data: Ref<PlanData | null>) {
     return runs.flatMap((group) => {
       const first = group[0]
       if (!first) return []
-      const { total, done } = summarizePlanProgress(group, published)
+      const { total, done, counted } = summarizePlanProgress(group, published)
       const leaves = group.filter((m) => !m.childCount)
       const open = group.filter((m) => !m.done)
       const row: PhaseRow = {
@@ -54,7 +54,8 @@ export function usePlanPhaseGroups(data: Ref<PlanData | null>) {
         start: group.map((m) => m.startDate ?? m.planDate).sort()[0] ?? first.planDate,
         end: group.map((m) => m.planDate).sort().at(-1) ?? first.planDate,
         expected: open.length ? (open.map((m) => m.expectedDate).sort().at(-1) ?? null) : null,
-        late: open.some((m) => m.delayDays > 0),
+        // 阶段行提示排期顺延，草稿也保留已有的预计日期提示。
+        late: counted.some(showNodeDelay),
         leaves: leaves.length,
         accepted: leaves.filter((m) => m.confirmStatus === 'CONFIRMED').length,
         pending: leaves.filter((m) => m.confirmStatus === 'PENDING').length,

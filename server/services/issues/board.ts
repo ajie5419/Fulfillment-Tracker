@@ -35,6 +35,7 @@ import { kitPercent } from '../kitting/constants'
 import { dateFieldDay } from '../alerts/rules'
 import { pickMainAssembly } from '../workorder/rules'
 import { isClosedWorkOrder, nodeState, stuckNode } from '../../../shared/status'
+import { planMetrics } from '../plan/metrics'
 import { ACTIVE_WO_WHERE } from '../workorder/active'
 import { OPEN_STATUSES } from './constants'
 import { loadMonitoredEntities } from '../monitoring/status'
@@ -178,6 +179,7 @@ export async function getBoard(visibleWorkOrders: string[] | undefined, now = ne
     const pm = ext?.projectManagerId ?? null
     const candidate = plans.get(wo)
     const plan = candidate?.status === 'PUBLISHED' ? candidate : undefined
+    const { metrics } = planMetrics(plan)
     const est = new Map((plan?.forecast.nodes ?? []).map((e) => [e.id, e]))
     const planNodes = (plan?.nodes ?? []).flatMap((n) => {
       const e = est.get(n.id)
@@ -219,7 +221,8 @@ export async function getBoard(visibleWorkOrders: string[] | undefined, now = ne
       dateConflicts: candidate?.forecast.dateConflicts ?? [],
       expectedDelivery: plan?.forecast.expectedDelivery ?? null,
       delayDays: plan?.forecast.deliveryDelayDays ?? null,
-      delayedPlanNodes: plan?.forecast.sourceNodes ?? 0,
+      delayedPlanNodes: metrics.sourceNodes,
+      upstreamNodes: metrics.upstreamNodes,
       /** 有已发布的总计划 */
       hasPlan: !!plan,
       /** 已发布总计划的节点摘要（按主线顺序）；state 见 shared/status.ts nodeState */

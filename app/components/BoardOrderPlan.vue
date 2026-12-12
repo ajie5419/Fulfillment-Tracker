@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { DAY_MS, todayDay } from '#shared/dates'
 import { PLAN_STATUS_TEXT, planDisplayState, planProgressPercent, summarizePlanProgress } from '#shared/plan'
-import { phaseExecutionStatus } from '#shared/status'
+import { isDeliveryLate, nodeState, NODE_STATE_TEXT, phaseExecutionStatus } from '#shared/status'
 import type { PlanData } from '../composables/usePlanData'
 import type { GanttRange } from './BoardPlanBranch.vue'
 
@@ -32,13 +32,10 @@ const groups = computed(() => {
   return { phases, children }
 })
 
-const sources = computed(() =>
-  published.value
-    ? (data.value?.nodes ?? [])
-        .filter((n) => n.source && !n.dateConflict)
-        .sort((a, b) => Number(b.critical) - Number(a.critical) || b.selfDelayDays - a.selfDelayDays || a.seq - b.seq)
-    : [],
-)
+const allNodes = computed(() => data.value?.nodes ?? [])
+const totalProgress = computed(() => summarizePlanProgress(allNodes.value, published.value))
+const sources = computed(() => [...totalProgress.value.byState.SOURCE]
+  .sort((a, b) => Number(b.critical) - Number(a.critical) || b.selfDelayDays - a.selfDelayDays || a.seq - b.seq))
 
 const path = computed(() => {
   const ids = new Set<string>()
@@ -54,9 +51,6 @@ const path = computed(() => {
 })
 
 // ───── A：工期标尺 + 阶段里程碑统计 ─────
-const allNodes = computed(() => data.value?.nodes ?? [])
-const totalProgress = computed(() => summarizePlanProgress(allNodes.value, published.value))
-
 const ganttRange = computed<GanttRange | null>(() => {
   const msList: number[] = []
   for (const n of allNodes.value) {
@@ -148,10 +142,11 @@ const phaseSummaries = computed(() => {
   }
   return [...groups.value.phases.entries()].map(([phase, roots]) => {
     const pool = byPhase.get(phase) ?? roots
-    const { counted, done, total, pct } = summarizePlanProgress(pool, published.value)
-    const hasSource = published.value && pool.some((n) => n.source)
-    const hasUpstream = published.value && pool.some((n) => n.upstream)
-    const tone = hasSource ? 'late' : hasUpstream ? 'risk' : total > 0 && done === total ? 'done' : 'primary'
+    const { counted, done, total, pct, byState } = summarizePlanProgress(pool, published.value)
+    const hasSource = byState.SOURCE.length > 0
+    const hasUpstream = byState.UPSTREAM.length > 0
+    const hasReview = byState.REVIEW.length > 0
+    const tone = hasSource ? 'late' : hasUpstream || hasReview ? 'risk' : total > 0 && done === total ? 'done' : 'primary'
     const g = ganttRange.value
     let bar: { planLeft: number; planWidth: number; realWidth: number } | null = null
     if (g) {
@@ -179,6 +174,7 @@ const phaseSummaries = computed(() => {
       tone,
       hasSource,
       hasUpstream,
+      hasReview,
       execBadge: phaseExecutionStatus(counted, published.value),
       bar,
       deptText: roots[0]?.deptText ?? '',
@@ -196,24 +192,25 @@ const visiblePhases = computed(() =>
 const deptRelay = computed(() => {
   const map = new Map<string, { dept: string; done: number; total: number; late: number }>()
   for (const n of totalProgress.value.counted) {
-    const dept = n.deptText || '未分部门'
-    const cur = map.get(dept) ?? { dept, done: 0, total: 0, late: 0 }
+    const cur = map.get(n.dept) ?? { dept: n.deptText || '未分部门', done: 0, total: 0, late: 0 }
     cur.total += 1
     if (published.value && n.done) cur.done += 1
-    if (published.value && (n.source || n.upstream)) cur.late += 1
-    map.set(dept, cur)
+    const state = nodeState(n)
+    if (published.value && (state === 'SOURCE' || state === 'UPSTREAM')) cur.late += 1
+    map.set(n.dept, cur)
   }
-  return [...map.values()].map((d) => ({
-    ...d,
+  return [...map].map(([deptCode, d]) => ({
+    ...d, deptCode,
     pct: planProgressPercent(d.done, d.total),
     tone: d.late > 0 ? 'risk' : d.done === d.total && d.total > 0 ? 'done' : 'primary',
   }))
 })
 
+const MAX_CHAIN_SUCCESSORS = 2
 const blockedChain = computed(() => {
   const src = sources.value[0]
   if (!published.value || !src) return []
-  const downstream = allNodes.value.filter((n) => n.upstream && n.pushedBy?.code === src.code).slice(0, 2)
+  const downstream = totalProgress.value.byState.UPSTREAM.filter(n => n.pushedBy?.code === src.code).slice(0, MAX_CHAIN_SUCCESSORS)
   return [src, ...downstream]
 })
 </script>
@@ -230,7 +227,7 @@ const blockedChain = computed(() => {
             <h2>{{ data.workOrder.projectName || wo }}</h2>
             <NuxtLink :to="mobile ? { path: '/m/plan', query: { wo } } : '/wo/' + encodeURIComponent(wo)" class="wo-cap">{{ wo }}</NuxtLink>
             <strong v-if="published && data.dateConflicts.length" class="state-pill risk">交期待核实</strong>
-            <strong v-else-if="(data.deliveryDelayDays ?? 0) > 0 && published" class="state-pill late">预计晚 {{ data.deliveryDelayDays }} 天</strong>
+            <strong v-else-if="published && isDeliveryLate(data.deliveryDelayDays)" class="state-pill late">预计拖期 {{ data.deliveryDelayDays }} 天</strong>
             <strong v-else class="state-pill" :class="published && data.expectedDelivery ? 'done' : 'none'">{{ published && data.expectedDelivery ? '预计按期' : PLAN_STATUS_TEXT[state] }}</strong>
           </div>
           <div v-if="data.workOrder.customerName || data.workOrder.projectManagerName" class="sub-meta">
@@ -255,7 +252,7 @@ const blockedChain = computed(() => {
             >
               待核实 <small>{{ conflictsOpen ? '▾' : '▸' }} {{ data.dateConflicts.length }}项冲突</small>
             </button>
-            <span v-else class="dk-val" :class="{ late: published && (data.deliveryDelayDays ?? 0) > 0 }">
+            <span v-else class="dk-val" :class="{ late: published && isDeliveryLate(data.deliveryDelayDays) }">
               {{ published ? (data.expectedDelivery || '—') : '发布后计算' }}
             </span>
           </div>
@@ -269,6 +266,7 @@ const blockedChain = computed(() => {
         </div>
       </div>
 
+      <PlanDelayDetails v-if="published" :key="wo" :nodes="data.nodes" :mobile="mobile" />
       <div v-if="conflictsOpen && data.dateConflicts.length" class="conflict-box" role="alert">
         <ul>
           <li v-for="c in data.dateConflicts" :key="c.nodeId + c.code + c.message">{{ c.message }}</li>
@@ -314,7 +312,7 @@ const blockedChain = computed(() => {
           <div class="st-top"><span>阶段 {{ idx + 1 }}</span><b :class="`text-${p.tone}`">{{ p.pct }}%</b></div>
           <div class="st-name" :title="p.phase">{{ p.phase || '计划节点' }}</div>
           <div class="st-bar"><i :class="`fill-${p.tone}`" :style="{ width: `${p.pct}%` }" /></div>
-          <div class="st-foot">{{ p.done }}/{{ p.total }} · {{ p.hasSource ? '源头延误' : p.hasUpstream ? '受上游影响' : p.done === p.total && p.total > 0 ? '已完成' : '推进中' }}</div>
+          <div class="st-foot">{{ p.done }}/{{ p.total }} · {{ p.hasSource ? NODE_STATE_TEXT.SOURCE : p.hasUpstream ? NODE_STATE_TEXT.UPSTREAM : p.hasReview ? NODE_STATE_TEXT.REVIEW : p.done === p.total && p.total > 0 ? NODE_STATE_TEXT.DONE : '推进中' }}</div>
         </button>
       </div>
 
@@ -323,11 +321,11 @@ const blockedChain = computed(() => {
         <div class="tray">
           <div class="tray-head">
             <span>各部门接力完成度</span>
-            <small v-if="!sources[0] && !blockedChain.length" class="ok-badge">✓ 当前无阻塞延误</small>
-            <small v-else>按叶子节点</small>
+            <small v-if="published && !totalProgress.delayed && !data.dateConflicts.length && !isDeliveryLate(data.deliveryDelayDays)" class="ok-badge">✓ 暂无延误节点</small>
+            <small v-else>按进度节点统计</small>
           </div>
           <div class="inset relay-list" :class="{ 'relay-cols': !sources[0] && !blockedChain.length }">
-            <div v-for="d in deptRelay" :key="d.dept" class="dept-row">
+            <div v-for="d in deptRelay" :key="d.deptCode" class="dept-row">
               <span class="dept-name">{{ d.dept }}</span>
               <div class="dept-bar"><i :class="`fill-${d.tone}`" :style="{ width: `${d.pct}%` }" /></div>
               <span class="dept-cnt" :class="{ warn: d.late > 0 }">{{ d.done }}/{{ d.total }}</span>

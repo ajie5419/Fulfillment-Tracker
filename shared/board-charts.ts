@@ -1,6 +1,6 @@
 /** 项目总览图表与项目计划共用节点进度统计。 */
 import { summarizePlanProgress, type PlanProgressNode } from './plan'
-import { NODE_STATE_TEXT, nodeState, type NodeState } from './status'
+import { NODE_STATE_TEXT, type NodeState } from './status'
 export { isPlanProgressNode } from './plan'
 
 export const BOARD_CHART_MAX_PROJECTS = 8
@@ -31,19 +31,13 @@ export const BOARD_TASK_STATUS_TONE: Readonly<Record<BoardTaskStatus, BoardChart
   DRAFT: 'none',
 }
 
-export interface ProgressNodeSample extends PlanProgressNode {
-  source: boolean
-  upstream: boolean
-  dateConflict?: boolean
-}
+export type ProgressNodeSample = PlanProgressNode
 
-export interface BoardProjectChartInput {
+export type BoardProjectChartInput = {
   workOrderNumber: string
   projectName: string | null
-  published: boolean
   page: number
-  nodes: readonly ProgressNodeSample[]
-}
+} & ({ published: boolean; nodes: readonly ProgressNodeSample[] } | { counts: Record<BoardTaskStatus, number> })
 
 export interface BoardProjectUnfinishedItem {
   workOrderNumber: string
@@ -70,15 +64,6 @@ export interface BoardDirectoryCharts {
   statusBreakdown: BoardTaskStatusItem[]
 }
 
-/** 进度节点对应的任务状态（已发布沿用 shared/status 的 nodeState，草稿单列）。 */
-export function boardTaskStatus(
-  node: Pick<ProgressNodeSample, 'done' | 'source' | 'upstream' | 'dateConflict'>,
-  published: boolean,
-): BoardTaskStatus {
-  if (!published) return 'DRAFT'
-  return nodeState(node)
-}
-
 export function formatSharePercent(value: number, total: number): string {
   if (!total || value <= 0) return '0%'
   const p = (value / total) * 100
@@ -99,10 +84,14 @@ export function buildBoardCharts(
   let doneTasks = 0
 
   for (const [order, project] of projects.entries()) {
-    const { counted, done: projectDone, total: projectTotal } = summarizePlanProgress(project.nodes, project.published)
-    for (const node of counted) {
-      const status = boardTaskStatus(node, project.published)
-      statusCounts.set(status, (statusCounts.get(status) ?? 0) + 1)
+    // 服务端目录按批读取后只保留状态计数，筛选和图表共用同一次分类。
+    const counts = 'counts' in project ? project.counts : summarizePlanProgress(project.nodes, project.published).counts
+    const projectDone = counts.DONE
+    let projectTotal = 0
+    for (const status of BOARD_TASK_STATUS_ORDER) {
+      const count = counts[status]
+      projectTotal += count
+      statusCounts.set(status, (statusCounts.get(status) ?? 0) + count)
     }
     const unfinished = projectTotal - projectDone
     totalTasks += projectTotal

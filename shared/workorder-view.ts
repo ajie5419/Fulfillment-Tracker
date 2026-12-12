@@ -48,6 +48,7 @@ export interface WorkOrderDetail {
     expectedDate: string
     actualDate: string | null
     done: boolean
+    counted: boolean
     state: NodeState
     delayDays: number
     selfDelayDays: number

@@ -2281,6 +2281,7 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
       "templateName": "模板",
     },
     "planAlertLevel": "RED",
+    "reviewNodes": 0,
     "sourceNodes": 1,
     "unlinked": {
       "assembly": 1,
@@ -2289,6 +2290,7 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
       "step": 1,
       "total": 4,
     },
+    "upstreamNodes": 1,
     "workOrder": {
       "customerName": "客户",
       "deliveryDate": "2026-11-03",

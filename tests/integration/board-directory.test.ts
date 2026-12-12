@@ -80,6 +80,47 @@ describe.skipIf(!url)('项目总览目录', () => {
     expect(result.charts.doneTasks).toBe(1)
   })
 
+  it('节点延误被交期余量吸收，日期冲突转待核实，真正超出合同日才进入预计拖期', async () => {
+    const { listPlans } = await import('../../server/services/plan/list')
+    const { getPlan } = await import('../../server/services/plan/plan')
+    const { getWorkOrderDetail } = await import('../../server/services/workorder/detail')
+    const workOrderNumber = nos[106]!
+    const only = [workOrderNumber]
+    const base = { workOrderNumber, dept: 'PRODUCTION' as const }
+    await db.workOrderPlan.create({ data: { workOrderNumber, status: 'PUBLISHED', publishedAt: now } })
+    try {
+      const parent = await db.planNode.create({ data: { ...base, name: '生产', seq: 1, planDate: new Date('2040-05-10') } })
+      const a = await db.planNode.create({ data: { ...base, name: '下料', parentId: parent.id, seq: 1, planDate: new Date('2040-04-29') } })
+      const b = await db.planNode.create({ data: {
+        ...base, name: '焊接', parentId: parent.id, seq: 2, startDate: new Date('2040-04-30'), planDate: parent.planDate,
+        customDeps: true, preds: { create: { predId: a.id } },
+      } })
+      async function check(upstream: number, review: number, days: number | null) {
+        const expected = { sourceNodes: 1, upstreamNodes: upstream, reviewNodes: review, delayedNodes: 1 + upstream }
+        const list = await listPlans(only, ctx, now)
+        const late = days != null && days > 0
+        expect(list.summary).toMatchObject({ late: Number(late), risk: 1 })
+        expect(list.rows[0]).toMatchObject({ ...expected, delayDays: days })
+        const risk = await directory(only, ctx, { ...options, delivery: 'risk' }, now)
+        expect(risk.rows).toMatchObject([{ ...expected, delayDays: days }])
+        expect(risk.charts.totalTasks).toBe(2)
+        expect((await directory(only, ctx, { ...options, delivery: 'late' }, now)).total).toBe(Number(late))
+        expect(await getPlan(workOrderNumber, ctx, now)).toMatchObject({ ...expected, deliveryDelayDays: days })
+        const detail = await getWorkOrderDetail(workOrderNumber, ctx, ctx, only, now)
+        expect(detail?.progress).toMatchObject({ total: 2, source: 1, upstream, review })
+        expect(detail?.nodes.filter(n => n.counted).map(n => n.id)).toEqual([a.id, b.id])
+      }
+      await check(1, 0, -4)
+      await db.planNode.update({ where: { id: b.id }, data: { startDate: null } })
+      await check(0, 1, null)
+      await db.planNode.update({ where: { id: b.id }, data: { startDate: new Date('2040-04-30'), planDate: new Date('2040-05-16') } })
+      await check(1, 0, 2)
+    } finally {
+      await db.planNode.deleteMany({ where: { workOrderNumber } })
+      await db.workOrderPlan.deleteMany({ where: { workOrderNumber } })
+    }
+  })
+
   it('同一工单的总览、计划列表、分页明细和独立工单详情随父节点直接任务同步更新', async () => {
     const { listPlans, listPlansPage } = await import('../../server/services/plan/list')
     const { getWorkOrderDetail } = await import('../../server/services/workorder/detail')

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { planNodeExecutionStatus } from '#shared/status'
+import { nodeState, planNodeExecutionStatus } from '#shared/status'
+import { isPlanProgressNode } from '#shared/plan'
 import type { PlanData } from '../composables/usePlanData'
 
 type Node = PlanData['nodes'][number]
@@ -20,18 +21,12 @@ const props = defineProps<{
   gantt?: GanttRange | null
 }>()
 
-function collectLeaves(id: string): Node[] {
-  const kids = props.children.get(id)
-  if (!kids?.length) return []
-  const out: Node[] = []
-  for (const k of kids) {
-    const sub = collectLeaves(k.id)
-    if (sub.length) out.push(...sub)
-    else out.push(k)
-  }
-  return out
+function branchNodes(node: Node): Node[] {
+  const nodes = isPlanProgressNode(node) ? [node] : []
+  for (const child of props.children.get(node.id) ?? []) nodes.push(...branchNodes(child))
+  return nodes
 }
-const execBadge = computed(() => planNodeExecutionStatus(props.node, props.published, collectLeaves(props.node.id)))
+const execBadge = computed(() => planNodeExecutionStatus(props.node, props.published, props.node.childCount ? branchNodes(props.node) : undefined))
 const DAY_MS = 86_400_000
 const toMs = (d?: string | null) => (d ? Date.parse(`${d}T00:00:00Z`) : Number.NaN)
 const pct = (ms: number, g: GanttRange) => Math.max(0, Math.min(100, ((ms - g.minMs) / g.spanMs) * 100))
@@ -58,7 +53,7 @@ const bars = computed(() => {
 <template>
   <div class="item">
     <details :open="expanded.has(node.id)">
-      <summary :class="{ source: published && node.source }">
+      <summary :class="{ source: published && isPlanProgressNode(node) && nodeState(node) === 'SOURCE' }">
         <div class="col-name">
           <i class="dot" :class="`dot-${execBadge.tone}`" aria-hidden="true" />
           <b class="node-name">{{ node.code }} {{ node.name }}</b>
@@ -85,7 +80,7 @@ const bars = computed(() => {
               <span v-if="node.actualDate">实际完成<b>{{ node.actualDate }}</b></span>
               <span v-else-if="published && node.expectedDate">预计完成<b>{{ node.dateConflict ? '待核实' : node.expectedDate }}</b></span>
             </div>
-            <span v-if="published && node.upstream && node.pushedBy" class="pushed">上游影响：{{ node.pushedBy.code }} {{ node.pushedBy.name }}</span>
+            <span v-if="published && !node.dateConflict && node.upstream && node.pushedBy" class="pushed">上游影响：{{ node.pushedBy.code }} {{ node.pushedBy.name }}</span>
           </div>
           <div v-for="task in node.tasks" :key="task.kind + task.id" class="task task-row">
             <div class="task-left">

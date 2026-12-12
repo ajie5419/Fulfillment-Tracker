@@ -90,3 +90,51 @@ it('子节点已有有效任务时，纯汇总父节点不会让工单进入未�
     }
   }
 })
+
+it('预计拖期只看合同交期，计划风险还包括节点延误和日期冲突。列表、筛选和图表按同一范围统计', async () => {
+  const today = '2026-11-10'
+  const now = new Date(today)
+  const base = { planDay: '2026-11-16', manualDoneDay: null, tasks: [] }
+  const parent = { ...base, id: 'parent' }
+  const source = { ...base, id: 'cut', parent: parent.id, planDay: '2026-11-08' }
+  const downstream = { ...base, id: 'weld', parent: parent.id, startDay: '2026-11-09', preds: [source.id] }
+  const samples: Record<string, NodeFacts[]> = {
+    late: [{ ...base, id: 'ship', planDay: '2026-12-03' }],
+    buffered: [parent, source, downstream],
+    review: [{ ...base, id: 'design', planDay: '2026-11-04', manualDoneDay: '2026-11-04' }, { ...base, id: 'build', planDay: '2026-11-06' }],
+    upstream: [{ ...base, id: 'prep', planDay: '2026-11-07', manualDoneDay: '2026-11-09' }, { ...base, id: 'build', startDay: '2026-11-08' }],
+    due: [{ ...base, id: 'due', planDay: '2026-12-01' }],
+    draft: [source],
+    closed: [{ ...base, id: 'ship', planDay: '2026-12-03' }],
+  }
+  const stored = Object.keys(samples).map(workOrderNumber => ({
+    workOrderNumber, deliveryDate: new Date('2026-12-01'), isDeleted: false,
+    status: workOrderNumber === 'closed' ? 'COMPLETED' : 'IN_PROGRESS',
+  }))
+  method('qmsWorkOrder.findMany').mockImplementation(async q => queryRows(stored, q))
+  method('qmsWorkOrder.count').mockImplementation(async ({ where }) => stored.filter(r => matchesRow(r, where)).length)
+  loadPlans.mockResolvedValue(new Map(Object.entries(samples).map(([wo, nodes]) => [wo, {
+    status: wo === 'draft' ? 'DRAFT' : 'PUBLISHED', nodes,
+    forecast: forecastPlan(nodes, '2026-12-01', today, new Set(), wo !== 'draft'),
+  }])))
+  const all = await listPlans(undefined, ctx, now, { withClosed: true })
+  const page = await listPlansPage(undefined, ctx, now, { withClosed: true })
+  expect(all.summary).toMatchObject({ total: 6, late: 1, risk: 4 })
+  for (const list of [all, page]) {
+    const row = (name: string) => list.rows.find(r => r.workOrderNumber === name)
+    expect(row('late')).toMatchObject({ late: true, risk: true, delayDays: 2, sourceNodes: 0, upstreamNodes: 0 })
+    expect(row('buffered')).toMatchObject({ late: false, risk: true, sourceNodes: 1, upstreamNodes: 1 })
+    expect(row('upstream')).toMatchObject({ late: false, risk: true, sourceNodes: 0, upstreamNodes: 1 })
+    expect(row('review')).toMatchObject({ late: false, risk: true, delayDays: null, sourceNodes: 0, upstreamNodes: 0, reviewNodes: 1 })
+    for (const name of ['closed', 'draft', 'due']) expect(row(name)).toMatchObject({ late: false, risk: false })
+  }
+  const directory = (delivery: 'late' | 'risk') => listBoardDirectory(undefined, ctx, { page: 1, pageSize: 1, q: '', delivery, mine: '0' }, now)
+  const late = await directory('late')
+  expect(late.total).toBe(all.summary.late)
+  expect(late.rows.map(r => r.workOrderNumber)).toEqual(['late'])
+  const risk = await directory('risk')
+  expect(risk.total).toBe(all.summary.risk)
+  expect(risk.rows).toHaveLength(1)
+  expect(risk.charts.totalTasks).toBe(7)
+  expect(Object.fromEntries(risk.charts.statusBreakdown.map(r => [r.status, r.count]))).toEqual({ DONE: 2, ON_TRACK: 1, SOURCE: 1, UPSTREAM: 2, REVIEW: 1 })
+})

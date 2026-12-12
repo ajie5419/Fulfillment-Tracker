@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
+import * as plan from '../../shared/plan'
 import * as Vue from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import * as deadline from '../../shared/plan-split'
@@ -20,7 +21,7 @@ it('requires a reason before sending a late split from the mobile department pla
   vi.stubGlobal('useMaster', async () => ({ data: Vue.ref({ users: [] }) }))
   vi.stubGlobal('apiFetch', send)
   const component = loadComponent('app/pages/m/dept-plan.vue', {
-    '#shared/plan-split': deadline, '~/utils/plan-status': { CONFIRM_TONE: {} },
+    '#shared/plan-split': deadline, '#shared/plan': plan, '~/utils/plan-status': { CONFIRM_TONE: {} },
     '~/composables/useDeptPlanFilter': deptFilter,
   })
   // Exercise the actual setup handlers without imposing a Vant popup environment.

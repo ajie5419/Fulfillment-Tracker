@@ -15,6 +15,7 @@ import { CONFIRM_TEXT, TASK_KIND_TEXT, assemblyFacts, drawingFacts, planTaskFact
   planLink, w9PlanKey, w9Key, w9ConfirmKey, w9SplitKey, outlineCodes, pushersOf, downstreamOf, isCritical } from './constants'
 import type { PlanSources, unlinkedCounts } from './loaders'
 import type { PlanData, TaskRow } from './types'
+import { planMetrics } from './metrics'
 
 const day = (d: Date) => dateFieldDay(d)
 
@@ -101,6 +102,7 @@ export function projectPlan({ wo, data, plan, ext, logs, unlinked, names, mine, 
   const levelOf = new Map(alerts.flatMap((a) => (a.activeKey ? [[a.activeKey, a.level] as const] : [])))
   const planAlert = alerts.find((a) => a.activeKey === w9PlanKey(workOrderNumber))
   const published = plan?.status === 'PUBLISHED'
+  const { metrics } = planMetrics(data)
   const est = new Map(data.forecast.nodes.map((n) => [n.id, n]))
   /** 大纲编号：阶段.节点.子节点（没用阶段时 节点.子节点），页面、前置节点、影响范围都用它 */
   const codeOf = outlineCodes(data.nodes)
@@ -123,10 +125,12 @@ export function projectPlan({ wo, data, plan, ext, logs, unlinked, names, mine, 
     },
     plan: plan ? { status: plan.status, templateName: plan.templateName, publishedAt: plan.publishedAt, publishedByName: user(plan.publishedBy) } : null,
     dateConflicts: data.forecast.dateConflicts,
-    expectedDelivery: data.forecast.expectedDelivery,
-    deliveryDelayDays: data.forecast.deliveryDelayDays,
-    delayedNodes: data.forecast.delayedNodes,
-    sourceNodes: data.forecast.sourceNodes,
+    expectedDelivery: metrics.expectedDelivery,
+    deliveryDelayDays: metrics.delayDays,
+    delayedNodes: metrics.delayedNodes,
+    sourceNodes: metrics.sourceNodes,
+    upstreamNodes: metrics.upstreamNodes,
+    reviewNodes: metrics.reviewNodes,
     /** W9 工单级（预计交期晚于合同交期）的活动预警级别 */
     planAlertLevel: published ? planAlert?.level ?? null : null,
     unlinked,

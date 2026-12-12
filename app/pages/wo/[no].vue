@@ -13,7 +13,7 @@
  */
 import type { ClientResponse } from '../../utils/transport'
 import { PLAN_STATUS_TEXT } from '#shared/plan'
-import { BOARD_GROUP_TEXT, NODE_STATE_COLOR, NODE_STATE_TEXT, type NodeState, boardGroup, isClosedWorkOrder, woStatusText } from '#shared/status'
+import { BOARD_GROUP_TEXT, NODE_STATE_COLOR, NODE_STATE_TEXT, type NodeState, boardGroup, isClosedWorkOrder, isDeliveryLate, woStatusText } from '#shared/status'
 import { deliveryBar, ganttRange, monthTicks, nodeBars, pct } from '#shared/gantt'
 
 type WorkOrderDetail = ClientResponse<'/api/work-orders/:no/detail', 'GET'>
@@ -46,21 +46,23 @@ const group = computed(() => {
   const x = d.value
   if (!x) return 'NO_PLAN' as const
   const color = x.alerts.red ? 'RED' : x.alerts.yellow || x.issues.overdue ? 'YELLOW' : 'GREEN'
-  return boardGroup({ hasPlan: x.published, delayDays: x.delayDays, delayedPlanNodes: x.sourceNodes, color, dateConflicts: x.dateConflicts })
+  return boardGroup({ hasPlan: x.published, delayDays: x.delayDays, delayedPlanNodes: x.sourceNodes, upstreamNodes: x.progress.upstream, color, dateConflicts: x.dateConflicts })
 })
 const pill = computed(() => {
   const x = d.value
   if (!x) return { tone: 'none', icon: 'ring' as const, text: BOARD_GROUP_TEXT.NO_PLAN }
   switch (group.value) {
     case 'LATE':
-      return { tone: 'late', icon: 'alert' as const, text: `交期风险 · 预计拖期 ${x.delayDays} 天` }
+      return { tone: 'late', icon: 'alert' as const, text: `预计拖期 ${x.delayDays} 天` }
     case 'RISK': {
       const conflicts = x.dateConflicts?.length ?? 0
       const text = conflicts
         ? `有风险 · 日期冲突待核实 ${conflicts} 项`
-        : x.sourceNodes
-          ? `有风险 · 源头延误节点 ${x.sourceNodes} 个`
-          : '有风险 · 有活动预警或超期异常'
+        : x.progress.source
+          ? `计划风险 · ${NODE_STATE_TEXT.SOURCE} ${x.progress.source} 个`
+          : x.progress.upstream
+            ? `计划风险 · ${NODE_STATE_TEXT.UPSTREAM} ${x.progress.upstream} 个`
+            : '有风险 · 有活动预警或超期异常'
       return { tone: 'risk', icon: 'warn' as const, text }
     }
     case 'OK':
@@ -106,12 +108,12 @@ function seg(from?: string, to?: string) {
   return { left: `${l}%`, width: `${Math.max(pct(to, r) - l, 0)}%` }
 }
 
-const STATE_DEPT_TEXT: Record<NodeState, (n: { selfDelayDays: number; delayDays: number }) => string> = {
-  DONE: () => '已完成',
-  SOURCE: (n) => `源头延误 ${n.selfDelayDays} 天`,
-  UPSTREAM: (n) => `受上游影响 ${n.delayDays} 天`,
-  ON_TRACK: () => '按计划',
-  REVIEW: () => '日期待核实',
+function nodeStatus(n: WorkOrderDetail['nodes'][number]) {
+  if (!n.counted) return '汇总节点'
+  const label = NODE_STATE_TEXT[n.state]
+  if (n.state === 'SOURCE') return `${label} ${n.selfDelayDays} 天`
+  if (n.state === 'UPSTREAM') return `${label} ${n.delayDays} 天`
+  return label
 }
 const STATE_CLASS: Record<NodeState, string> = { DONE: 'ft-text-done', SOURCE: 'ft-text-late', UPSTREAM: 'ft-text-upstream', ON_TRACK: 'ft-muted', REVIEW: 'ft-text-risk' }
 
@@ -249,8 +251,8 @@ function confirmCancel() {
               </div>
               <div class="dates">
                 <span>合同交期 <b>{{ d.workOrder.deliveryDate }}</b></span>
-                <span>预计交期 <b :class="{ 'ft-text-late': (d.delayDays ?? 0) > 0 }">{{ d.plan && !d.published ? '发布后计算' : d.expectedDelivery ?? '—' }}</b></span>
-                <span v-if="d.delayDays != null">拖期 <b :class="(d.delayDays ?? 0) > 0 ? 'ft-text-late' : 'ft-text-done'">{{ d.delayDays > 0 ? `${d.delayDays} 天` : d.delayDays < 0 ? `提前 ${-d.delayDays} 天` : '0 天' }}</b></span>
+                <span>预计交期 <b :class="{ 'ft-text-late': isDeliveryLate(d.delayDays) }">{{ d.dateConflicts.length ? '待核实' : d.plan && !d.published ? '发布后计算' : d.expectedDelivery ?? '—' }}</b></span>
+                <span v-if="d.delayDays != null"><b :class="isDeliveryLate(d.delayDays) ? 'ft-text-late' : 'ft-text-done'">{{ isDeliveryLate(d.delayDays) ? `预计拖期 ${d.delayDays} 天` : d.delayDays < 0 ? `预计提前 ${-d.delayDays} 天` : '预计按期' }}</b></span>
                 <span v-if="d.stuck">卡在 <b class="ft-text-late">{{ d.stuck.name }}（{{ d.stuck.deptText }}）</b></span>
               </div>
               <div v-if="d.dateConflicts?.length" class="conflicts">
@@ -294,7 +296,7 @@ function confirmCancel() {
                 <div v-else class="m-sub">
                   {{ NODE_STATE_TEXT.ON_TRACK }} {{ d.progress.onTrack }} · <span :class="{ 'ft-text-late': d.progress.source + d.progress.upstream }">延误 {{ d.progress.source + d.progress.upstream }}</span>
                   <span v-if="d.progress.review" class="ft-text-risk"> · {{ NODE_STATE_TEXT.REVIEW }} {{ d.progress.review }}</span>
-                  <div v-if="d.progress.source || d.progress.upstream" class="ft-muted">其中源头 {{ d.progress.source }}、受上游影响 {{ d.progress.upstream }}</div>
+                  <div v-if="d.progress.source || d.progress.upstream" class="ft-muted">{{ NODE_STATE_TEXT.SOURCE }} {{ d.progress.source }} · {{ NODE_STATE_TEXT.UPSTREAM }} {{ d.progress.upstream }}</div>
                 </div>
               </div>
             </div>
@@ -363,7 +365,7 @@ function confirmCancel() {
                         <span class="caret">{{ expanded.has(n.id) ? '▾' : '▸' }}</span><span class="n-text">{{ n.seq }} {{ n.name }}</span>
                         <span v-if="n.taskCount" class="n-count" :title="`挂了 ${n.taskCount} 条记录，完成 ${n.doneCount} 条`">{{ n.doneCount }}/{{ n.taskCount }}</span>
                       </div>
-                      <div class="n-sub" :class="STATE_CLASS[n.state]">{{ n.deptText }} · {{ STATE_DEPT_TEXT[n.state](n) }}</div>
+                      <div class="n-sub" :class="n.counted ? STATE_CLASS[n.state] : 'ft-muted'">{{ n.deptText }} · {{ d.published ? nodeStatus(n) : PLAN_STATUS_TEXT.DRAFT }}</div>
                     </div>
                     <div class="g-track" :title="`计划 ${n.planDate}${n.actualDate ? ` · 实际 ${n.actualDate}` : ` · 预计 ${n.expectedDate}`}${n.baselineDate && n.baselineDate !== n.planDate ? ` · 基线 ${n.baselineDate}` : ''}`">
                       <span class="today-line" :style="{ left: `${todayLeft}%` }" />

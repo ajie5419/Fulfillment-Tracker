@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
+import * as plan from '../../shared/plan'
 import * as Vue from 'vue'
 import * as deptFilter from '../../app/composables/useDeptPlanFilter'
 import * as split from '../../shared/plan-split'
@@ -39,7 +40,7 @@ async function renderPage(mobile: boolean) {
   vi.stubGlobal('useMaster', async () => ({ data: Vue.ref({ users: [] }) }))
   const page = loadComponent(mobile ? 'app/pages/m/dept-plan.vue' : 'app/pages/dept-plan.vue', {
     '#shared/plan-split': split, '#shared/mobile-todo': { factoryDay: () => '2026-12-01' },
-    '~/utils/plan-status': { CONFIRM_TONE: {} }, '~/composables/useDeptPlanFilter': deptFilter,
+    '#shared/plan': plan, '~/utils/plan-status': { CONFIRM_TONE: {} }, '~/composables/useDeptPlanFilter': deptFilter,
   })
   const container = { props: ['title', 'description'], template: '<div>{{ title }}{{ description }}<slot name="extra" /><slot /></div>' }
   const button = { template: '<button><slot /></button>' }
