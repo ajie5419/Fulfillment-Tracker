@@ -261,11 +261,13 @@ describe('部门计划二次分解：其他任务 planTaskFacts / 未分解 judg
 
   it('未分解：没完成、没有部门任务、发布后过了提醒小时数才提醒；提醒小时数为空不报', () => {
     const H = 3_600_000
-    expect(judgeSplit({ done: false, taskCount: 0 }, 72 * H, 72)).toBe('REMIND')
-    expect(judgeSplit({ done: false, taskCount: 0 }, 71 * H, 72)).toBeNull()
-    expect(judgeSplit({ done: false, taskCount: 1 }, 100 * H, 72)).toBeNull()
-    expect(judgeSplit({ done: true, taskCount: 0 }, 100 * H, 72)).toBeNull()
-    expect(judgeSplit({ done: false, taskCount: 0 }, 100 * H, null)).toBeNull()
+    const leaf = { done: false, taskCount: 0, children: [] }
+    expect(judgeSplit(leaf, 72 * H, 72)).toBe('REMIND')
+    expect(judgeSplit(leaf, 71 * H, 72)).toBeNull()
+    expect(judgeSplit({ ...leaf, taskCount: 1 }, 100 * H, 72)).toBeNull()
+    expect(judgeSplit({ ...leaf, done: true }, 100 * H, 72)).toBeNull()
+    expect(judgeSplit({ ...leaf, children: ['child'] }, 100 * H, 72)).toBeNull()
+    expect(judgeSplit(leaf, 100 * H, null)).toBeNull()
   })
 
   it('以节点为对象的 W9 预警类型只有一份清单', () => {

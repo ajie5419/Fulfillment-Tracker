@@ -3,6 +3,7 @@ import type { AlertLevel } from '@prisma/client'
 import type { RuleThreshold } from '../alerts/rules'
 import type { NodeEstimate, PlanForecast } from './estimate-types'
 import { dayDiff, HOUR_MS } from '../../../shared/dates'
+import { isUnsplitPlanNode } from '../../../shared/plan-split'
 
 // ───────────── W9 ─────────────
 
@@ -37,12 +38,12 @@ export function w9PlanSummary(deliveryDay: string, f: Pick<PlanForecast, 'expect
 }
 
 /**
- * W9 节点未分解（部门计划二次分解，10-22）：总计划已发布、节点没完成、节点下没有任何部门任务（4 类记录 + 其他任务，不算已取消的），
+ * W9 节点未分解：只对已发布计划中仍需分解的末级节点计时。
  * 从发布（发布后才加的节点从加的时候）起已过 W9 的提醒小时数（默认 72 小时，停工日不计）→ 提醒（REMIND），只提醒不升级、不转异常。
  * 提醒小时数为空时不报。elapsedMs 由调用方按停工日算好。
  */
-export function judgeSplit(n: { done: boolean; taskCount: number }, elapsedMs: number, remindHours: number | null): AlertLevel | null {
-  if (remindHours == null || n.done || n.taskCount > 0) return null
+export function judgeSplit(n: Pick<NodeEstimate, 'done' | 'taskCount' | 'children'>, elapsedMs: number, remindHours: number | null): AlertLevel | null {
+  if (remindHours == null || !isUnsplitPlanNode(n)) return null
   return elapsedMs >= remindHours * HOUR_MS ? 'REMIND' : null
 }
 

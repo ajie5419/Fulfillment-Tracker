@@ -321,6 +321,7 @@ describe.skipIf(!DB)('项目部总计划（R14）', () => {
     const childTask = await db.planTask.create({ data: { workOrderNumber: DEP_WO, planNodeId: c2.id, name: '悬挂外协', ownerId: pm, planDate: dayOff(43) } })
     view = await s.plan.getPlan(DEP_WO, await ctxOf(pm))
     expect(byName('悬挂')).toMatchObject({ source: false, delayDays: 0, canComplete: false })
+    expect(view.nodes.filter(n => n.unsplit)).toEqual([])
     expect(view.dateConflicts).toEqual([])
     await s.plan.publishPlan(DEP_WO, pm)
     view = await s.plan.getPlan(DEP_WO, await ctxOf(pm))
@@ -328,6 +329,12 @@ describe.skipIf(!DB)('项目部总计划（R14）', () => {
     expect(byName('下料组焊')).toMatchObject({ source: false, upstream: true, delayDays: 5, pushedBy: { code: '2.1.2', name: '悬挂', child: true }, unsplit: false })
     expect(byName('机加')).toMatchObject({ upstream: true, delayDays: 5 })
     expect(byName('车架')).toMatchObject({ delayDays: 0 })
+    const { listPlans, listPlansPage } = await import('../../server/services/plan/list')
+    const ctx = await ctxOf(pm)
+    expect(view.nodes.filter(n => n.unsplit).map(n => n.name)).toEqual(['原材料', '车架', '机加'])
+    for (const list of [listPlans, listPlansPage]) {
+      expect((await list([DEP_WO], ctx)).rows[0]?.unsplit).toBe(3)
+    }
 
     // 完成：子节点没完成不能标上级完成；子节点都完成后上级自动完成
     await expect(s.plan.completeNode(p.id, null, pm)).rejects.toThrow('还有子节点没完成')
@@ -337,6 +344,8 @@ describe.skipIf(!DB)('项目部总计划（R14）', () => {
     view = await s.plan.getPlan(DEP_WO, await ctxOf(pm))
     expect(byName('悬挂')).toMatchObject({ done: true, doneBy: 'AUTO', canComplete: false })
     expect(byName('下料组焊')).toMatchObject({ done: true, doneBy: 'AUTO' })
+    expect(byName('车架')).toMatchObject({ done: true, unsplit: false })
+    expect((await listPlans([DEP_WO], ctx)).rows[0]?.unsplit).toBe(2)
     await expect(s.plan.completeNode(p.id, null, pm)).rejects.toThrow('随子节点自动完成')
 
     // 有子节点不能删；把子节点移出后可以
