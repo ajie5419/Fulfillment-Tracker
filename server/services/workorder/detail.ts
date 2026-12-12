@@ -18,8 +18,7 @@ import type { RoleContext } from '../auth/permissions'
 import { listIssues } from '../issues/issues'
 import { NODE_LINKS, loadKits } from '../kitting/kitting'
 import { getPlan } from '../plan/plan'
-import { boardTaskStatus } from '../../../shared/board-charts'
-import { summarizePlanProgress } from '../../../shared/plan'
+import { isPlanProgressNode, summarizePlanProgress } from '../../../shared/plan'
 import { type NodeState, lagByDept, nodeState, sortActions, stuckNode } from '../../../shared/status'
 import { paymentText, pickMainAssembly, reasonCounts, taskListLink, taskState } from './rules'
 
@@ -56,6 +55,7 @@ export async function getWorkOrderDetail(workOrderNumber: string, ctx: RoleConte
       expectedDate: n.expectedDate,
       actualDate: n.actualDate,
       done: n.done,
+      counted: isPlanProgressNode(n),
       state,
       delayDays: n.delayDays,
       selfDelayDays: n.selfDelayDays,
@@ -90,8 +90,7 @@ export async function getWorkOrderDetail(workOrderNumber: string, ctx: RoleConte
   const kit = main ? ((await loadKits([main], now)).get(main.id) ?? null) : null
 
   const published = plan.plan?.status === 'PUBLISHED'
-  const { counted, total, done, pct } = summarizePlanProgress(plan.nodes, published)
-  const byState = Object.groupBy(counted, (node) => boardTaskStatus(node, published))
+  const { counts, total, done, pct } = summarizePlanProgress(plan.nodes, published)
 
   // 风险、卡点和部门延误仍看已发布的完整计划，保留汇总节点上的信号。
   const stuck = published ? stuckNode(nodes) : null
@@ -161,13 +160,14 @@ export async function getWorkOrderDetail(workOrderNumber: string, ctx: RoleConte
     dateConflicts: plan.dateConflicts,
     expectedDelivery: published ? plan.expectedDelivery : null,
     delayDays: published ? plan.deliveryDelayDays : null,
-    sourceNodes: published ? plan.sourceNodes : 0,
+    /** 整单风险保留预测信号，包括仍需复核日期的节点。展示的执行状态见 progress。 */
+    sourceNodes: published ? plan.nodes.filter(n => n.source).length : 0,
     progress: {
       total, done, pct,
-      onTrack: byState.ON_TRACK?.length ?? 0,
-      source: byState.SOURCE?.length ?? 0,
-      upstream: byState.UPSTREAM?.length ?? 0,
-      review: byState.REVIEW?.length ?? 0,
+      onTrack: counts.ON_TRACK,
+      source: counts.SOURCE,
+      upstream: counts.UPSTREAM,
+      review: counts.REVIEW,
     },
     stuck: stuck ? { id: stuck.id, name: stuck.name, deptText: stuck.deptText, days: stuck.selfDelayDays } : null,
     nodes,

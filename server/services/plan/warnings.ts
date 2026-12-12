@@ -4,6 +4,7 @@ import type { RuleThreshold } from '../alerts/rules'
 import type { NodeEstimate, PlanForecast } from './estimate-types'
 import { dayDiff, HOUR_MS } from '../../../shared/dates'
 import { isUnsplitPlanNode } from '../../../shared/plan-split'
+import { isDeliveryLate } from '../../../shared/status'
 
 // ───────────── W9 ─────────────
 
@@ -19,7 +20,7 @@ export function judgeW9(n: Pick<NodeEstimate, 'source' | 'selfDelayDays'>, t: Ru
 
 /** W9 工单级：预计交期晚于 QMS 交期 → 红 */
 export function judgeW9Plan(deliveryDelayDays: number | null): AlertLevel | null {
-  return deliveryDelayDays != null && deliveryDelayDays > 0 ? 'RED' : null
+  return isDeliveryLate(deliveryDelayDays) ? 'RED' : null
 }
 
 const SELF_DRIVER_TEXT = { self: '', task: '部门任务延误', today: '计划日已过仍未完成', actual: '' } as const

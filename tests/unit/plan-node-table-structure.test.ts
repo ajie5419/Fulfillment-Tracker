@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as plan from '../../shared/plan'
 import * as Vue from 'vue'
 import * as planStatus from '../../app/utils/plan-status'
 import * as phaseGroups from '../../app/composables/usePlanPhaseGroups'
@@ -21,7 +22,7 @@ afterEach(() => vi.unstubAllGlobals())
 const open = async (over: Record<string, unknown> = {}) => {
   for (const name of ['ref', 'computed', 'reactive', 'watch', 'onMounted', 'nextTick'] as const) vi.stubGlobal(name, Vue[name])
   return mountScript('app/components/PlanNodeTable.vue', { data: { nodes: NODES }, tableRows: [], collapsed: [], hasPhase: true, loading: false, published: false, wo: 'WO1', focusNode: null, expanded: [], ...over }, {
-    '~/utils/plan-status': planStatus, '../composables/usePlanPhaseGroups': phaseGroups,
+    '#shared/plan': plan, '~/utils/plan-status': planStatus, '../composables/usePlanPhaseGroups': phaseGroups,
   })
 }
 

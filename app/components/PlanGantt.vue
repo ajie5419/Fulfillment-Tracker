@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { planProgressPercent, summarizePlanProgress } from '#shared/plan'
+import { NODE_STATE_TEXT } from '#shared/status'
+import { planProgressPercent, showNodeDelay, summarizePlanProgress } from '#shared/plan'
 import type { PlanData } from '../composables/usePlanData'
 
 /**
@@ -138,8 +139,9 @@ function nodeProgress(n: GNode): number {
 
 function nodeAlertLevel(n: GNode): 'late' | 'risk' | null {
   if (n.done) return null
-  if (n.delayDays > 0 || (n.overdueCount ?? 0) > 0) return 'late'
-  if (n.dateConflict || n.critical) return 'risk'
+  if (n.dateConflict) return 'risk'
+  if (showNodeDelay(n) || (n.overdueCount ?? 0) > 0) return 'late'
+  if (n.critical) return 'risk'
   return null
 }
 
@@ -164,7 +166,7 @@ function predBadgeText(n: GNode): string | null {
 }
 
 function barEndLeft(n: GNode): string {
-  const endDate = !n.done && n.delayDays > 0 && n.expectedDate > n.planDate ? n.expectedDate : n.planDate
+  const endDate = showNodeDelay(n) && n.expectedDate > n.planDate ? n.expectedDate : n.planDate
   return pct(pos(endDate, true))
 }
 
@@ -275,6 +277,7 @@ function tip(n: GNode) {
   const parts = [`#${n.code} ${n.name}（${n.deptText}）`, `计划 ${n.startDate ? `${n.startDate} ~ ` : ''}${n.planDate}`]
   if (n.baselineDate && n.baselineDate !== n.planDate) parts.push(`基线 ${n.baselineDate}`)
   if (n.done) parts.push(`已完成 ${n.actualDate}`)
+  else if (n.dateConflict) parts.push(NODE_STATE_TEXT.REVIEW)
   else {
     parts.push(`预计 ${n.expectedDate}${n.delayDays > 0 ? `（晚 ${n.delayDays} 天）` : ''}`)
     if (n.slackDays != null) parts.push(n.slackDays <= 0 ? '关键节点：再晚就拖交期' : `余量 ${n.slackDays} 天`)
@@ -396,7 +399,7 @@ const deliveryLeft = computed(() => (props.deliveryDate ? pct(pos(props.delivery
                   <span class="col-prog" :class="{ 'c-done': nodeProgress(r.n) === 100 }">
                     {{ nodeProgress(r.n) }}%
                   </span>
-                  <span class="col-date" :class="{ 'c-danger': !r.n.done && r.n.delayDays > 0, 'c-warn': !r.n.done && r.n.dateConflict }">
+                  <span class="col-date" :class="{ 'c-danger': showNodeDelay(r.n), 'c-warn': !r.n.done && r.n.dateConflict }">
                     {{ shortRangeText(r.n.startDate, r.n.planDate) }}
                   </span>
                 </button>
@@ -427,7 +430,7 @@ const deliveryLeft = computed(() => (props.deliveryDate ? pct(pos(props.delivery
                       :style="{ width: `${nodeProgress(r.n)}%` }"
                     />
                   </span>
-                  <span v-if="!r.n.done && r.n.delayDays > 0 && !r.isSummary" class="late" :style="lateStyle(r.n)" />
+                  <span v-if="showNodeDelay(r.n) && !r.isSummary" class="late" :style="lateStyle(r.n)" />
                   <span
                     v-if="predBadgeText(r.n)"
                     class="pred-badge"

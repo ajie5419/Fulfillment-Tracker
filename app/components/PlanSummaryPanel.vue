@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PlanData } from '../composables/usePlanData'
 import { PLAN_STATUS_TEXT, planDisplayState } from '#shared/plan'
+import { isDeliveryLate } from '#shared/status'
 
 /** 总计划顶部概览（项目 / 状态 / 交期 / 拖期 / 延误节点）与草稿、无后续节点的提示（PlanEditor 拆分，只读展示）。 */
 const props = withDefaults(
@@ -53,14 +54,14 @@ const subLineParts = computed(() => {
       </div>
       <div class="metric-cell">
         <span class="metric-label">预计交期</span>
-        <span v-if="data.expectedDelivery" class="metric-val" :class="{ late: (data.deliveryDelayDays ?? 0) > 0 }">{{ data.expectedDelivery }}</span>
+        <span v-if="data.expectedDelivery" class="metric-val" :class="{ late: isDeliveryLate(data.deliveryDelayDays) }">{{ data.expectedDelivery }}</span>
         <span v-else-if="hasDateConflicts" class="metric-val risk">待核实</span>
         <span v-else class="metric-val muted">—</span>
       </div>
       <div class="metric-cell">
         <span class="metric-label">拖期结论</span>
         <span class="metric-val">
-          <UiStatusTag v-if="(data.deliveryDelayDays ?? 0) > 0" tone="late">拖期 {{ data.deliveryDelayDays }} 天</UiStatusTag>
+          <UiStatusTag v-if="isDeliveryLate(data.deliveryDelayDays)" tone="late">预计拖期 {{ data.deliveryDelayDays }} 天</UiStatusTag>
           <span v-else-if="data.deliveryDelayDays != null && data.deliveryDelayDays <= 0" class="ok">按期</span>
           <span v-else-if="hasDateConflicts" class="risk">待核实</span>
           <span v-else class="muted">—</span>
@@ -68,13 +69,11 @@ const subLineParts = computed(() => {
       </div>
       <div class="metric-cell">
         <span class="metric-label">延误节点</span>
-        <span class="metric-val">
-          <UiStatusTag v-if="data.sourceNodes" tone="upstream" title="源头延误节点：自身就已延误（W9 只报这些）">源头 {{ data.sourceNodes }}</UiStatusTag>
-          <span v-if="data.delayedNodes > data.sourceNodes" class="risk-sub">受上游影响 {{ data.delayedNodes - data.sourceNodes }}</span>
-          <span v-if="!data.delayedNodes" class="ok">0</span>
-        </span>
+        <span v-if="published" class="metric-val" :class="{ late: data.delayedNodes }">{{ data.delayedNodes }} 个</span>
+        <span v-else class="metric-val muted">—</span>
       </div>
     </div>
+    <PlanDelayDetails v-if="published" :nodes="data.nodes" />
   </div>
 
   <template v-if="showAlerts">
@@ -215,7 +214,6 @@ const subLineParts = computed(() => {
 .muted { color: var(--ft-text-3); font-weight: 400; }
 .late { color: var(--ft-late-text); font-weight: 600; }
 .risk { color: var(--ft-risk-text); font-weight: 600; }
-.risk-sub { color: var(--ft-risk-text); font-size: 12px; font-weight: 500; }
 .ok { color: var(--ft-done-text); font-weight: 600; }
 .tip { margin-bottom: 12px; }
 

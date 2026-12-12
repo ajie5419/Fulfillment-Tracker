@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
 import type { BoardProjectUnfinishedItem } from '#shared/board-charts'
-import { DELIVERY_HORIZON_DAYS, DIRECTORY_PAGE_SIZE, DIRECTORY_SEARCH_LIMIT, type DeliveryFilter } from '#shared/board-directory'
+import { DELIVERY_FILTERS, DELIVERY_HORIZON_DAYS, DIRECTORY_PAGE_SIZE, DIRECTORY_SEARCH_LIMIT, type DeliveryFilter } from '#shared/board-directory'
 import { PLAN_STATUS_TEXT } from '#shared/plan'
 
 const props = defineProps<{ mobile?: boolean; showRefresh?: boolean }>()
@@ -11,7 +11,7 @@ const router = useRouter()
 const params = computed((previous?: { page: number; pageSize: number; q: string; delivery: DeliveryFilter; mine: '1' | '0' }) => {
   const query = route.query
   const page = Number(query.p)
-  const delivery: DeliveryFilter = query.delivery === 'late' || query.delivery === 'soon' ? query.delivery : 'all'
+  const delivery = DELIVERY_FILTERS.find(value => value === query.delivery) ?? 'all'
   const next = {
     page: Number.isSafeInteger(page * DIRECTORY_PAGE_SIZE) && page > 0 && Number.isInteger(page) ? page : 1,
     pageSize: DIRECTORY_PAGE_SIZE, q: typeof query.q === 'string' ? query.q.slice(0, DIRECTORY_SEARCH_LIMIT).trim() : '',
@@ -103,6 +103,7 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
         >
         <select :value="params.delivery" aria-label="交期筛选" @change="filter({ delivery: ($event.target as HTMLSelectElement).value })">
           <option value="all">全部交期</option>
+          <option value="risk">计划风险</option>
           <option value="late">预计拖期</option>
           <option value="soon">{{ DELIVERY_HORIZON_DAYS }} 天内交付</option>
         </select>
@@ -140,9 +141,10 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
           <p v-else-if="!ready">正在读取工单…</p>
           <button v-for="r in rows" :key="r.workOrderNumber" class="order" :aria-pressed="r.workOrderNumber === selected?.workOrderNumber" @click="select(r.workOrderNumber)">
             <span class="line"><b>{{ r.projectName || r.workOrderNumber }}</b>
-              <small v-if="(r.delayDays ?? 0) > 0" class="late">预计晚 {{ r.delayDays }} 天</small>
+              <small v-if="r.review" class="ft-text-risk">交期待核实</small>
+              <small v-else-if="r.late" class="late">预计拖期 {{ r.delayDays }} 天</small>
+              <small v-else-if="r.delayedNodes" class="ft-text-risk">节点延误 {{ r.delayedNodes }}</small>
               <small v-else-if="r.dueSoon">即将交付</small>
-              <small v-else-if="r.review">交期待核实</small>
               <small v-else>{{ r.expectedDelivery ? '预计按期' : PLAN_STATUS_TEXT[r.status] }}</small>
             </span>
             <small>{{ [r.workOrderNumber, r.customerName].filter(Boolean).join(' · ') }}</small>

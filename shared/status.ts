@@ -41,8 +41,8 @@ export const NODE_STATE_COLOR: Readonly<Record<NodeState, string>> = {
   REVIEW: STATUS_COLOR.risk,
 }
 
-/** 由总计划预计结果（server/services/plan/constants.ts 的 NodeEstimate）归类；源头优先于受上游影响 */
-export function nodeState(n: { done: boolean; source: boolean; upstream: boolean; dateConflict?: boolean }): NodeState {
+/** 预测信号可以重叠。统计时依次归为已完成、日期待核实、源头延误、仅受上游影响、按计划。 */
+export function nodeState(n: Pick<NodeExecutionInput, 'done' | 'source' | 'upstream' | 'dateConflict'>): NodeState {
   if (n.done) return 'DONE'
   if (n.dateConflict) return 'REVIEW'
   if (n.source) return 'SOURCE'
@@ -122,18 +122,30 @@ export function woStatusText(status: string | null | undefined): string {
 export type BoardGroup = 'LATE' | 'RISK' | 'OK' | 'NO_PLAN'
 export const BOARD_GROUP_TEXT: Readonly<Record<BoardGroup, string>> = { LATE: '预计拖期', RISK: '有风险', OK: '正常', NO_PLAN: '未建总计划' }
 
+/** 仅在预计交期可用且晚于合同交期时判定拖期。 */
+export function isDeliveryLate(days: number | null): boolean {
+  return days != null && days > 0
+}
+
+type PlanRiskInput = { delayDays: number | null; delayedPlanNodes: number; upstreamNodes?: number; dateConflicts?: readonly unknown[] }
+
+/** 计划风险按工单去重，节点晚了但工期仍有余量的工单也要跟进。 */
+export function hasPlanRisk(r: PlanRiskInput): boolean {
+  return !!r.dateConflicts?.length || isDeliveryLate(r.delayDays) || r.delayedPlanNodes > 0 || (r.upstreamNodes ?? 0) > 0
+}
+
 /**
  * 分组规则：
  *   没有已发布总计划 → NO_PLAN（草稿不算，预计交期只按已发布的算）；
  *   预计交期晚于合同交期（拖期天数 > 0）→ LATE；
- *   有源头延误节点，或看板红 / 黄 → RISK；
+ *   有计划风险，或看板红 / 黄 → RISK；
  *   否则 OK。
  */
-export function boardGroup(r: { hasPlan: boolean; delayDays: number | null; delayedPlanNodes: number; color: BoardColorKey; dateConflicts?: readonly unknown[] }): BoardGroup {
+export function boardGroup(r: PlanRiskInput & { hasPlan: boolean; color: BoardColorKey }): BoardGroup {
   if (r.dateConflicts?.length) return 'RISK'
   if (!r.hasPlan) return 'NO_PLAN'
-  if ((r.delayDays ?? 0) > 0) return 'LATE'
-  if (r.delayedPlanNodes > 0 || r.color !== 'GREEN') return 'RISK'
+  if (isDeliveryLate(r.delayDays)) return 'LATE'
+  if (hasPlanRisk(r) || r.color !== 'GREEN') return 'RISK'
   return 'OK'
 }
 
@@ -155,14 +167,14 @@ export function sortActions<T extends ActionItem>(items: T[]): T[] {
 }
 
 /** Distinct work orders with a warning, issue, shortage or schedule risk. */
-export function hasWorkOrderRisk(r: { redAlerts: number; yellowAlerts: number; openIssues: number; shortage: number; incompleteNodes: number; delayedPlanNodes: number; delayDays: number | null; dateConflicts?: readonly unknown[] }): boolean {
-  return !!r.dateConflicts?.length || r.redAlerts > 0 || r.yellowAlerts > 0 || r.openIssues > 0 || r.shortage > 0 || r.incompleteNodes > 0 || r.delayedPlanNodes > 0 || (r.delayDays ?? 0) > 0
+export function hasWorkOrderRisk(r: PlanRiskInput & { redAlerts: number; yellowAlerts: number; openIssues: number; shortage: number; incompleteNodes: number }): boolean {
+  return hasPlanRisk(r) || r.redAlerts > 0 || r.yellowAlerts > 0 || r.openIssues > 0 || r.shortage > 0 || r.incompleteNodes > 0
 }
 
 /** 总览关注分区允许重叠：风险卡片就是两区并集（按工单去重）。 */
 export function boardRiskSections<T extends Parameters<typeof hasWorkOrderRisk>[0]>(rows: T[]) {
   return {
-    LATE: rows.filter(r => (r.delayDays ?? 0) > 0),
+    LATE: rows.filter(r => isDeliveryLate(r.delayDays)),
     RISK: rows.filter(hasWorkOrderRisk),
   }
 }
@@ -224,9 +236,10 @@ export function phaseExecutionStatus(leaves: readonly NodeExecutionInput[], publ
   if (total > 0 && done === total) return { text: '已完成', tone: 'done' }
 
   const unfinished = leaves.filter(n => !n.done)
-  const hasSource = leaves.some(n => n.source)
-  const hasUpstream = leaves.some(n => n.upstream)
-  const hasConflict = leaves.some(n => n.dateConflict)
+  const states = new Set(unfinished.map(nodeState))
+  const hasSource = states.has('SOURCE')
+  const hasUpstream = states.has('UPSTREAM')
+  const hasConflict = states.has('REVIEW')
   const activeStatuses = collectActiveStatuses(unfinished)
   const distinct = [...new Set(activeStatuses)]
 
@@ -260,7 +273,7 @@ export function phaseExecutionStatus(leaves: readonly NodeExecutionInput[], publ
       : waiting
         ? 'none'
         : 'primary'
-  const text = hasSource ? `${base} · 延误` : hasUpstream ? `${base} · 受影响` : base
+  const text = hasSource ? `${base} · 延误` : hasUpstream ? `${base} · 受影响` : hasConflict ? `${base} · ${NODE_STATE_TEXT.REVIEW}` : base
   return { text, tone }
 }
 
@@ -273,6 +286,7 @@ export function planNodeExecutionStatus(
   if (!published) return { text: '草稿', tone: 'none' }
   if (node.done) return { text: '已完成', tone: 'done' }
   if (descendants && descendants.length > 0) return phaseExecutionStatus(descendants, published)
+  if (node.dateConflict) return { text: NODE_STATE_TEXT.REVIEW, tone: 'risk' }
 
   if (node.confirmStatus === 'REJECTED') {
     return { text: withDelaySuffix('已退回', node), tone: node.source ? 'late' : 'risk' }

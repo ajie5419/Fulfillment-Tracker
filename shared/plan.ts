@@ -1,3 +1,5 @@
+import { nodeState, type NodeState } from './status'
+
 /** 页面叫“接收”；数据库保留原确认状态码。 */
 export const PLAN_CONFIRM_TEXT = { PENDING: '待接收', CONFIRMED: '已接收', REJECTED: '已退回' } as const
 export type PlanConfirmStatus = keyof typeof PLAN_CONFIRM_TEXT
@@ -18,6 +20,9 @@ export interface PlanProgressNode {
   /** 直接挂靠的有效任务数，已排除取消项，不含子节点。 */
   taskCount: number
   done: boolean
+  source: boolean
+  upstream: boolean
+  dateConflict?: boolean
 }
 
 /** 末级节点和直接承担任务的父节点各计一次，纯汇总行不重复计数。 */
@@ -25,19 +30,29 @@ export function isPlanProgressNode(node: Pick<PlanProgressNode, 'childCount' | '
   return node.childCount === 0 || node.taskCount > 0
 }
 
+/** 时间线保留汇总行的顺延信息。完成或日期待核实的节点不显示预计延误。 */
+export function showNodeDelay(node: { done: boolean; dateConflict?: boolean; delayDays: number }): boolean {
+  return !node.done && !node.dateConflict && node.delayDays > 0
+}
+
 export function planProgressPercent(done: number, total: number): number {
   return total ? Math.round((done / total) * 100) : 0
 }
 
-/** 节点完成状态来自计划预测。草稿只统计规模，不计已完成。 */
+/** 同一批进度节点同时用于分母、状态计数和明细。草稿只统计规模。 */
 export function summarizePlanProgress<T extends PlanProgressNode>(nodes: readonly T[], published: boolean) {
   const counted: T[] = []
-  let done = 0
+  const byState: Record<NodeState, T[]> = { DONE: [], ON_TRACK: [], SOURCE: [], UPSTREAM: [], REVIEW: [] }
   for (const node of nodes) {
     if (!isPlanProgressNode(node)) continue
     counted.push(node)
-    if (published && node.done) done++
+    if (published) byState[nodeState(node)].push(node)
   }
   const total = counted.length
-  return { counted, total, done, pct: planProgressPercent(done, total) }
+  const done = byState.DONE.length
+  const counts = {
+    DONE: done, ON_TRACK: byState.ON_TRACK.length, SOURCE: byState.SOURCE.length,
+    UPSTREAM: byState.UPSTREAM.length, REVIEW: byState.REVIEW.length, DRAFT: published ? 0 : total,
+  }
+  return { counted, byState, counts, total, done, delayed: counts.SOURCE + counts.UPSTREAM, pct: planProgressPercent(done, total) }
 }

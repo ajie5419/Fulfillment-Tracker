@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PlanData } from '../../composables/usePlanData'
 import { PLAN_STATUS_TEXT, planDisplayState } from '#shared/plan'
+import { isDeliveryLate } from '#shared/status'
 definePageMeta({ layout: 'mobile' })
 const route = useRoute()
 const wo = computed(() => typeof route.query.wo === 'string' ? route.query.wo : '')
@@ -21,6 +22,11 @@ const displayState = computed(() => planDisplayState(data.value?.plan?.status, d
         <div class="m-meta">合同生效日期 {{ data.workOrder.effectiveTime ?? '—' }}</div>
         <div class="m-meta">合同交期 {{ data.workOrder.deliveryDate ?? '—' }}</div>
         <div class="m-meta">预计交期 {{ data.dateConflicts.length ? '待核实' : displayState === 'DRAFT' ? '发布后计算' : data.expectedDelivery ?? '—' }}</div>
+        <template v-if="displayState === 'PUBLISHED'">
+          <div v-if="isDeliveryLate(data.deliveryDelayDays)" class="m-meta m-text-late">预计拖期 {{ data.deliveryDelayDays }} 天</div>
+          <div class="m-meta">延误节点 {{ data.delayedNodes }} 个</div>
+          <PlanDelayDetails :key="wo" :nodes="data.nodes" mobile />
+        </template>
       </MCard>
       <MCard v-for="node in data.nodes" :key="node.id" :tone="node.dateConflict ? 'risk' : 'none'">
         <div class="m-title">{{ node.code }} {{ node.name }}</div>

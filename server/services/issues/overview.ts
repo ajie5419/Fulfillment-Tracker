@@ -17,6 +17,7 @@ import { loadPlans } from '../plan/plan'
 import { getBoard } from './board'
 import { OPEN_STATUSES } from './constants'
 import { redWorkOrderStages } from '../../../shared/board-cockpit'
+import { isDeliveryLate, nodeState } from '../../../shared/status'
 
 /** 工厂时区本周一 00:00（周一算一周的第一天） */
 export function weekStart(now: Date): Date {
@@ -78,12 +79,12 @@ export async function getOverview(now = new Date()) {
       const row = deptDelayed.get(n.dept)
       if (!row) continue
       row.open++
-      if (e.source) row.delayed++ // 源头延误节点（只因上游顺延的不算）
+      if (nodeState(e) === 'SOURCE') row.delayed++
     }
   }
   const firstDelayed = (wo: string) => {
     const p = plans.get(wo)
-    const e = p?.forecast.nodes.find((x) => x.source)
+    const e = p?.forecast.nodes.find((x) => nodeState(x) === 'SOURCE')
     const n = e && p ? p.nodes.find((x) => x.id === e.id) : undefined
     return n && e ? `${n.name}（${BUSINESS_DEPT_NAME[n.dept]}）自身晚 ${e.selfDelayDays} 天` : '—'
   }
@@ -125,7 +126,7 @@ export async function getOverview(now = new Date()) {
         stagnationYellowDays: r.stagnationYellowDays,
       })),
     planDelays: board.rows
-      .filter((r) => (r.delayDays ?? 0) > 0)
+      .filter((r) => isDeliveryLate(r.delayDays))
       .sort((a, b) => (b.delayDays ?? 0) - (a.delayDays ?? 0) || +a.deliveryDate - +b.deliveryDate)
       .map((r) => ({
         workOrderNumber: r.workOrderNumber,

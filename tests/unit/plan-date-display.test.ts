@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { loadComponent } from '../helpers/vue-component'
 import * as schedule from '../../shared/plan-schedule'
 import * as plan from '../../shared/plan'
+import * as statusRules from '../../shared/status'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { computed, h, nextTick, reactive, ref, Suspense } from 'vue'
@@ -66,12 +67,12 @@ describe('日期冲突双端展示与权限契约', () => {
     vi.stubGlobal('useRoute', () => ({ query: { wo: 'WO-MOBILE' } }))
     const fetchPlan = vi.fn(async () => ({ data: ref(data), pending: ref(false), error: ref(null), refresh: vi.fn() }))
     vi.stubGlobal('useApiFetch', fetchPlan)
-    const component = loadComponent('app/pages/m/plan.vue', { '#shared/plan': plan })
+    const component = loadComponent('app/pages/m/plan.vue', { '#shared/plan': plan, '#shared/status': statusRules })
     const banner = loadComponent('app/components/PlanDateConflicts.vue', { '#shared/plan-schedule': schedule })
     const wrapper = mount({ render: () => h(Suspense, null, { default: () => h(component) }) }, {
       global: {
         components: { PlanDateConflicts: banner },
-        stubs: { MCard: { template: '<section class="m-card"><slot /></section>' }, VanNavBar: true, VanLoading: true, VanEmpty: true, VanButton: true },
+        stubs: { MCard: { template: '<section class="m-card"><slot /></section>' }, PlanDelayDetails: true, VanNavBar: true, VanLoading: true, VanEmpty: true, VanButton: true },
       },
     })
     try {

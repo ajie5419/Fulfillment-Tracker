@@ -5,6 +5,7 @@
  *   带 ?wo（&node= 定位节点）：该工单的总计划编制 / 发布 / 调整（PlanEditor）。
  */
 import { PLAN_STATUS_TEXT as STATUS_TEXT, planProgressPercent, type PlanListStatus } from '#shared/plan'
+import { NODE_STATE_TEXT } from '#shared/status'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,7 +26,7 @@ const showClosed = computed({
 })
 const { data, pending, error, refresh } = await useApiFetch('/api/plan/list', {
   query: computed(() => (showClosed.value ? { closed: '1' } : {})),
-  default: () => ({ rows: [], summary: { total: 0, published: 0, draft: 0, none: 0, late: 0, unsplit: 0 } }),
+  default: () => ({ rows: [], summary: { total: 0, published: 0, draft: 0, none: 0, late: 0, risk: 0, unsplit: 0 } }),
   immediate: !wo.value,
   watch: [showClosed],
 })
@@ -34,25 +35,26 @@ watch(wo, (v, old) => {
 })
 type Row = (typeof data.value.rows)[number]
 
-type Filter = 'all' | 'PUBLISHED' | 'DRAFT' | 'NONE' | 'late'
-const FILTERS: Filter[] = ['all', 'PUBLISHED', 'DRAFT', 'NONE', 'late']
+type Filter = 'all' | PlanListStatus | 'late' | 'risk'
+const FILTERS: Filter[] = ['all', 'PUBLISHED', 'DRAFT', 'NONE', 'risk', 'late']
 const filter = computed<Filter>({
   get: () => (FILTERS.includes(route.query.status as Filter) ? (route.query.status as Filter) : 'all'),
   set: (v) => void router.replace({ query: { ...route.query, status: v === 'all' ? undefined : v } }),
 })
-const isLate = (r: Row) => (r.delayDays ?? 0) > 0 || r.sourceNodes > 0
 const rows = computed(() => {
   const f = filter.value
-  const list = data.value.rows.filter((r) => (f === 'all' ? true : f === 'late' ? isLate(r) : r.status === f))
+  const list = data.value.rows.filter(r => f === 'all' || (f === 'late' || f === 'risk' ? r[f] : r.status === f))
   return [...list.filter((r) => !r.closed), ...list.filter((r) => r.closed)]
 })
 
+const count = (key: keyof typeof data.value.summary) => pending.value || error.value ? '—' : data.value.summary[key]
 const filterOptions = computed(() => [
-  { value: 'all', label: `全部 ${data.value.summary.total}` },
-  { value: 'PUBLISHED', label: `已发布 ${data.value.summary.published}` },
-  { value: 'DRAFT', label: `草稿 ${data.value.summary.draft}` },
-  { value: 'NONE', label: `未编制 ${data.value.summary.none}` },
-  { value: 'late', label: `交期风险 ${data.value.summary.late}` },
+  { value: 'all', label: `全部 ${count('total')}` },
+  { value: 'PUBLISHED', label: `${STATUS_TEXT.PUBLISHED} ${count('published')}` },
+  { value: 'DRAFT', label: `${STATUS_TEXT.DRAFT} ${count('draft')}` },
+  { value: 'NONE', label: `${STATUS_TEXT.NONE} ${count('none')}` },
+  { value: 'risk', label: `计划风险 ${count('risk')}` },
+  { value: 'late', label: `预计拖期 ${count('late')}` },
 ])
 
 const STATUS_TONE: Record<PlanListStatus, 'done' | 'primary' | 'none'> = { PUBLISHED: 'done', DRAFT: 'primary', NONE: 'none' }
@@ -80,8 +82,8 @@ const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.c
       <div v-else class="plan-tray">
         <div class="tray-head">
           <div class="tray-left">
-            <a-segmented v-model:value="filter" :options="filterOptions" />
-            <UiHelpTip label="项目计划说明">每个工单一份总计划。项目经理、项目部按模板编制、发布、调整计划。各部门在“部门计划”里接收节点、分解任务、委派责任人。节点进度与项目总览一致，统计末级节点和直接挂有有效任务的父节点。点卡片进入该工单的计划。</UiHelpTip>
+            <a-segmented v-model:value="filter" :options="filterOptions" aria-label="筛选项目计划" />
+            <UiHelpTip label="项目计划说明">数字按在做工单统计。已发布计划有节点延误、日期冲突或预计拖期，均列入计划风险，每单只计一次。预计拖期只看预计交期晚于合同交期的工单。点卡片查看节点明细。</UiHelpTip>
           </div>
           <div class="tools">
             <a-select
@@ -102,7 +104,7 @@ const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.c
         </div>
 
         <a-spin :spinning="pending">
-          <div v-if="!rows.length" class="empty-inset">
+          <div v-if="!pending && !rows.length" class="empty-inset">
             <a-empty :description="filter === 'all' ? '没有在做的工单' : '没有符合条件的工单'" />
           </div>
           <div v-else class="card-list">
@@ -126,8 +128,8 @@ const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.c
                 <div class="sub-row">
                   <span v-if="r.publishedDay">{{ r.publishedDay }} 发布</span>
                   <span v-if="r.deliveryDate">合同交期 {{ r.deliveryDate }}</span>
-                  <span v-if="r.expectedDelivery && !r.dateConflicts.length" :class="{ late: (r.delayDays ?? 0) > 0 }">
-                    预计交期 {{ r.expectedDelivery }}<template v-if="(r.delayDays ?? 0) > 0">（拖期 {{ r.delayDays }} 天）</template>
+                  <span v-if="r.expectedDelivery" :class="{ late: r.late }">
+                    预计交期 {{ r.expectedDelivery }}<template v-if="r.late">（预计拖期 {{ r.delayDays }} 天）</template>
                   </span>
                 </div>
               </div>
@@ -138,16 +140,17 @@ const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.c
                   <span class="pct">{{ donePct(r) }}%</span>
                 </div>
                 <div class="prog-track">
-                  <i class="prog-fill" :class="{ late: isLate(r), done: r.nodeCount > 0 && r.doneNodes === r.nodeCount }" :style="{ width: `${donePct(r)}%` }" />
+                  <i class="prog-fill" :class="{ late: r.late, done: r.nodeCount > 0 && r.doneNodes === r.nodeCount }" :style="{ width: `${donePct(r)}%` }" />
                 </div>
               </div>
 
               <div class="col-badges">
                 <span v-if="r.pendingConfirm" class="chip chip-risk">待接收 {{ r.pendingConfirm }}</span>
                 <span v-if="r.unsplit" class="chip chip-risk">未分解 {{ r.unsplit }}</span>
-                <span v-if="r.sourceNodes" class="chip chip-late">源头延误 {{ r.sourceNodes }}</span>
-                <span v-if="r.dateConflicts.length" class="chip chip-late">日期冲突 / 待核实</span>
-                <span v-if="!r.pendingConfirm && !r.unsplit && !isLate(r) && !r.dateConflicts.length && r.status === 'PUBLISHED'" class="chip chip-ok">推进正常</span>
+                <UiStatusTag v-if="r.sourceNodes" tone="late">{{ NODE_STATE_TEXT.SOURCE }} {{ r.sourceNodes }}</UiStatusTag>
+                <UiStatusTag v-if="r.upstreamNodes" tone="upstream">{{ NODE_STATE_TEXT.UPSTREAM }} {{ r.upstreamNodes }}</UiStatusTag>
+                <UiStatusTag v-if="r.dateConflicts.length" tone="risk">{{ NODE_STATE_TEXT.REVIEW }}<template v-if="r.reviewNodes"> {{ r.reviewNodes }}</template></UiStatusTag>
+                <span v-if="!r.closed && !r.pendingConfirm && !r.unsplit && !r.risk && r.status === 'PUBLISHED'" class="chip chip-ok">推进正常</span>
               </div>
 
               <div class="col-op" @click.stop>
@@ -209,7 +212,6 @@ const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.c
 .col-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chip-risk { background: var(--ft-risk-bg); color: var(--ft-risk-text); }
-.chip-late { background: var(--ft-late-bg); color: var(--ft-late-text); }
 .chip-ok { background: var(--ft-done-bg); color: var(--ft-done-text); }
 
 .col-op { white-space: nowrap; }

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { computed, ref } from 'vue'
+import * as status from '../../shared/status'
 import * as plan from '../../shared/plan'
 import { mountScript } from '../helpers/vue-script'
 
@@ -10,7 +11,7 @@ it('counts child completion alongside directly attached tasks without hiding unf
   vi.stubGlobal('computed', computed)
   const parent = { id: 'parent', parentId: null, done: false, childCount: 3, taskCount: 0, doneCount: 0 }
   const children = [true, true, false].map((done, i) => ({ id: `child-${i}`, parentId: parent.id, done }))
-  const view = await mountScript('app/components/PlanGantt.vue', { nodes: [parent, ...children], published: true, today: '2026-11-13', deliveryDate: null }, { '#shared/plan': plan })
+  const view = await mountScript('app/components/PlanGantt.vue', { nodes: [parent, ...children], published: true, today: '2026-11-13', deliveryDate: null }, { '#shared/plan': plan, '#shared/status': status })
   try {
     expect(view.state.nodeProgress(parent)).toBe(67)
     expect(view.state.nodeProgress({ ...parent, taskCount: 1 })).toBe(50)
@@ -36,7 +37,7 @@ it.each([
     { ...base, id: 'cut', parentId: 'parent', done: true },
     { ...base, id: 'weld', parentId: 'parent' },
   ]
-  const view = await mountScript('app/components/PlanGantt.vue', { nodes, published: true, today: '2026-11-13', deliveryDate: null }, { '#shared/plan': plan })
+  const view = await mountScript('app/components/PlanGantt.vue', { nodes, published: true, today: '2026-11-13', deliveryDate: null }, { '#shared/plan': plan, '#shared/status': status })
   try {
     expect(view.state.progress).toMatchObject({ done: 1, total, pct })
     expect(view.state.rows[0]).toMatchObject({ kind: 'phase', done: 1, count: total })

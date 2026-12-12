@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showNodeDelay } from '#shared/plan'
 import type { PlanNodeRow } from '#shared/plan-view'
 import type { PlanData } from '../composables/usePlanData'
 import { isPhaseRow, type TableRow } from '../composables/usePlanPhaseGroups'
@@ -39,10 +40,11 @@ const columns = [
   { title: '', key: 'ops', width: 176, align: 'right' as const, fixed: 'right' as const },
 ]
 const rowClass = (n: TableRow) =>
-  isPhaseRow(n) ? 'phase-row' : [n.id === props.focusNode ? 'focus-row' : '', !n.done && n.delayDays > 0 ? 'late-row' : '', n.parentId ? 'child-row' : '', n.childCount ? 'summary-row' : ''].join(' ')
+  isPhaseRow(n) ? 'phase-row' : [n.id === props.focusNode ? 'focus-row' : '', showNodeDelay(n) ? 'late-row' : '', n.parentId ? 'child-row' : '', n.childCount ? 'summary-row' : ''].join(' ')
 const alertLevelOf = (n: PlanNodeRow): 'late' | 'risk' | null => {
   if (n.done) return null
-  if (n.delayDays > 0 || n.alertLevel === 'RED') return 'late'
+  if (n.dateConflict) return 'risk'
+  if (showNodeDelay(n) || n.alertLevel === 'RED') return 'late'
   if (n.alertLevel === 'YELLOW' || n.lateCount > 0) return 'risk'
   return null
 }

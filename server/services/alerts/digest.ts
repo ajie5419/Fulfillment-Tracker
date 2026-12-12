@@ -7,6 +7,7 @@
  * 错过了（服务停了）下一轮自动补发。幂等靠 reminder.dedupeKey（"DIGEST:<日期>:<用户>"）唯一，同人同日只有一条。
  */
 import type { AlertLevel } from '@prisma/client'
+import { isDeliveryLate } from '../../../shared/status'
 import { resolveScope } from '../../utils/auth'
 import { prisma } from '../../utils/prisma'
 import { CATEGORY_TEXT, OPEN_STATUSES, STATUS_TEXT } from '../issues/constants'
@@ -80,7 +81,10 @@ export async function generateDailyDigest(opts: { now?: Date; force?: boolean; a
   const delayedPlanNodes = [...plans.values()]
     .map((p) => ({ workOrderNumber: p.workOrderNumber, _count: { _all: p.forecast.nodes.filter((e) => judgeW9(e, thresholds.W9)).length } }))
     .filter((p) => p._count._all > 0)
-  const lateWos = [...plans.values()].flatMap((p) => (p.forecast.deliveryDelayDays && p.forecast.deliveryDelayDays > 0 ? [{ workOrderNumber: p.workOrderNumber, days: p.forecast.deliveryDelayDays }] : []))
+  const lateWos = [...plans.values()].flatMap((p) => {
+    const days = p.forecast.deliveryDelayDays
+    return days != null && isDeliveryLate(days) ? [{ workOrderNumber: p.workOrderNumber, days }] : []
+  })
   // 只算在做的工单（没删除、没完工 / 取消），口径见 workorder/active.ts
   const countedWos = [...new Set([...unsigned, ...shortage, ...drawingOverdue, ...incompleteNodes, ...delayedPlanNodes, ...lateWos].map((s) => s.workOrderNumber))]
   const liveWos = new Set(

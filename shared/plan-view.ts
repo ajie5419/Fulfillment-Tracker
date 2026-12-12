@@ -92,8 +92,11 @@ export interface PlanView {
   plan: { status: 'DRAFT' | 'PUBLISHED'; templateName: string | null; publishedAt: string | null; publishedByName: string | null } | null
   expectedDelivery: string | null
   deliveryDelayDays: number | null
+  /** 已发布的进度节点互斥归类。延误合计只含源头延误和受上游影响。 */
   delayedNodes: number
   sourceNodes: number
+  upstreamNodes: number
+  reviewNodes: number
   planAlertLevel: 'REMIND' | 'YELLOW' | 'RED' | null
   unlinked: { drawing: number; purchase: number; step: number; assembly: number; total: number }
   /** 用了前置节点或开始日（多条线并行） */

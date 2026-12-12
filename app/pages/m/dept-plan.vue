@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showNodeDelay } from '#shared/plan'
 import { isUnsplitDeptNode, splitTimeText, SPLIT_REASON_LIMIT } from '#shared/plan-split'
 import { CONFIRM_TONE } from '~/utils/plan-status'
 
@@ -116,7 +117,7 @@ async function saveTask() {
 const doneTask = (t: PlanTask) => run(() => send(`/api/plan/tasks/${t.id}/complete`, { method: 'POST', body: {} }), '已完成')
 
 const CONFIRM_TYPE = { PENDING: 'warning', CONFIRMED: 'success', REJECTED: 'danger' } as const
-const toneOf = (n: DeptPlanNode) => (n.dateConflict ? 'risk' : n.done ? 'done' : !n.done && n.delayDays > 0 ? 'late' : n.confirmStatus ? CONFIRM_TONE[n.confirmStatus] : 'none')
+const toneOf = (n: DeptPlanNode) => (n.done ? 'done' : n.dateConflict ? 'risk' : showNodeDelay(n) ? 'late' : n.confirmStatus ? CONFIRM_TONE[n.confirmStatus] : 'none')
 const md = (d: string | null) => (d ? d.slice(5) : '')
 </script>
 
@@ -160,7 +161,7 @@ const md = (d: string | null) => (d ? d.slice(5) : '')
         <div v-if="c.node.parentName" class="m-desc">{{ c.node.parentName }} 下</div>
         <div class="m-meta">
           <span>计划 {{ c.node.startDate && c.node.startDate !== c.node.planDate ? `${md(c.node.startDate)} ~ ` : '' }}{{ md(c.node.planDate) }}</span>
-          <span v-if="!c.node.done && c.node.delayDays > 0" class="m-text-late">预计 {{ md(c.node.expectedDate) }}，晚 {{ c.node.delayDays }} 天</span>
+          <span v-if="showNodeDelay(c.node)" class="m-text-late">预计 {{ md(c.node.expectedDate) }}，晚 {{ c.node.delayDays }} 天</span>
           <span v-if="c.node.done">完成 {{ md(c.node.actualDate) }}</span>
         </div>
         <div v-if="c.node.confirmStatus === 'REJECTED' && c.node.rejectReason" class="m-desc m-text-late">退回：{{ c.node.rejectReason }}</div>
