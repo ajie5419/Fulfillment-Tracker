@@ -4,6 +4,11 @@ import type { DeptPlanTab } from './plan-view'
 export const SPLIT_WINDOW_DAYS = 3
 export const SPLIT_REASON_LIMIT = 300
 
+/** 已发布计划中，只有未完成、没有有效挂靠任务的末级节点仍需分解。 */
+export function isUnsplitPlanNode(node: { done: boolean; taskCount: number; children: readonly string[] }): boolean {
+  return !node.done && node.children.length === 0 && node.taskCount === 0
+}
+
 /** Off days pause the clock only for the portion after publication or node creation. */
 export function splitDeadline(publishedAt: Date | null, createdAt: Date, offDays: Iterable<string>): Date | null {
   if (!publishedAt) return null

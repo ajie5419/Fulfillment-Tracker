@@ -16,7 +16,7 @@ import type { Target } from '../types'
  *   节点超时未确认（planConfirm）：发布（或改期）后还有打开的"确认总计划节点"待办，按 W5 的阈值计时（从最早一条待办起，转交不重新计时；
  *     停工日不计）；责任人是待办人，黄色起通知项目经理和责任部门负责人，红色再加项目部负责人、分管领导。确认 / 退回后消失。
  *   节点未分解（planSplit，部门计划二次分解）：发布（发布后加的节点从加的时候）起过了 W9 的提醒小时数（默认 72，停工日不计），
- *     节点没完成、下面没有任何部门任务 → 只提醒（REMIND）责任部门负责人，不升级；分解了（挂上任何一条记录）或节点完成后消失。
+ *     末级节点没完成、没有有效部门任务 → 只提醒（REMIND）责任部门负责人，不升级；分解或完成后消失。
  * 都不转异常。
  */
 export async function collectW9(now: Date, t: Thresholds, offDays: string[]): Promise<Target[]> {
@@ -84,7 +84,7 @@ export async function collectW9(now: Date, t: Thresholds, offDays: string[]): Pr
       // 节点未分解（部门计划二次分解）：发布（发布后加的节点从加的时候）起过了 W9 提醒小时数仍没有任何部门任务 → 提醒责任部门负责人
       const splitFrom = new Date(Math.max(+(plan.publishedAt ?? n.createdAt), +n.createdAt))
       const splitElapsed = elapsedExcludingOffDays(splitFrom, now, offDays)
-      const split = judgeSplit({ done: e.done, taskCount: e.taskCount + e.children.length }, splitElapsed, t.W9.remindHours)
+      const split = judgeSplit(e, splitElapsed, t.W9.remindHours)
       if (split) {
         out.push({
           rule: 'W9',

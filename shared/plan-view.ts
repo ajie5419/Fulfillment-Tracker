@@ -79,7 +79,7 @@ export interface PlanNodeRow {
   alertLevel: 'REMIND' | 'YELLOW' | 'RED' | null
   confirmAlertLevel: 'REMIND' | 'YELLOW' | 'RED' | null
   tasks: PlanTask[]
-  /** 未分解：节点下还没有任何部门任务；splitAlertLevel = W9 未分解提醒 */
+  /** 未分解：已发布计划中未完成且没有有效任务的末级节点。 */
   unsplit: boolean
   splitAlertLevel: 'REMIND' | 'YELLOW' | 'RED' | null
   canSplit: boolean

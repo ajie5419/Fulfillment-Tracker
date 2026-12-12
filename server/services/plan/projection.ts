@@ -1,4 +1,4 @@
-import { splitDeadline } from '../../../shared/plan-split'
+import { isUnsplitPlanNode, splitDeadline } from '../../../shared/plan-split'
 /** 总计划展示投影：挂靠任务与页面 DTO。 */
 import { STEP_STATUS_TEXT } from '../../../shared/flow'
 import type { Alert, PlanChangeLog, QmsWorkOrder, WorkOrderExt, WorkOrderPlan } from '@prisma/client'
@@ -235,8 +235,7 @@ export function projectPlan({ wo, data, plan, ext, logs, unlinked, names, mine, 
             canDone: t.kind === 'task' && (canSplit || t.owner?.id === ctx.userId),
           }]
         }),
-        /** 未分解：节点下还没有任何部门任务（不算已取消的），也没有子节点 */
-        unsplit: e.taskCount === 0 && e.children.length === 0,
+        unsplit: published && isUnsplitPlanNode(e),
         splitAlertLevel: levelOf.get(w9SplitKey(n.id)) ?? null,
         /** 能在这个节点下分解（加其他任务；4 类记录另看 canCreate） */
         canSplit,

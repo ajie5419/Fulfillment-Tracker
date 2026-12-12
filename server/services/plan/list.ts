@@ -4,6 +4,7 @@ import { addDays, parseDay } from '../../../shared/dates'
 import { MAX_PAGE_SIZE, paginationSchema, type PageInput, type PageResult } from '../../../shared/pagination'
 import type { Prisma } from '@prisma/client'
 import { planDisplayState, summarizePlanProgress, type PlanListStatus } from '../../../shared/plan'
+import { isUnsplitPlanNode } from '../../../shared/plan-split'
 /**
  * 项目计划列表（zhao 10-22：总计划从工单详情里拿出来，单独成"项目计划"菜单页）。
  *   每个在做的工单一行：计划状态（未编制 / 草稿 / 已发布）、节点完成数、待确认 / 未分解 / 源头延误节点数、预计交期与拖期；
@@ -71,8 +72,7 @@ async function planRows(visibleWorkOrders: string[] | undefined, ctx: RoleContex
       doneNodes: progress.done,
       /** 已发布：等责任部门负责人确认的节点 */
       pendingConfirm: published ? nodes.filter((n) => n.confirmStatus === 'PENDING').length : 0,
-      /** 已发布：没完成、还没有任何部门任务的节点 */
-      unsplit: published ? est.filter((e) => !e.done && e.taskCount === 0).length : 0,
+      unsplit: published ? est.filter(isUnsplitPlanNode).length : 0,
       /** 已发布：源头延误节点（自身就已延误） */
       sourceNodes: published ? (plan?.forecast.sourceNodes ?? 0) : 0,
       dateConflicts: plan?.forecast.dateConflicts ?? [],

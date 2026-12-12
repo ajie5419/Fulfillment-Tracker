@@ -57,7 +57,7 @@ describe('plan/constants 搬移前固定输入 / 固定输出', () => {
     expect({ critical: estimate.nodes.map(plan.isCritical), delayed: estimate.nodes.map(plan.isDelayed),
       w9: plan.judgeW9(first, { remindHours: 72, yellowDays: 1, redDays: 3 }), plan: plan.judgeW9Plan(estimate.deliveryDelayDays),
       summary: plan.w9Summary(first, nodes[0]!.planDay), delivery: plan.w9PlanSummary('2026-12-31', estimate, ['采购']),
-      split: plan.judgeSplit({ done: false, taskCount: 0 }, 72 * 3_600_000, 72),
+      split: plan.judgeSplit({ done: false, taskCount: 0, children: [] }, 72 * 3_600_000, 72),
       warning: plan.lateWarning('到货日', '2027-01-02', { name: '采购', planDay: '2026-12-30' }),
     }).toMatchSnapshot()
   })
