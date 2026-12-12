@@ -1,38 +1,17 @@
 <script setup lang="ts">
+import { planProgressPercent, summarizePlanProgress } from '#shared/plan'
+import type { PlanData } from '../composables/usePlanData'
+
 /**
  * 总计划同屏甘特视图（Brick 风格，只读）：
  * 外层采用「浅灰圆角大托盘（Project Tray）+ 纯白内嵌卡（Inset Card）」三层结构；
  * 左侧固定 4 列精简表（节点/任务名称、责任部门/人、完成进度、计划起止），右侧无缝拼接日历时间轴与 SVG 依赖连线。
  */
-interface GNode {
-  id: string
-  seq: number
-  code: string
-  parentId: string | null
-  childCount?: number
-  name: string
-  deptText: string
-  confirmedByName?: string | null
-  phase: string | null
-  startDate: string | null
-  planDate: string
-  baselineDate: string | null
-  expectedDate: string
-  actualDate: string | null
-  done: boolean
-  delayDays: number
-  critical: boolean
-  slackDays: number | null
-  customDeps: boolean
-  taskCount?: number
-  doneCount?: number
-  overdueCount?: number
-  dateConflict?: boolean
-  preds: { id: string; seq: number; code: string; name?: string }[]
-}
+type GNode = PlanData['nodes'][number]
 const props = withDefaults(
   defineProps<{
     nodes: GNode[]
+    published: boolean
     deliveryDate: string | null
     today: string
     wo?: string
@@ -99,13 +78,7 @@ const ticks = computed(() => {
   return out
 })
 
-const leafNodes = computed(() => {
-  const leaves = props.nodes.filter((n) => !(n.childCount && n.childCount > 0))
-  return leaves.length ? leaves : props.nodes
-})
-const doneLeafCount = computed(() => leafNodes.value.filter((n) => n.done).length)
-const totalLeafCount = computed(() => leafNodes.value.length)
-const overallPct = computed(() => (totalLeafCount.value ? Math.round((doneLeafCount.value / totalLeafCount.value) * 100) : 0))
+const progress = computed(() => summarizePlanProgress(props.nodes, props.published))
 
 type PhaseRow = { kind: 'phase'; key: string; code: string; phase: string; start: string; end: string; count: number; done: number }
 type NodeRow = { kind: 'node'; key: string; n: GNode; isSummary: boolean; isLastChild: boolean }
@@ -125,6 +98,8 @@ const rows = computed<Row[]>(() => {
         if ((m.phase ?? null) !== ph) break
         group.push(m)
       }
+      const { total, done } = summarizePlanProgress(group, props.published)
+      // 阶段时间轴仍按末级节点的排期绘制。
       const leaves = group.filter((m) => !m.childCount)
       const pool = leaves.length ? leaves : group
       const starts = pool.map((m) => m.startDate ?? m.planDate).sort()
@@ -138,8 +113,8 @@ const rows = computed<Row[]>(() => {
         phase: ph ?? '未分阶段',
         start,
         end,
-        count: pool.length,
-        done: pool.filter((m) => m.done).length,
+        count: total,
+        done,
       })
       cur = ph
     }
@@ -328,8 +303,8 @@ const deliveryLeft = computed(() => (props.deliveryDate ? pct(pos(props.delivery
         <div class="tray-right">
           <span v-if="deliveryDate">合同交期 <b class="tray-strong">{{ shortDayText(deliveryDate) }}</b></span>
           <span class="mini-progress">
-            <span class="mini-track"><span class="mini-fill" :style="{ width: `${overallPct}%` }" /></span>
-            <span>{{ doneLeafCount }}/{{ totalLeafCount }} 已完成</span>
+            <span class="mini-track"><span class="mini-fill" :style="{ width: `${progress.pct}%` }" /></span>
+            <span>{{ progress.done }}/{{ progress.total }} 已完成</span>
           </span>
         </div>
       </div>
@@ -383,7 +358,7 @@ const deliveryLeft = computed(() => (props.deliveryDate ? pct(pos(props.delivery
                   </div>
                   <span class="phase-meta">阶段汇总</span>
                   <span class="col-prog" :class="{ 'c-done': r.count && r.done === r.count }">
-                    {{ r.count ? `${Math.round((r.done / r.count) * 100)}%` : '—' }}
+                    {{ r.count ? `${planProgressPercent(r.done, r.count)}%` : '—' }}
                   </span>
                   <span class="col-date">{{ shortRangeText(r.start, r.end) }}</span>
                 </div>

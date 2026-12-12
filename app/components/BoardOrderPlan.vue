@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { isPlanProgressNode } from '#shared/board-charts'
 import { DAY_MS, todayDay } from '#shared/dates'
-import { PLAN_STATUS_TEXT, planDisplayState } from '#shared/plan'
+import { PLAN_STATUS_TEXT, planDisplayState, planProgressPercent, summarizePlanProgress } from '#shared/plan'
 import { phaseExecutionStatus } from '#shared/status'
 import type { PlanData } from '../composables/usePlanData'
 import type { GanttRange } from './BoardPlanBranch.vue'
@@ -56,17 +55,7 @@ const path = computed(() => {
 
 // ───── A：工期标尺 + 阶段里程碑统计 ─────
 const allNodes = computed(() => data.value?.nodes ?? [])
-const countsForProgress = (node: Node) => isPlanProgressNode({
-  childCount: groups.value.children.get(node.id)?.length ?? 0,
-  taskCount: node.taskCount ?? 0,
-})
-const progressNodes = computed(() => allNodes.value.filter(countsForProgress))
-function progressOf(nodes: Node[]) {
-  const total = nodes.length
-  const done = nodes.filter((node) => node.done).length
-  return { done, total, pct: total ? Math.round((done / total) * 100) : 0 }
-}
-const totalProgress = computed(() => progressOf(progressNodes.value))
+const totalProgress = computed(() => summarizePlanProgress(allNodes.value, published.value))
 
 const ganttRange = computed<GanttRange | null>(() => {
   const msList: number[] = []
@@ -159,8 +148,7 @@ const phaseSummaries = computed(() => {
   }
   return [...groups.value.phases.entries()].map(([phase, roots]) => {
     const pool = byPhase.get(phase) ?? roots
-    const phaseProgressNodes = pool.filter(countsForProgress)
-    const { done, total, pct } = progressOf(phaseProgressNodes)
+    const { counted, done, total, pct } = summarizePlanProgress(pool, published.value)
     const hasSource = published.value && pool.some((n) => n.source)
     const hasUpstream = published.value && pool.some((n) => n.upstream)
     const tone = hasSource ? 'late' : hasUpstream ? 'risk' : total > 0 && done === total ? 'done' : 'primary'
@@ -191,7 +179,7 @@ const phaseSummaries = computed(() => {
       tone,
       hasSource,
       hasUpstream,
-      execBadge: phaseExecutionStatus(phaseProgressNodes, published.value),
+      execBadge: phaseExecutionStatus(counted, published.value),
       bar,
       deptText: roots[0]?.deptText ?? '',
     }
@@ -207,17 +195,17 @@ const visiblePhases = computed(() =>
 // ───── C：部门接力完成度 + 阻塞传导链 ─────
 const deptRelay = computed(() => {
   const map = new Map<string, { dept: string; done: number; total: number; late: number }>()
-  for (const n of progressNodes.value) {
+  for (const n of totalProgress.value.counted) {
     const dept = n.deptText || '未分部门'
     const cur = map.get(dept) ?? { dept, done: 0, total: 0, late: 0 }
     cur.total += 1
-    if (n.done) cur.done += 1
+    if (published.value && n.done) cur.done += 1
     if (published.value && (n.source || n.upstream)) cur.late += 1
     map.set(dept, cur)
   }
   return [...map.values()].map((d) => ({
     ...d,
-    pct: d.total ? Math.round((d.done / d.total) * 100) : 0,
+    pct: planProgressPercent(d.done, d.total),
     tone: d.late > 0 ? 'risk' : d.done === d.total && d.total > 0 ? 'done' : 'primary',
   }))
 })

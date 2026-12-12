@@ -12,3 +12,32 @@ export const PLAN_STATUS_TEXT: Record<PlanListStatus, string> = { NONE: '未编�
 export function planDisplayState(status: Exclude<PlanListStatus, 'NONE'> | null | undefined, nodeCount: number): PlanListStatus {
   return nodeCount > 0 && status ? status : 'NONE'
 }
+
+export interface PlanProgressNode {
+  childCount: number
+  /** 直接挂靠的有效任务数，已排除取消项，不含子节点。 */
+  taskCount: number
+  done: boolean
+}
+
+/** 末级节点和直接承担任务的父节点各计一次，纯汇总行不重复计数。 */
+export function isPlanProgressNode(node: Pick<PlanProgressNode, 'childCount' | 'taskCount'>): boolean {
+  return node.childCount === 0 || node.taskCount > 0
+}
+
+export function planProgressPercent(done: number, total: number): number {
+  return total ? Math.round((done / total) * 100) : 0
+}
+
+/** 节点完成状态来自计划预测。草稿只统计规模，不计已完成。 */
+export function summarizePlanProgress<T extends PlanProgressNode>(nodes: readonly T[], published: boolean) {
+  const counted: T[] = []
+  let done = 0
+  for (const node of nodes) {
+    if (!isPlanProgressNode(node)) continue
+    counted.push(node)
+    if (published && node.done) done++
+  }
+  const total = counted.length
+  return { counted, total, done, pct: planProgressPercent(done, total) }
+}

@@ -22,7 +22,7 @@ beforeEach(() => {
 
 const plan = (publishedAt: Date | null, status = 'PUBLISHED') => ({
   status, publishedAt, nodes: [{ id: 'node', confirmStatus: 'PENDING' }],
-  forecast: { nodes: [{ done: false, taskCount: 0 }], sourceNodes: 0, dateConflicts: [], expectedDelivery: '2026-12-01', deliveryDelayDays: 0 },
+  forecast: { nodes: [{ done: false, children: [], taskCount: 0 }], sourceNodes: 0, dateConflicts: [], expectedDelivery: '2026-12-01', deliveryDelayDays: 0 },
 })
 
 it.each([
