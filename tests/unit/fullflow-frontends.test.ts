@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { parse } from 'vue/compiler-sfc'
 import * as Vue from 'vue'
+import * as workbench from '../../shared/workbench'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as calendar from '../../shared/calendar'
 import { mountScript } from '../helpers/vue-script'
@@ -170,6 +171,24 @@ it.each(['PlanNodeSelect', 'PartTemplateModal', 'BomImportModal', 'SendStepModal
   expect(initial).not.toMatch(/(?:await\s+\apiFetch|const (?:get|read) = \apiFetch)/)
 })
 
+it.each([
+  [{}, '我的工作', '我的异常'],
+  [{ pmOf: ['WO'] }, '项目', '异常管理'],
+  [{ deptHeadOf: ['dept'] }, '项目', '异常管理'],
+  [{ can: { overview: true } }, '项目', '异常管理'],
+])('异常菜单按职责只展示一次 %j', async (role, group, label) => {
+  for (const key of ['ref', 'computed', 'watch'] as const) vi.stubGlobal(key, Vue[key])
+  vi.stubGlobal('onMounted', vi.fn())
+  vi.stubGlobal('onBeforeUnmount', vi.fn())
+  vi.stubGlobal('useMe', async () => ({ data: Vue.ref({ menu: [], can: {}, ...role }) }))
+  vi.stubGlobal('useRouter', () => ({ currentRoute: Vue.ref({ path: '/risks' }) }))
+  vi.stubGlobal('useUnreadCount', () => ({ data: Vue.ref({}), refresh: vi.fn() }))
+  const view = await mountScript('app/layouts/default.vue', {}, { '#shared/workbench': workbench })
+  expect(view.state.groups.flatMap((g: any) => g.items.filter((item: any) => item.key === '/risks').map(() => g.title))).toEqual([group])
+  expect(view.state.current.label).toBe(label)
+  view.unmount()
+})
+
 it.each(['/settings', '/drawings', '/templates', '/wo/WO-001', '/'])('route %s has a title independent of menu permissions', async path => {
   for (const key of ['ref', 'computed', 'watch'] as const) vi.stubGlobal(key, Vue[key])
   vi.stubGlobal('onMounted', () => {})
@@ -178,7 +197,7 @@ it.each(['/settings', '/drawings', '/templates', '/wo/WO-001', '/'])('route %s h
   const route = Vue.ref({ path })
   vi.stubGlobal('useRouter', () => ({ currentRoute: route }))
   vi.stubGlobal('useUnreadCount', () => ({ data: Vue.ref({}), refresh: vi.fn() }))
-  const view = await mountScript('app/layouts/default.vue')
+  const view = await mountScript('app/layouts/default.vue', {}, { '#shared/workbench': workbench })
   const expected: Record<string, string> = { '/settings': '设置', '/drawings': '设计任务', '/templates': '工序路线模板', '/wo/WO-001': '工单详情', '/': '工作台' }
   expect(view.state.current.label).toBe(expected[path])
   expect(view.state.menu.some((item: any) => item.key === '/settings')).toBe(false)

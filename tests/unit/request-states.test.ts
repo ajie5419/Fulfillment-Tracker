@@ -54,15 +54,28 @@ async function page(file: string) {
   const component = loadComponent(file, { '#shared/workbench': workbench, '#shared/drawing': drawing, '#shared/mobile-todo': mobileTodo })
   const wrapper = mount(Vue.defineComponent({ setup: () => () => Vue.h(Vue.Suspense, null, { default: () => Vue.h(component) }) }), {
     global: { plugins: [(app: Vue.App) => Object.assign(app.config.globalProperties, { apiError: (e: unknown) => e instanceof Error ? e.message : '', canDo: () => false, LAYOUT_OPTIONS: [], DRAWING_LAYOUT_OPTIONS: [], SPOTLIGHT_MAX_ITEMS: 4, FILTER_DEBOUNCE_MS: 300, DEFAULT_TABLE_PAGE_SIZE: 50 })], stubs: Object.fromEntries([
-      ...['ACard', 'AResult', 'AAlert', 'ATabs', 'ATabPane', 'AEmpty', 'VanEmpty', 'VanTabs'].map(name => [name, container]),
+      ...['ACard', 'AResult', 'AAlert', 'ATabs', 'ATabPane', 'AEmpty', 'VanEmpty', 'VanTabs', 'MCard'].map(name => [name, container]),
       ['AButton', button], ['VanButton', button], ['UiStatCard', stat],
-      ...['ASpin', 'VanLoading', 'ASelect', 'ASegmented', 'ACheckbox', 'ATable', 'UiHelpTip', 'UiRefreshButton', 'UiRing', 'VanTab', 'VanNavBar', 'DrawingEditModal', 'DrawingKanbanBoard', 'ReleaseCreateModal', 'ReleaseDrawer', 'KittingNodeModal', 'AModal', 'AInputSearch', 'ATag', 'ASpace', 'KittingNodeCard', 'KittingShortageTable', 'WoLink', 'PlanNodeCell', 'VanTag', 'MCard', 'UiStatusIcon', 'UiWoGroupHead', 'UiStatusTag', 'UiDatePicker', 'UiUserChip', 'UiAlertMark', 'UiSpotlightGrid', 'AFormItem', 'AForm', 'AProgress', 'NuxtLink', 'AMenuItem', 'AMenu', 'ADropdown'].map(name => [name, true]),
+      ...['ASpin', 'VanLoading', 'ASelect', 'ASegmented', 'ACheckbox', 'ATable', 'UiHelpTip', 'UiRefreshButton', 'UiRing', 'VanTab', 'VanNavBar', 'DrawingEditModal', 'DrawingKanbanBoard', 'ReleaseCreateModal', 'ReleaseDrawer', 'KittingNodeModal', 'AModal', 'AInputSearch', 'ATag', 'ASpace', 'KittingNodeCard', 'KittingShortageTable', 'WoLink', 'PlanNodeCell', 'VanTag', 'UiStatusIcon', 'UiWoGroupHead', 'UiStatusTag', 'UiDatePicker', 'UiUserChip', 'UiAlertMark', 'UiSpotlightGrid', 'AFormItem', 'AForm', 'AProgress', 'NuxtLink', 'AMenuItem', 'AMenu', 'ADropdown'].map(name => [name, true]),
     ]) },
   })
   cleanups.push(() => wrapper.unmount())
   await flushPromises()
   return wrapper
 }
+
+it('手机异常待办直达手机详情，不提供普通转交', async () => {
+  const navigate = vi.fn()
+  vi.stubGlobal('navigateTo', navigate)
+  vi.stubGlobal('useTodos', async () => request([{ id: '1', title: '缺料', workOrderNumber: 'WO1', refType: 'issue', refId: 'i1', link: '/risks?id=i1', action: 'RESOLVE_ISSUE', actionText: '处理异常' }]))
+  vi.stubGlobal('useReminders', async () => request({ items: [], unread: 0, pinned: [] }))
+  vi.stubGlobal('groupReminders', () => [])
+  vi.stubGlobal('logout', vi.fn())
+  const wrapper = await page('app/pages/m/index.vue')
+  expect(wrapper.text()).not.toContain('转交')
+  await wrapper.findAll('button').find(b => b.text() === '处理异常')!.trigger('click')
+  expect(navigate).toHaveBeenCalledWith({ path: '/m/issues', query: { id: 'i1', tab: 'todo' } })
+})
 
 it('手机工作台：待办失败不冒充空列表，可原地重试，加载时隐藏统计，成功空列表保留 0', async () => {
   const todos = request([], true)

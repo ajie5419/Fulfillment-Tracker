@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { workbenchNavigation } from '#shared/workbench'
+
 const { data: me } = await useMe()
 // 页头跟随已确认的导航立即更新；Nuxt useRoute 会等异步页面就绪才同步。
 const route = useRouter().currentRoute
@@ -10,7 +12,9 @@ interface MenuItem {
   label: string
   sections?: string[]
 }
+const navigation = computed(() => workbenchNavigation(me.value))
 const groups = computed(() => {
+  const issues = { key: '/risks', label: navigation.value.issueLabel }
   const visible = new Set(me.value?.menu ?? [])
   const show = (items: MenuItem[]) => items.filter((i) => !i.sections || i.sections.some((s) => visible.has(s)))
   // 前端改版第一轮：按"我的工作 / 项目 / 部门工作台 / 其他"分组；各条目的 sections 与原来一致
@@ -19,13 +23,13 @@ const groups = computed(() => {
       { key: '/', label: '工作台' },
       // 项目日历（zhao 10-21）：所有人都能看，不分权限
       { key: '/calendar', label: '项目日历' },
-      // 前端改版第二轮：预警列表、异常列表合并为"风险"（旧地址 /alerts、/issues 重定向到 /risks 对应页签）
-      { key: '/risks', label: '异常处理' },
+      ...(!navigation.value.management ? [issues] : []),
     ]) },
     // 功能重复梳理第一批：领导总览并入项目总览（有权限的人在项目总览汇总下方多看到一块），
     // "工单详情"入口页去掉（项目总览顶部搜工单、卡片点进详情）；旧地址 /overview、/wo 跳项目总览；/templates 不在菜单里但保留（非管理员只读查看）
     { title: '项目', items: show([
       { key: '/board', label: '项目总览' },
+      ...(navigation.value.management ? [issues] : []),
       // 项目计划（zhao 10-22 测试后定）：总计划从工单详情里拿出来单独成页，所有人可见（编辑按权限）
       { key: '/plan', label: '项目计划' },
     ]) },
@@ -90,6 +94,7 @@ const ROUTE_TITLES: Record<string, string> = {
 const current = computed(() => {
   const path = route.value.path
   const key = Object.keys(ROUTE_TITLES).find((key) => path === key || (key !== '/' && path.startsWith(`${key}/`)))
+  if (key === '/risks' || key === '/issues' || key === '/alerts') return { key, label: navigation.value.issueLabel }
   return key ? { key, label: ROUTE_TITLES[key] } : undefined
 })
 
