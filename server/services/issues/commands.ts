@@ -59,12 +59,17 @@ async function assertSupplier(db: Db, category: IssueCategory, supplierId: strin
 
 /** 手工上报（来源 MANUAL）：按分类默认责任部门和责任人；照片只能用自己刚上传、还没被用过的 */
 export async function createIssue(input: NewIssueInput, reporterId: string) {
+  return issueTransaction(await prepareManualIssue(input, reporterId))
+}
+
+/** 共用手工上报校验和默认分派，跟进转入时与原记录、提醒、审计一同提交。 */
+export async function prepareManualIssue(input: NewIssueInput, reporterId: string) {
   const description = input.description.trim()
   if (!description) throw new FlowError('请填写一句话描述', 'VALIDATION')
   const photoIds = [...new Set(input.photoIds ?? [])]
   if (photoIds.length > MAX_PHOTOS) throw new FlowError(`照片最多 ${MAX_PHOTOS} 张`, 'VALIDATION')
   const def = await defaultResponsible(prisma, input.category)
-  return issueTransaction(async (tx) => {
+  return async (tx: Tx, followId?: string) => {
     const wo = await tx.qmsWorkOrder.findFirst({ where: { workOrderNumber: input.workOrderNumber, isDeleted: false }, select: { workOrderNumber: true } })
     if (!wo) throw new FlowError('工单不存在或已删除')
     if (input.partId) {
@@ -76,8 +81,8 @@ export async function createIssue(input: NewIssueInput, reporterId: string) {
       data: {
         issueNo: await nextIssueNo(tx, new Date()),
         workOrderNumber: input.workOrderNumber,
-        refType: input.partId ? ('PART' satisfies IssueRefType) : null,
-        refId: input.partId || null,
+        refType: followId ? ('FOLLOW' satisfies IssueRefType) : input.partId ? ('PART' satisfies IssueRefType) : null,
+        refId: followId ?? (input.partId || null),
         category: input.category,
         title: input.title?.trim() || null,
         description,
@@ -98,9 +103,9 @@ export async function createIssue(input: NewIssueInput, reporterId: string) {
       })
       if (bound.count !== photoIds.length) throw new FlowError('照片无效或已被使用，请重新上传')
     }
-    await recordIssueLog(tx, { data: { issueId: issue.id, toStatus: 'OPEN', note: '上报', actorId: reporterId } })
+    await recordIssueLog(tx, { data: { issueId: issue.id, toStatus: 'OPEN', note: followId ? '项目跟进转入' : '上报', actorId: reporterId } })
     return issue
-  })
+  }
 }
 
 /**

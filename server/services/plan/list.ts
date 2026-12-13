@@ -107,7 +107,7 @@ function activeScope(scope: string[] | undefined) {
   return { ...ACTIVE_WO_WHERE, ...(scope && { workOrderNumber: { in: scope } }) }
 }
 
-function boardRange(scope: string[] | undefined, ctx: RoleContext, options: BoardFilters, now: Date, project?: string) {
+function boardRange(scope: string[] | undefined, ctx: Pick<RoleContext, 'pmOf'>, options: BoardFilters, now: Date, project?: string) {
   const { q, delivery } = options
   const today = shanghaiDay(now)
   const until = addDays(today, DELIVERY_HORIZON_DAYS)
@@ -135,7 +135,7 @@ export async function boardCandidates(scope: string[] | undefined, ctx: RoleCont
 }
 
 /** 图表和明细共用可见范围、筛选、预测时点和稳定顺序，明细不能从目录当前页截取。 */
-export async function* boardPlans(scope: string[] | undefined, ctx: RoleContext, options: BoardFilters, now: Date, project?: string) {
+export async function* boardPlans(scope: string[] | undefined, ctx: Pick<RoleContext, 'pmOf'>, options: BoardFilters, now: Date, project?: string) {
   const { delivery } = options
   const { where, today, until } = boardRange(scope, ctx, options, now, project)
   // Forecasts and chart aggregations depend on the full filtered work-order set; stream in bounded batches.

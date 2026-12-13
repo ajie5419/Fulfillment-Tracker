@@ -1,4 +1,7 @@
-import type { BoardFollowQuery } from '../../../shared/board-directory-query'
+import { followNote } from '../../../shared/follow-record'
+import type { Issue } from '@prisma/client'
+import { resolveRiskScope, riskIssueWhere } from '../auth/risk-scope'
+import { boardFollowQuery, type BoardFollowQuery } from '../../../shared/board-directory-query'
 import { FOLLOW_KINDS, FOLLOW_PRIORITY, FOLLOW_WINDOW_DAYS, type FollowKind } from '../../../shared/board-follow'
 import { addDays, shanghaiDay } from '../../../shared/dates'
 import { nodeState } from '../../../shared/status'
@@ -36,11 +39,66 @@ function compare(a: FollowRow, b: FollowRow, sort: BoardFollowQuery['sort']) {
     || priority || delay || date || a.project.id.localeCompare(b.project.id) || a.id.localeCompare(b.id)
 }
 
+type BoardItem = ReturnType<typeof boardPlans> extends AsyncGenerator<infer T> ? T : never
+
+function planFollowRows({ w, plan, stats }: BoardItem, today: string) {
+  const end = addDays(today, FOLLOW_WINDOW_DAYS)
+  const project = { id: w.workOrderNumber, name: w.projectName?.trim() || w.workOrderNumber }
+  const rows: Omit<FollowRow, 'priority'>[] = []
+  if (!plan || !stats.published) return rows
+  const { metrics } = stats
+  if (metrics.late) {
+    rows.push({
+      project, target: 'order', id: project.id, title: project.name, kinds: ['LATE'],
+      dept: null, owners: [], date: dateFieldDay(w.deliveryDate), expected: metrics.expectedDelivery,
+      delay: metrics.delayDays ?? 0, reason: '',
+    })
+  }
+  const codes = outlineCodes(plan.nodes)
+  const tasks = Map.groupBy(plan.tasks.filter(t => !t.facts.excluded), t => t.nodeId)
+  const counted = new Set(stats.counted.map(s => s.estimate.id))
+  const estimates = new Map(plan.forecast.nodes.map(e => [e.id, e]))
+  const conflicts = Map.groupBy(stats.dateConflicts, c => c.nodeId)
+  for (const n of plan.nodes) {
+    const e = estimates.get(n.id)
+    if (!e) continue
+    const date = dateFieldDay(n.planDate)
+    const kinds: FollowKind[] = []
+    const source = counted.has(n.id) && nodeState(e) === 'SOURCE'
+    if (source) kinds.push('SOURCE')
+    if (counted.has(n.id) && !e.done && date >= today && date < end) kinds.push('DUE')
+    if (isUnsplitPlanNode(e)) kinds.push('UNSPLIT')
+    if (n.confirmStatus === 'PENDING') kinds.push('PENDING')
+    // 整单交期受所有日期冲突影响，汇总节点和已完成节点也需要核实。
+    if (conflicts.has(n.id)) kinds.push('REVIEW')
+    if (!kinds.length) continue
+    const owners = new Map<string, Option>()
+    for (const task of tasks.get(n.id) ?? []) if (task.owner) owners.set(task.owner.id, task.owner)
+    rows.push({
+      project, target: 'node', id: n.id, title: [codes.get(n.id), n.name].join(' '), kinds,
+      dept: { id: n.dept, name: BUSINESS_DEPT_NAME[n.dept] }, owners: [...owners.values()],
+      date, expected: e.dateConflict || e.done ? null : e.expectedDay,
+      delay: source ? e.selfDelayDays : 0, reason: conflicts.get(n.id)?.map(c => c.message).join('。') ?? '',
+    })
+  }
+  return rows
+}
+
+/** 仅检查工单及节点本身，避免扫描提醒时加载无关的异常详情。 */
+export async function activeFollowTargets(orders: string[], now: Date) {
+  const today = shanghaiDay(now)
+  const active = new Map<string, Set<string>>()
+  for await (const item of boardPlans(orders, { pmOf: new Set() }, boardFollowQuery.parse({}), now)) {
+    active.set(item.w.workOrderNumber, new Set(planFollowRows(item, today).map(r => r.target + ':' + r.id)))
+  }
+  return (r: { workOrderNumber: string; target: string; targetId: string }) =>
+    !!active.get(r.workOrderNumber)?.has(r.target + ':' + r.targetId)
+}
+
 /** 一张工单、一条异常或一个节点各占一行。节点可命中多种原因，按最高优先级排一次。 */
 export async function collectBoardFollow(scope: string[] | undefined, ctx: RoleContext, query: BoardFilters & { project?: string; manager?: string }, now = new Date(),
-  visit?: (item: ReturnType<typeof boardPlans> extends AsyncGenerator<infer T> ? T : never) => void) {
+  visit?: (item: BoardItem) => void) {
   const today = shanghaiDay(now)
-  const end = addDays(today, FOLLOW_WINDOW_DAYS)
   const projects = new Map<string, Option>()
   const candidates = query.project || query.manager ? await boardCandidates(scope, ctx, query, now) : null
   let selected = scope
@@ -67,45 +125,13 @@ export async function collectBoardFollow(scope: string[] | undefined, ctx: RoleC
 
   for await (const item of boardPlans(selected, ctx, query, now)) {
     visit?.(item)
-    const { w, plan, stats } = item
+    const { w } = item
     const project = { id: w.workOrderNumber, name: w.projectName?.trim() || w.workOrderNumber }
     // 没有总计划也可能有超期异常，仍须保留工单范围。
     projects.set(project.id, project)
-    if (!plan || !stats.published) continue
-    const { metrics } = stats
-    if (metrics.late) {
-      late.push(add({
-        project, target: 'order', id: project.id, title: project.name, kinds: ['LATE'],
-        dept: null, owners: [], date: dateFieldDay(w.deliveryDate), expected: metrics.expectedDelivery,
-        delay: metrics.delayDays ?? 0, reason: '',
-      }))
-    }
-    const codes = outlineCodes(plan.nodes)
-    const tasks = Map.groupBy(plan.tasks.filter(t => !t.facts.excluded), t => t.nodeId)
-    const counted = new Set(stats.counted.map(s => s.estimate.id))
-    const estimates = new Map(plan.forecast.nodes.map(e => [e.id, e]))
-    const conflicts = Map.groupBy(stats.dateConflicts, c => c.nodeId)
-    for (const n of plan.nodes) {
-      const e = estimates.get(n.id)
-      if (!e) continue
-      const date = dateFieldDay(n.planDate)
-      const kinds: FollowKind[] = []
-      const source = counted.has(n.id) && nodeState(e) === 'SOURCE'
-      if (source) kinds.push('SOURCE')
-      if (counted.has(n.id) && !e.done && date >= today && date < end) kinds.push('DUE')
-      if (isUnsplitPlanNode(e)) kinds.push('UNSPLIT')
-      if (n.confirmStatus === 'PENDING') kinds.push('PENDING')
-      // 整单交期受所有日期冲突影响，汇总节点和已完成节点也需要核实。
-      if (conflicts.has(n.id)) kinds.push('REVIEW')
-      if (!kinds.length) continue
-      const owners = new Map<string, Option>()
-      for (const task of tasks.get(n.id) ?? []) if (task.owner) owners.set(task.owner.id, task.owner)
-      add({
-        project, target: 'node', id: n.id, title: [codes.get(n.id), n.name].join(' '), kinds,
-        dept: { id: n.dept, name: BUSINESS_DEPT_NAME[n.dept] }, owners: [...owners.values()],
-        date, expected: e.dateConflict || e.done ? null : e.expectedDay,
-        delay: source ? e.selfDelayDays : 0, reason: conflicts.get(n.id)?.map(c => c.message).join('。') ?? '',
-      })
+    for (const row of planFollowRows(item, today)) {
+      const added = add(row)
+      if (row.target === 'order') late.push(added)
     }
   }
 
@@ -175,15 +201,40 @@ export async function listBoardFollow(scope: string[] | undefined, ctx: RoleCont
   }
 }
 
+// 权限与异常详情一致。未授权时不下发单号、状态、链接。
+export async function linkedIssues(records: { id: string; workOrderNumber: string }[], ctx: RoleContext) {
+  const links = new Map<string, Pick<Issue, 'id' | 'issueNo' | 'status'>>()
+  if (!records.length) return links
+  const orders = new Map(records.map(r => [r.id, r.workOrderNumber]))
+  const issues = await prisma.issue.findMany({
+    where: { refType: 'FOLLOW', refId: { in: [...orders.keys()] }, AND: [riskIssueWhere(await resolveRiskScope(ctx))] },
+    select: { id: true, refId: true, workOrderNumber: true, issueNo: true, status: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+  })
+  for (const { refId, workOrderNumber, ...issue } of issues) {
+    if (refId && orders.get(refId) === workOrderNumber && !links.has(refId)) links.set(refId, issue)
+  }
+  return links
+}
+
 export async function attachFollowRecords(slice: FollowRow[], ctx: RoleContext) {
   const refs = slice.filter(row => followAccess(ctx, row.project.id).read)
     .map(row => ({ workOrderNumber: row.project.id, target: row.target, targetId: row.id }))
   const records = refs.length ? await prisma.boardFollow.findMany({
-    where: { OR: refs }, select: { id: true, target: true, workOrderNumber: true, targetId: true, closed: true, nextDay: true },
+    where: { OR: refs }, select: {
+      id: true, target: true, workOrderNumber: true, targetId: true, closed: true, nextDay: true, version: true,
+      entries: { orderBy: { version: 'desc' }, take: 1, select: { communication: true, measures: true, result: true } },
+    },
   }) : []
+  const links = await linkedIssues(records, ctx)
   return slice.map(row => {
     const record = records.find(r => r.workOrderNumber === row.project.id && r.target === row.target && r.targetId === row.id)
-    return { ...row, canFollow: followAccess(ctx, row.project.id).edit,
-      record: record ? { id: record.id, closed: record.closed, nextDay: record.nextDay && dateFieldDay(record.nextDay) } : null }
+    const issue = record && links.get(record.id)
+    const canFollow = row.target !== 'issue' && followAccess(ctx, row.project.id).edit && (!issue || issue.status === 'CLOSED')
+    return { ...row, canFollow, record: record ? {
+      id: record.id, version: record.version, issue, closed: record.closed,
+      previous: canFollow && !record.closed ? followNote(record.entries[0]) : undefined,
+      nextDay: record.nextDay && dateFieldDay(record.nextDay),
+    } : null }
   })
 }

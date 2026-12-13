@@ -1,19 +1,16 @@
 <script setup lang="ts">
-import { FOLLOW_STATE_TEXT } from '#shared/follow-record'
+import { ISSUE_STATUS_TEXT, followIssueLink } from '#shared/follow-record'
 import { FOLLOW_LABEL } from '#shared/board-follow'
 import type { ClientResponse } from '../utils/transport'
 
 type Row = ClientResponse<'/api/board-follow', 'GET'>['rows'][number]
-const props = defineProps<{ row: Row; mobile?: boolean }>()
+const props = defineProps<{ row: Row; today: string; mobile?: boolean }>()
 const route = useRoute()
 const journal = (record: string) => ({ path: route.path, query: { ...route.query, view: 'journal', record, fromWeekly: route.query.view === 'weekly' ? '1' : undefined } })
+const issueLink = (id: string) => followIssueLink(id, props.row.project.id, route.fullPath, props.mobile)
 const destination = computed(() => {
   const { target, project, id } = props.row
-  if (target === 'issue') {
-    return props.mobile
-      ? { path: '/m/issues', query: { tab: 'all', workOrderNumber: project.id, id, returnTo: route.fullPath } }
-      : { path: '/risks', query: { tab: 'issues', id, dept: '0', wo: project.id, returnTo: route.fullPath } }
-  }
+  if (target === 'issue') return issueLink(id)
   return { path: props.mobile ? '/m/plan' : '/plan', query: { wo: project.id, node: target === 'node' ? id : undefined } }
 })
 </script>
@@ -39,10 +36,15 @@ const destination = computed(() => {
     </div>
     <div v-if="row.record || row.canFollow" class="context">
       <NuxtLink v-if="row.record" :to="journal(row.record.id)">
-        {{ row.record.closed ? FOLLOW_STATE_TEXT.closed : FOLLOW_STATE_TEXT.open }} · 查看记录
+        查看备注
         <span v-if="row.record.nextDay"> · 下次 {{ row.record.nextDay }}</span>
       </NuxtLink>
-      <BoardFollowEditor v-else :subject="{ target: row.target, targetId: row.id, workOrderNumber: row.project.id, version: 0 }"
+      <NuxtLink v-if="row.record?.issue" :to="issueLink(row.record.issue.id)">
+        {{ row.record.issue.issueNo }} · {{ ISSUE_STATUS_TEXT[row.record.issue.status] }}
+      </NuxtLink>
+      <BoardFollowEditor v-if="row.canFollow" :key="row.id + ':' + (row.record?.version ?? 0)"
+        :subject="{ target: row.target, targetId: row.id, workOrderNumber: row.project.id, version: row.record?.version ?? 0 }"
+        :closed="row.record?.closed" :previous="row.record?.previous" :next="row.record?.nextDay" :today="today"
         @saved="navigateTo(journal($event))" />
     </div>
   </div>

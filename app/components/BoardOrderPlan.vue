@@ -226,6 +226,7 @@ const blockedChain = computed(() => {
           <div class="title-group">
             <h2>{{ data.workOrder.projectName || wo }}</h2>
             <NuxtLink :to="mobile ? { path: '/m/plan', query: { wo } } : '/wo/' + encodeURIComponent(wo)" class="wo-cap">{{ wo }}</NuxtLink>
+            <NuxtLink :to="{ query: { ...$route?.query, view: 'journal', historyWo: wo } }">跟进记录</NuxtLink>
             <strong v-if="published && data.dateConflicts.length" class="state-pill risk">交期待核实</strong>
             <strong v-else-if="published && isDeliveryLate(data.deliveryDelayDays)" class="state-pill late">预计拖期 {{ data.deliveryDelayDays }} 天</strong>
             <strong v-else class="state-pill" :class="published && data.expectedDelivery ? 'done' : 'none'">{{ published && data.expectedDelivery ? '预计按期' : PLAN_STATUS_TEXT[state] }}</strong>

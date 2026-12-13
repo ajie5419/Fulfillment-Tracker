@@ -62,7 +62,6 @@ const deliveryText = computed(() => query.value.delivery === 'soon' ? DELIVERY_H
       <UiHelpTip label="跟进清单统计说明">只看在做工单。即将到期按计划完成日计算，含今天共 {{ FOLLOW_WINDOW_DAYS }} 个自然日。同一节点可有多个原因，全部清单只列一次，取最高优先级。超期异常按本人可见范围统计。</UiHelpTip>
     </template>
     <template #extra>
-      <NuxtLink :to="{ path: route.path, query: { ...route.query, view: 'journal' } }">跟进台账</NuxtLink>
       <NuxtLink :to="directory">返回目录</NuxtLink>
       <UiRefreshButton @click="mobile ? refresh() : emit('refresh')" />
     </template>
@@ -105,12 +104,12 @@ const deliveryText = computed(() => query.value.delivery === 'soon' ? DELIVERY_H
         <div class="summary">{{ data.today }} · 共 {{ data.total }} 项 · 同一节点只列一次</div>
         <div v-if="mobile" class="mobile-rows">
           <MCard v-for="row in data.rows" :key="row.target + row.id" :tone="FOLLOW_LEVELS[row.priority]?.tone" :label="FOLLOW_LEVELS[row.priority]?.label">
-            <BoardFollowContent :row="row" mobile />
+            <BoardFollowContent :row="row" :today="data.today" mobile />
           </MCard>
         </div>
         <template v-else>
           <UiListItem v-for="row in data.rows" :key="row.target + row.id" :tone="FOLLOW_LEVELS[row.priority]?.tone">
-            <template #title><BoardFollowContent :row="row" /></template>
+            <template #title><BoardFollowContent :row="row" :today="data.today" /></template>
             <template #extra>{{ FOLLOW_LEVELS[row.priority]?.label }}</template>
           </UiListItem>
         </template>
