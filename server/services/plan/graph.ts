@@ -8,10 +8,11 @@ import type { NodeFacts, NodeEstimate } from './estimate-types'
  */
 export function treeOrder<T extends { id: string; parent?: string | null }>(nodes: T[]): T[] {
   const parentOf = parentsOf(nodes)
+  const children = Map.groupBy(nodes, n => parentOf.get(n.id))
   const out: T[] = []
   for (const n of nodes) {
     if (parentOf.get(n.id)) continue
-    out.push(n, ...nodes.filter((c) => parentOf.get(c.id) === n.id))
+    out.push(n, ...(children.get(n.id) ?? []))
   }
   return out
 }
