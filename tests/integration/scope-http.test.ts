@@ -1178,6 +1178,12 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
     expect(board.rows.find((r) => r.workOrderNumber === MINE)).toMatchObject({ hasPlan: true })
     expect(board.rows.find((r) => r.workOrderNumber === MINE)!.planNodes).toHaveLength(11)
     expect(Array.isArray(board.sourceByDept)).toBe(true)
+    const weekly = '/api/board-weekly'
+    expect((await fetch(base + weekly)).status).toBe(401)
+    expect((await get(weekly + '?section=UNKNOWN', pm)).status).toBe(400)
+    const report = await readApiBody(await get(weekly + '?project=' + OTHER, pm))
+    expect(report).toMatchObject({ total: 0, projectRows: [], details: [], coordination: [] })
+    expect(report.projects.map((p: { id: string }) => p.id)).not.toContain(OTHER)
     const follow = '/api/board-follow'
     expect((await fetch(base + follow)).status).toBe(401)
     expect((await get(follow + '?kind=UNKNOWN', pm)).status).toBe(400)

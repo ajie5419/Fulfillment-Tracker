@@ -6,7 +6,7 @@ import type { ClientResponse } from '../utils/transport'
 type Row = ClientResponse<'/api/board-follow', 'GET'>['rows'][number]
 const props = defineProps<{ row: Row; mobile?: boolean }>()
 const route = useRoute()
-const journal = (record: string) => ({ path: route.path, query: { ...route.query, view: 'journal', record } })
+const journal = (record: string) => ({ path: route.path, query: { ...route.query, view: 'journal', record, fromWeekly: route.query.view === 'weekly' ? '1' : undefined } })
 const destination = computed(() => {
   const { target, project, id } = props.row
   if (target === 'issue') {

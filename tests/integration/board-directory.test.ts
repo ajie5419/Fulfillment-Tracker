@@ -1,7 +1,7 @@
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
-import { boardDetailQuery, boardFollowQuery } from '../../shared/board-directory-query'
+import { boardDetailQuery, boardFollowQuery, weeklyQuery } from '../../shared/board-directory-query'
 import { DIRECTORY_PAGE_SIZE } from '../../shared/board-directory'
 import type { RoleContext } from '../../server/services/auth/permissions'
 
@@ -79,6 +79,54 @@ describe.skipIf(!url)('项目总览目录', () => {
     ])
     expect(result.charts.totalTasks).toBe(4)
     expect(result.charts.doneTasks).toBe(1)
+  })
+
+  it('周报以工厂自然周分开统计计划与实绩，延误按可见 W9 周期，先筛选再分页', async () => {
+    const { boardWeekly } = await import('../../server/services/plan/weekly')
+    const wo = nos[109]!
+    const where = { workOrderNumber: wo }
+    const input = [wo, nos[0]!, nos[110]!, nos[111]!]
+    const read = (filters = {}, actor = ctx) => boardWeekly(input, actor, weeklyQuery.parse(filters), now)
+    const before = new Date('2040-04-29T15:59:59Z')
+    const monday = new Date('2040-04-29T16:00:00Z')
+    const ids: string[] = []
+    try {
+      await db.workOrderExt.create({ data: { ...where, projectManagerId: ctx.userId } })
+      await db.workOrderPlan.create({ data: { ...where, status: 'PUBLISHED', publishedAt: before } })
+      const base = { ...where, customDeps: true, dept: 'TECH' as const, startDate: new Date('2040-04-10') }
+      const n = await db.planNode.create({ data: { ...base, seq: 1, name: '跨周补做', planDate: new Date('2040-04-29'), manualDoneAt: now, actualDate: new Date('2040-04-30') } })
+      await db.planNode.createMany({ data: [
+        { ...base, seq: 2, name: '周一', planDate: new Date('2040-04-30'), manualDoneAt: now, actualDate: new Date('2040-05-01') },
+        { ...base, seq: 3, name: '周日', planDate: new Date('2040-05-06'), dept: 'PROJECT' },
+        { ...base, seq: 4, name: '下周一', planDate: new Date('2040-05-07') },
+        { ...base, seq: 5, name: '下周日', planDate: new Date('2040-05-13') },
+        { ...base, seq: 6, name: '下下周', planDate: new Date('2040-05-14') },
+      ] })
+      const alert = { rule: 'W9' as const, level: 'YELLOW' as const, levelAt: monday, refId: n.id, refType: 'planNode' }
+      for (const data of [
+        { ...alert, firstAt: monday, status: 'CLEARED' as const, updatedAt: now },
+        { ...alert, firstAt: before, status: 'CLEARED' as const, updatedAt: monday, refType: 'plan', refId: wo },
+        { ...alert, firstAt: before, status: 'CLEARED' as const, updatedAt: before },
+        { ...alert, firstAt: now, refType: 'planConfirm' },
+      ]) ids.push((await db.alert.create({ data })).id)
+      const all = await read()
+      expect(all.summary).toMatchObject({ projects: 2, total: 7, done: 2, draft: 1, planned: 2, met: 1, completed: 2, next: 2, added: 1, cleared: 2 })
+      expect(all.summary.total).toEqual((await directory(input, ctx, options, now)).charts.totalTasks)
+      expect((await read({ project: wo, section: 'planned', page: 2, pageSize: 1 })).details[0]?.title).toContain('周日')
+      expect((await read({ section: 'completed' })).details.map(d => d.day)).toEqual(['2040-04-30', '2040-05-01'])
+      expect((await read({ section: 'next', manager: ctx.userId })).details.map(d => d.day)).toEqual(['2040-05-07', '2040-05-13'])
+      expect((await read({ dept: 'TECH', mine: '1' })).summary).toMatchObject({ projects: 1, total: 5, planned: 1, cleared: 1 })
+      expect((await read({ section: 'added' })).details[0]).toMatchObject({ node: n.id, day: '2040-04-30' })
+      expect((await read({ section: 'cleared' }, { ...ctx, userId: 'unrelated', pmOf: new Set() })).total).toBe(0)
+      expect((await read({ manager: 'unknown' })).summary.projects).toBe(0)
+      expect((await read({ section: 'coordinate' })).coordination.some(row => row.kinds.includes('UNSPLIT'))).toBe(true)
+      expect((await boardWeekly([], ctx, weeklyQuery.parse({ project: wo }), now))).toMatchObject({ projects: [], managers: [], departments: [], total: 0 })
+    } finally {
+      await db.alert.deleteMany({ where: { id: { in: ids } } })
+      await db.planNode.deleteMany({ where })
+      await db.workOrderPlan.deleteMany({ where })
+      await db.workOrderExt.deleteMany({ where })
+    }
   })
 
   it('跟进清单按对象去重，七天含今天，按责任范围筛异常，筛选和排序先于分页', async () => {
