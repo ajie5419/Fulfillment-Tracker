@@ -10,7 +10,8 @@
  */
 import { prisma } from '../../utils/prisma'
 import { loadOffDays, loadThresholds } from '../alerts/config'
-import { shanghaiDay, shanghaiDayStart } from '../alerts/rules'
+import { reportWeek } from '../../../shared/board-weekly'
+import { shanghaiDayStart } from '../alerts/rules'
 import { judgeIssueOverdue } from './overdue'
 import { BUSINESS_DEPTS, BUSINESS_DEPT_NAME, resolveDeptNames } from '../auth/departments'
 import { loadPlans } from '../plan/plan'
@@ -21,11 +22,7 @@ import { isDeliveryLate, nodeState } from '../../../shared/status'
 
 /** 工厂时区本周一 00:00（周一算一周的第一天） */
 export function weekStart(now: Date): Date {
-  const day = shanghaiDay(now)
-  const dow = new Date(`${day}T00:00:00.000Z`).getUTCDay() // 0 = 周日
-  const back = (dow + 6) % 7
-  const monday = new Date(Date.parse(`${day}T00:00:00.000Z`) - back * 86_400_000).toISOString().slice(0, 10)
-  return new Date(shanghaiDayStart(monday))
+  return new Date(shanghaiDayStart(reportWeek(now).start))
 }
 
 type BoardRow = Awaited<ReturnType<typeof getBoard>>['rows'][number]

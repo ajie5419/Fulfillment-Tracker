@@ -1,3 +1,4 @@
+import { WEEKLY_SECTIONS } from './board-weekly'
 import { FOLLOW_KINDS, FOLLOW_SORTS } from './board-follow'
 import { z } from 'zod'
 import { DELIVERY_FILTERS, DIRECTORY_PAGE_SIZE, DIRECTORY_SEARCH_LIMIT } from './board-directory'
@@ -39,3 +40,11 @@ export const boardFollowQuery = directoryQuery.extend({
   sort: z.enum(FOLLOW_SORTS).default('priority'),
 }).superRefine(safePageOffset)
 export type BoardFollowQuery = z.output<typeof boardFollowQuery>
+
+export const weeklyQuery = directoryQuery.extend({
+  section: z.enum(WEEKLY_SECTIONS).default('projects'),
+  project: identifier.optional(),
+  manager: identifier.optional(),
+  dept: identifier.optional(),
+}).strict().superRefine(safePageOffset)
+export type WeeklyQuery = z.output<typeof weeklyQuery>

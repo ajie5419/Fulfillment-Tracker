@@ -10,7 +10,7 @@ import { BUSINESS_DEPT_NAME, loadDeptIndex, resolveBusinessDept } from '../auth/
 import { loadNames } from '../flow/names'
 import { listIssues } from '../issues/queries'
 import { outlineCodes } from './constants'
-import { boardPlans } from './list'
+import { boardPlans, type BoardFilters } from './list'
 
 interface Option { id: string; name: string }
 interface FollowRow {
@@ -37,7 +37,8 @@ function compare(a: FollowRow, b: FollowRow, sort: BoardFollowQuery['sort']) {
 }
 
 /** 一张工单、一条异常或一个节点各占一行。节点可命中多种原因，按最高优先级排一次。 */
-export async function collectBoardFollow(scope: string[] | undefined, ctx: RoleContext, query: BoardFollowQuery, now = new Date()) {
+export async function collectBoardFollow(scope: string[] | undefined, ctx: RoleContext, query: BoardFilters, now = new Date(),
+  visit?: (item: ReturnType<typeof boardPlans> extends AsyncGenerator<infer T> ? T : never) => void) {
   const today = shanghaiDay(now)
   const end = addDays(today, FOLLOW_WINDOW_DAYS)
   const projects = new Map<string, Option>()
@@ -49,7 +50,9 @@ export async function collectBoardFollow(scope: string[] | undefined, ctx: RoleC
     return item
   }
 
-  for await (const { w, plan, stats } of boardPlans(scope, ctx, query, now)) {
+  for await (const item of boardPlans(scope, ctx, query, now)) {
+    visit?.(item)
+    const { w, plan, stats } = item
     const project = { id: w.workOrderNumber, name: w.projectName?.trim() || w.workOrderNumber }
     // 没有总计划也可能有超期异常，仍须保留工单范围。
     projects.set(project.id, project)
@@ -148,18 +151,22 @@ export async function listBoardFollow(scope: string[] | undefined, ctx: RoleCont
   const { page, pageSize } = query
   const start = (page - 1) * pageSize
   const slice = matched.slice(start, start + pageSize)
+  return {
+    today, page, pageSize, total: matched.length, all: total, counts: Object.fromEntries(counts),
+    rows: await attachFollowRecords(slice, ctx),
+    projects: [...projects.values()], departments: [...departments.values()], owners: [...owners.values()],
+  }
+}
+
+export async function attachFollowRecords(slice: FollowRow[], ctx: RoleContext) {
   const refs = slice.filter(row => followAccess(ctx, row.project.id).read)
     .map(row => ({ workOrderNumber: row.project.id, target: row.target, targetId: row.id }))
   const records = refs.length ? await prisma.boardFollow.findMany({
     where: { OR: refs }, select: { id: true, target: true, workOrderNumber: true, targetId: true, closed: true, nextDay: true },
   }) : []
-  return {
-    today, page, pageSize, total: matched.length, all: total, counts: Object.fromEntries(counts),
-    rows: slice.map(row => {
-      const record = records.find(r => r.workOrderNumber === row.project.id && r.target === row.target && r.targetId === row.id)
-      return { ...row, canFollow: followAccess(ctx, row.project.id).edit,
-        record: record ? { id: record.id, closed: record.closed, nextDay: record.nextDay && dateFieldDay(record.nextDay) } : null }
-    }),
-    projects: [...projects.values()], departments: [...departments.values()], owners: [...owners.values()],
-  }
+  return slice.map(row => {
+    const record = records.find(r => r.workOrderNumber === row.project.id && r.target === row.target && r.targetId === row.id)
+    return { ...row, canFollow: followAccess(ctx, row.project.id).edit,
+      record: record ? { id: record.id, closed: record.closed, nextDay: record.nextDay && dateFieldDay(record.nextDay) } : null }
+  })
 }

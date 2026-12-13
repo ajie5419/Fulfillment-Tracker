@@ -22,7 +22,7 @@ defineExpose({ refresh })
 const pages = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / DIRECTORY_PAGE_SIZE)))
 const link = (patch: Record<string, string | undefined>) => ({ path: route.path, query: { ...route.query, ...patch } })
 const list = computed(() => link({ record: undefined, historyPage: undefined }))
-const follow = computed(() => link({ view: 'follow', record: undefined, historyPage: undefined, journalPage: undefined, journalState: undefined }))
+const follow = computed(() => link({ view: route.query.fromWeekly === '1' ? 'weekly' : 'follow', fromWeekly: undefined, record: undefined, historyPage: undefined, journalPage: undefined, journalState: undefined }))
 function turn(page: number) {
   return router.replace(link({ [query.value.id ? 'historyPage' : 'journalPage']: page > 1 ? String(page) : undefined }))
 }
@@ -36,7 +36,7 @@ const time = new Intl.DateTimeFormat('zh-CN', { timeZone: FACTORY_TZ, dateStyle:
   <UiSectionCard :title="query.id ? '跟进历史' : '跟进台账'" :flat="mobile" padding="tight" class="journal">
     <template #extra>
       <NuxtLink v-if="query.id" :to="list">台账</NuxtLink>
-      <NuxtLink :to="follow">返回清单</NuxtLink>
+      <NuxtLink :to="follow">{{ route.query.fromWeekly === '1' ? '返回周报' : '返回清单' }}</NuxtLink>
       <UiRefreshButton @click="refresh()" />
     </template>
     <div v-if="!query.id" class="controls">

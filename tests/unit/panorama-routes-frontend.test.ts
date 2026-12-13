@@ -38,7 +38,7 @@ describe('全景旧路由及手机总览导航', () => {
   it.each(['orders', 'panorama', 'board'])('手机旧入口 %s 直接进入目录', async view => {
     vi.stubGlobal('useRoute', () => ({ query: { view } }))
     const directory = Vue.defineComponent({ props: { mobile: Boolean }, setup: p => () => Vue.h('p', p.mobile ? '手机工单目录' : '') })
-    const wrapper = render(loadComponent('app/pages/m/board.vue'), { VanNavBar: container, BoardFollowJournal: true, BoardFollowUp: true, BoardOrderDirectory: directory })
+    const wrapper = render(loadComponent('app/pages/m/board.vue'), { VanNavBar: container, BoardWeekly: true, BoardFollowJournal: true, BoardFollowUp: true, BoardOrderDirectory: directory })
     await flushPromises()
     expect(wrapper.text()).toContain('手机工单目录')
     expect(wrapper.text()).not.toMatch(/全盘统计|风险工单/)
@@ -54,7 +54,7 @@ describe('全景旧路由及手机总览导航', () => {
     vi.stubGlobal('useApiFetch', async (url: string) => ({ data: Vue.ref(url === '/api/work-orders' ? [] : { rows: [], summary: {}, sourceByDept: [], syncErrors: [], syncConfigured: false }), refresh: vi.fn(), pending: Vue.ref(false), error: Vue.ref(null) }))
     const segmented = Vue.defineComponent({ props: ['options'], emits: ['change'], setup: (props, { emit }) => () => Vue.h('div', props.options.map((option: any) => Vue.h('button', { onClick: () => emit('change', option.value) }, option.label))) })
     const component = loadComponent('app/pages/board.vue', { '#shared/status': await import('../../shared/status'), '#shared/board-cockpit': await import('../../shared/board-cockpit') })
-    const wrapper = render(component, { ASegmented: segmented, BoardSyncNotice: container, BoardFollowJournal: true, BoardFollowUp: true, BoardOrderDirectory: Vue.defineComponent({ setup: () => () => Vue.h('p', '工单目录') }), BoardCockpit: Vue.defineComponent({ setup: () => () => Vue.h('p', '管理区域') }), UiRefreshButton: container, AButton: container, AResult: container, AEmpty: container, ASwitch: container, ASelect: container, UiStatCard: container, UiColumnChart: container, UiSectionCard: container, WorkOrderCreate: container, UiHelpTip: container })
+    const wrapper = render(component, { ASegmented: segmented, BoardSyncNotice: container, BoardWeekly: true, BoardFollowJournal: true, BoardFollowUp: true, BoardOrderDirectory: Vue.defineComponent({ setup: () => () => Vue.h('p', '工单目录') }), BoardCockpit: Vue.defineComponent({ setup: () => () => Vue.h('p', '管理区域') }), UiRefreshButton: container, AButton: container, AResult: container, AEmpty: container, ASwitch: container, ASelect: container, UiStatCard: container, UiColumnChart: container, UiSectionCard: container, WorkOrderCreate: container, UiHelpTip: container })
     await flushPromises()
     expect(wrapper.text()).not.toMatch(/全盘统计|风险工单|今天盯什么/)
     expect(wrapper.text()).toContain('工单目录')

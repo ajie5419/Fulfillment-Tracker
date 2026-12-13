@@ -112,6 +112,10 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
       <div class="filter-right">
         <small v-if="ready" class="count-text">匹配 {{ data?.total }} / {{ data?.available }} 个项目</small>
         <small v-else-if="error" class="count-text">—</small>
+        <NuxtLink class="follow-link weekly-link" :to="{ path: route.path, query: {
+          ...route.query, view: 'weekly', weekMine: params.mine === '1' ? '1' : undefined,
+          weekQ: params.q || undefined, weekDelivery: params.delivery === 'all' ? undefined : params.delivery,
+        }, hash: route.hash }">项目周报</NuxtLink>
         <NuxtLink class="follow-link" :to="{ path: route.path, query: {
           ...route.query, view: 'follow', followMine: params.mine === '1' ? '1' : undefined,
           followQ: params.q || undefined, followDelivery: params.delivery === 'all' ? undefined : params.delivery,
@@ -201,7 +205,7 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
 .follow-link { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--ft-border); border-radius: 6px; font-size: 13px; color: var(--ft-primary-text); }
 .follow-link:hover { border-color: var(--ft-primary); }
 .mobile .follow-link { min-height: 40px; }
-.filter-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.filter-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .count-text { font-size: 12px; color: var(--ft-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .directory { display: grid; grid-template-columns: clamp(245px, 23%, 345px) minmax(0, 1fr); height: clamp(460px, calc(100dvh - 148px), 860px); border: 1px solid var(--ft-border); border-radius: 12px; overflow: hidden; background: var(--ft-fill); }
