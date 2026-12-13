@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showTodoTransfer, workbenchNavigation } from '#shared/workbench'
 import { DUE_GROUP_TEXT, DUE_GROUP_TONE, dueStats, factoryDay, groupByDue, todoDueDay, todoPrimaryLabel, type DueGroup, type Tone } from '#shared/mobile-todo'
 
 definePageMeta({ layout: 'mobile' })
@@ -27,6 +28,7 @@ type Todo = (typeof todos.value)[number]
 
 /** 安排发出 → 发出登记页（预填该步骤）；安排开工 → 确认后开工；签收 / 确认变更影响 → 手机签收页；可以开工 → 按第一道工序的方式发出或开工 */
 async function open(t: Todo) {
+  if (t.refType === 'issue') return navigateTo({ path: '/m/issues', query: { id: t.refId, tab: 'todo' } })
   if (t.refType === 'drawing') return navigateTo(`/m/drawings?id=${encodeURIComponent(t.refId)}`)
   if (t.link) return navigateTo(t.link)
   // 接收计划节点（10-23）：到手机端"部门计划"接收 / 退回
@@ -90,7 +92,7 @@ const today = factoryDay(new Date())
 const dueOf = (t: Todo) => todoDueDay(t)
 const todoStats = computed(() => dueStats(todos.value, dueOf, today))
 const todoGroups = computed(() => groupByDue(todos.value, dueOf, today))
-const woOf = (t: Todo) => t.step?.workOrderNumber ?? t.release?.workOrderNumber ?? t.plan?.workOrderNumber ?? t.planTask?.workOrderNumber ?? ''
+const woOf = (t: Todo) => t.workOrderNumber ?? t.step?.workOrderNumber ?? t.release?.workOrderNumber ?? t.plan?.workOrderNumber ?? t.planTask?.workOrderNumber ?? ''
 /** 标题去掉开头的"动作："和"工单号 · "（动作、工单号单独显示在上一行） */
 function titleOf(t: Todo) {
   let s = t.title.startsWith(`${t.actionText}：`) ? t.title.slice(t.actionText.length + 1) : t.title
@@ -112,20 +114,21 @@ const LEVEL_TONE = { RED: 'late', YELLOW: 'risk', REMIND: 'primary' } as const
 const LEVEL_ICON = { RED: 'alert', YELLOW: 'warn', REMIND: 'dot' } as const
 
 /** 常用入口（宫格）。外协在途、加工中、发出登记已并进底部"生产"页签（生产管理重设计，10-26），这里不再重复 */
-const entries = computed(() =>
-  [
-    { text: '上报异常', icon: 'warning-o', to: '/m/issue-new', tone: 'late' },
+const SHORTCUT_COLUMNS = 4
+const entries = computed(() => {
+  const overview = { text: '项目总览', icon: 'bar-chart-o', to: '/m/board', tone: 'primary' }
+  const report = { text: '上报异常', icon: 'warning-o', to: '/m/issue-new', tone: 'late' }
+  return [
+    ...(workbenchNavigation(me.value).management ? [overview, report] : [report, overview]),
     // 部门计划（10-23）：有业务部门的人接收、分解本部门的计划节点
     ...(me.value?.menu.includes('deptPlan') ? [{ text: '部门计划', icon: 'orders-o', to: '/m/dept-plan', tone: 'primary' }] : []),
-    { text: '我的异常', icon: 'todo-list-o', to: '/m/issues', tone: 'primary' },
     { text: '到货确认', icon: 'completed-o', to: '/m/arrivals', tone: 'done' },
     { text: '设计任务', icon: 'description', to: '/m/drawings', tone: 'primary' },
     { text: '齐套 / 缺件', icon: 'cluster-o', to: '/m/kitting', tone: 'upstream' },
-    { text: '我的签收', icon: 'certificate', to: '/m/releases', tone: 'primary' },
-  ],
-)
+  ]
+})
 const entriesExpanded = ref(false)
-const visibleEntries = computed(() => (entriesExpanded.value ? entries.value : entries.value.slice(0, 4)))
+const visibleEntries = computed(() => (entriesExpanded.value ? entries.value : entries.value.slice(0, SHORTCUT_COLUMNS)))
 const unreadRedCount = computed(() => (data.value?.items ?? []).filter((i) => !i.readAt && !i.cleared && i.level === 'RED').length)
 const remindersEl = ref<HTMLElement | null>(null)
 function scrollToReminders() {
@@ -136,7 +139,6 @@ function scrollToReminders() {
 <template>
   <div>
     <van-nav-bar title="工作台" right-text="切换账号" @click-right="logout" />
-    <van-cell title="项目总览" label="查看工单进展" icon="bar-chart-o" is-link to="/m/board" />
 
     <!-- 我是谁 + 顶部统计 -->
     <div class="hello">
@@ -163,14 +165,14 @@ function scrollToReminders() {
 
     <!-- 常用入口：默认展示首行 4 个高频入口，避免挤压首屏待办卡片 -->
     <div class="entries">
-      <van-grid :column-num="4" :border="false">
+      <van-grid :column-num="SHORTCUT_COLUMNS" :border="false">
         <van-grid-item v-for="e in visibleEntries" :key="e.to" :to="e.to" :text="e.text">
           <template #icon>
             <span :class="['entry-icon', `tone-${e.tone}`]"><van-icon :name="e.icon" /></span>
           </template>
         </van-grid-item>
       </van-grid>
-      <button v-if="entries.length > 4" type="button" class="entries-toggle" :aria-expanded="entriesExpanded" @click="entriesExpanded = !entriesExpanded">
+      <button v-if="entries.length > SHORTCUT_COLUMNS" type="button" class="entries-toggle" :aria-expanded="entriesExpanded" @click="entriesExpanded = !entriesExpanded">
         {{ entriesExpanded ? '收起常用入口' : `展开全部入口（共 ${entries.length} 项）` }}
       </button>
     </div>
@@ -213,7 +215,7 @@ function scrollToReminders() {
               <span :class="['due', `m-text-${DUE_GROUP_TONE[g.group]}`]">{{ dueText(t, g.group) }}</span>
               <van-tag v-if="t.step?.held" type="warning" class="held">等变更</van-tag>
               <span class="m-spacer" />
-              <van-button v-if="t.refType !== 'drawing' && t.action !== 'SIGN_RELEASE' && t.action !== 'PURCHASE_PLAN_ISSUED'" size="small" plain @click.stop="transferring = t">转交</van-button>
+              <van-button v-if="showTodoTransfer(t)" size="small" plain @click.stop="transferring = t">转交</van-button>
               <van-button v-if="todoPrimaryLabel(t)" size="small" type="primary" @click.stop="open(t)">{{ todoPrimaryLabel(t) }}</van-button>
             </div>
           </MCard>

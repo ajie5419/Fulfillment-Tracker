@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import * as Vue from 'vue'
+import * as workbench from '../../shared/workbench'
 import * as panorama from '../../shared/panorama'
 import { loadComponent } from '../helpers/vue-component'
 
@@ -61,6 +62,8 @@ describe('全景旧路由及手机总览导航', () => {
   })
 
   it('手机异常下钻、切页签、打开抽屉均保留工单和返回条件，scope 仍交由原接口', async () => {
+    const me = Vue.ref({ pmOf: [] as string[] })
+    vi.stubGlobal('useMe', async () => ({ data: me }))
     const route = Vue.reactive({ query: { tab: 'all', workOrderNumber: 'WO-01', returnTo: '/m/board?view=orders&metric=abnormal', id: undefined as string | undefined } })
     const replace = vi.fn(async (location: any) => { Object.assign(route.query, location.query) })
     let requestQuery: Vue.ComputedRef<any> | undefined
@@ -74,7 +77,7 @@ describe('全景旧路由及手机总览导航', () => {
     })
     vi.stubGlobal('useAsyncData', async () => ({ data: Vue.ref(null), pending: Vue.ref(false), error: Vue.ref(null), refresh: vi.fn() }))
     const tabs = Vue.defineComponent({ emits: ['update:active'], setup: (_, { emit, slots }) => () => Vue.h('div', [Vue.h('button', { onClick: () => emit('update:active', 'responsible') }, '我负责'), slots.default?.()]) })
-    const wrapper = render(loadComponent('app/pages/m/issues.vue', { '#shared/mobile-todo': {} }), { VanNavBar: container, VanButton: container, VanTabs: tabs, VanTab: container, VanCell: container, VanEmpty: container, VanPopup: container, VanDialog: container, VanField: container })
+    const wrapper = render(loadComponent('app/pages/m/issues.vue', { '#shared/workbench': workbench, '#shared/mobile-todo': {} }), { VanNavBar: container, VanButton: container, VanTabs: tabs, VanTab: container, VanCell: container, VanEmpty: container, VanPopup: container, VanDialog: container, VanField: container })
     await flushPromises()
     expect(requestQuery!.value).toEqual({ mine: undefined, status: 'UNCLOSED', dept: '0', workOrderNumber: 'WO-01' })
     await wrapper.find('button').trigger('click')
@@ -85,6 +88,10 @@ describe('全景旧路由及手机总览导航', () => {
     route.query.id = 'issue-2'
     await flushPromises()
     expect(requestQuery!.value.workOrderNumber).toBe('WO-02')
+    Reflect.deleteProperty(route.query, 'tab')
+    expect(requestQuery!.value.mine).toBe('todo')
+    me.value.pmOf.push('WO-02')
+    expect(requestQuery!.value.mine).toBeUndefined()
     expect(replace).toHaveBeenLastCalledWith({ query: expect.objectContaining({ workOrderNumber: 'WO-02', id: 'issue-2', returnTo: route.query.returnTo }) })
   })
 })

@@ -1,5 +1,5 @@
 import { computed, type Ref } from 'vue'
-import { groupByBucket, type WorkBucket } from '#shared/workbench'
+import { showTodoTransfer, groupByBucket, type WorkBucket } from '#shared/workbench'
 import { todoActionText } from '#shared/todo-actions'
 import type { useTodos } from './useFlow'
 import type { ReminderItem, useReminders } from './useReminders'
@@ -45,7 +45,7 @@ export function todoLink(t: WorkbenchTodo): string | null {
 
 /** Direct links already open details; avoid a second menu with the same destination. */
 export function hasTodoMenu(t: WorkbenchTodo): boolean {
-  return (t.refType !== 'drawing' && t.refType !== 'issue' && t.action !== 'SIGN_RELEASE' && t.action !== 'PURCHASE_PLAN_ISSUED')
+  return showTodoTransfer(t)
     || (!!todoLink(t) && !t.link && !t.release && !t.plan)
 }
 

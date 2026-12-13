@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { workbenchNavigation } from '#shared/workbench'
 import { toneOfVant } from '#shared/mobile-todo'
 
 /**
@@ -9,8 +10,10 @@ definePageMeta({ layout: 'mobile' })
 const route = useRoute()
 const router = useRouter()
 
+const { data: me } = await useMe()
+const navigation = computed(() => workbenchNavigation(me.value))
 const tab = computed({
-  get: () => ['all', 'todo', 'responsible', 'reported'].includes(String(route.query.tab)) ? String(route.query.tab) : 'todo',
+  get: () => ['all', 'todo', 'responsible', 'reported'].includes(String(route.query.tab)) ? String(route.query.tab) : navigation.value.issueTab,
   set: value => { void router.replace({ query: { ...route.query, tab: value } }) },
 })
 const workOrderNumber = computed(() => typeof route.query.workOrderNumber === 'string' ? route.query.workOrderNumber : undefined)
@@ -87,7 +90,7 @@ const logText = (l: Detail['logs'][number]) =>
 
 <template>
   <div>
-    <van-nav-bar title="我的异常">
+    <van-nav-bar :title="navigation.issueLabel">
       <template #right>
         <van-button size="small" type="danger" round icon="plus" @click="navigateTo('/m/issue-new')">上报</van-button>
       </template>

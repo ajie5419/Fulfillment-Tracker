@@ -97,6 +97,8 @@ async function openDom() {
     })], stubs: {
       ...Object.fromEntries(['UiPageHero', 'UiSectionCard', 'UiListItem', 'UiStatusTag', 'ASpin', 'AResult', 'AEmpty', 'AAlert'].map(k => [k, box])),
       ...Object.fromEntries(['UiFilterChips', 'UiRefreshButton', 'UiAlertMark', 'WoLink', 'NuxtLink', 'ASelect', 'ADropdown', 'AMenu', 'AMenuItem', 'AModal', 'SendStepModal', 'FinishStepModal', 'ReleaseDrawer'].map(k => [k, true])),
+      IssueReportModal: { name: 'IssueReportModal', props: ['workOrderNumber'], template: '<div />' },
+      IssueDrawer: { name: 'IssueDrawer', props: ['id'], template: '<div />' },
       ASegmented: segment,
       ASwitch: Vue.defineComponent({
         props: ['checked'], emits: ['change'],
@@ -110,6 +112,29 @@ async function openDom() {
 }
 
 describe('workbench rendered states', () => {
+  it('工作台上报带入工单，直接处理已有异常并刷新待办和提醒', async () => {
+    route.query.wo = 'WO1'
+    state.todos = [todo({ workOrderNumber: 'WO1', refType: 'issue', refId: 'existing', action: 'RESOLVE_ISSUE', actionText: '处理异常', link: '/risks?id=existing' })]
+    const wrapper = await openDom()
+    const click = (label: string) => wrapper.findAll('button').find(b => b.text() === label)!.trigger('click')
+    await click('上报异常')
+    const report = wrapper.getComponent({ name: 'IssueReportModal' })
+    expect(report.props('workOrderNumber')).toBe('WO1')
+    report.vm.$emit('done', { id: 'new' })
+    await flushPromises()
+    const drawer = () => wrapper.getComponent({ name: 'IssueDrawer' })
+    expect(drawer().props('id')).toBe('new')
+    drawer().vm.$emit('close')
+    await Vue.nextTick()
+    await click('处理异常')
+    expect(drawer().props('id')).toBe('existing')
+    drawer().vm.$emit('changed')
+    await flushPromises()
+    expect(reminderCalls).toEqual(['refreshTodos', 'refreshReminders', 'refreshTodos', 'refreshReminders'])
+    expect(nav).toEqual([])
+    wrapper.unmount()
+  })
+
   it('puts actionable tasks first and omits daily summaries even when the response includes one', async () => {
     const wrapper = await openDom()
     expect(wrapper.text()).toContain('开工零件A')

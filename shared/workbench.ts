@@ -5,6 +5,28 @@
  * 前端用 #shared/workbench，服务端用相对路径引用。
  */
 
+import { PURCHASE_PLAN_ISSUED, SIGN_RELEASE } from './todo-actions'
+
+/** 异常由详情页改派，设计、签收和采购计划也不走普通待办转交。 */
+export function showTodoTransfer(todo: { refType: string; action: string }) {
+  return todo.refType !== 'drawing' && todo.refType !== 'issue'
+    && todo.action !== SIGN_RELEASE && todo.action !== PURCHASE_PLAN_ISSUED
+}
+
+/** 工作入口只决定展示顺序和初始视图，实际可见范围和操作权限由接口判定。 */
+export function workbenchNavigation(me?: {
+  can?: { overview: boolean }
+  pmOf?: readonly string[]
+  deptHeadOf?: readonly string[]
+} | null) {
+  const management = Boolean(me?.can?.overview || me?.pmOf?.length || me?.deptHeadOf?.length)
+  return {
+    management,
+    issueLabel: management ? '异常管理' : '我的异常',
+    issueTab: management ? 'all' : 'todo',
+  } as const
+}
+
 // ───────────── 工作台：按截止日分组 ─────────────
 
 /** NO_DUE = 未定截止日（服务端建待办时多数不写截止日，单独一组，不硬归到"以后"） */

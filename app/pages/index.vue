@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { WORK_BUCKET_TEXT, factoryTimeText } from '#shared/workbench'
+import { showTodoTransfer, WORK_BUCKET_TEXT, factoryTimeText } from '#shared/workbench'
 import { ALERT_LEVEL_TEXT } from '#shared/alert-rules'
 import { todoLink, hasTodoMenu, toneIcon, type Card, type WorkbenchFilter } from '../composables/useWorkbenchFeed'
 import { buildNotificationGroups, type NotificationGroup } from '../utils/notification-inbox'
@@ -36,6 +36,13 @@ function onCardClick(c: Card) {
 
 // ───── 通知紧凑列表（同源升级去重 + 多人未签收聚合 + 一眼抓重点） ─────
 const hideCleared = ref(false)
+const reporting = ref(false)
+const issueId = ref<string | null>(null)
+function onReported(issue: { id: string }) {
+  reporting.value = false
+  issueId.value = issue.id
+  return afterTodo()
+}
 const notificationGroups = computed(() => {
   const all = buildNotificationGroups(cards.value)
   // 默认「只看未读」视图自动过滤已消除的旧预警；历史视图按开关控制
@@ -61,6 +68,7 @@ async function openGroup(g: NotificationGroup) {
     <UiSectionCard icon="inbox" padding="none" :title="isNotifications ? '通知' : '我的待办'" tray>
       <template #extra>
         <a-button v-if="isNotifications && !pending && !remindersError && counts.unread > 0" size="small" @click="readAll">全部标为已读</a-button>
+        <a-button v-if="!isNotifications" class="ft-btn-ink" type="primary" size="small" @click="reporting = true">上报异常</a-button>
         <UiRefreshButton :loading="loading" @click="retryLoad" />
       </template>
       <div class="controls">
@@ -153,6 +161,7 @@ async function openGroup(g: NotificationGroup) {
                     <span class="due" :class="{ late: c.bucket === 'OVERDUE' }">{{ c.dueDay ? `${c.bucket === 'OVERDUE' ? '逾期 · ' : '截止 '}${c.dueDay}` : '未定截止日' }}</span>
                     <div v-if="c.todo" class="ops">
                       <a-button v-if="c.todo.action === 'CONFIRM_TECH_AGREEMENT' && c.todo.purchaseTech" size="small" type="primary" class="ft-btn-ink" @click="confirmPurchaseTech(c.todo)">确认技术协议</a-button>
+                      <a-button v-else-if="c.todo.refType === 'issue'" size="small" @click="issueId = c.todo.refId">{{ c.todo.actionText }}</a-button>
                       <a-button v-else-if="c.todo.link" size="small" @click="navigateTo(c.todo.link)">去处理</a-button>
                       <a-button v-else-if="c.todo.action === 'ARRANGE_SEND' && c.todo.step" size="small" @click="openSend(c.todo)">登记发出</a-button>
                       <a-button v-else-if="c.todo.action === 'ARRANGE_START' && c.todo.step" size="small" @click="start(c.todo)">开工</a-button>
@@ -170,7 +179,7 @@ async function openGroup(g: NotificationGroup) {
                           <a-menu>
                             <a-menu-item v-if="todoLink(c.todo)" key="view" @click="navigateTo(todoLink(c.todo) ?? '/')">查看详情</a-menu-item>
                             <a-menu-item v-if="c.todo.step && (c.todo.action === 'ARRANGE_START' || (c.todo.action === 'READY_TO_START' && c.todo.step.status === 'PENDING' && c.todo.step.mode !== 'EXTERNAL_OUTSOURCE'))" key="finish" @click="finish(c.todo)">登记完工</a-menu-item>
-                            <a-menu-item v-if="c.todo.refType !== 'drawing' && c.todo.refType !== 'issue' && c.todo.action !== 'SIGN_RELEASE' && c.todo.action !== 'PURCHASE_PLAN_ISSUED'" key="transfer" @click="transferring = c.todo">转交</a-menu-item>
+                            <a-menu-item v-if="showTodoTransfer(c.todo)" key="transfer" @click="transferring = c.todo">转交</a-menu-item>
                           </a-menu>
                         </template>
                       </a-dropdown>
@@ -183,6 +192,8 @@ async function openGroup(g: NotificationGroup) {
         </template>
       </a-spin>
     </UiSectionCard>
+    <IssueReportModal v-if="reporting" :open="reporting" :work-order-number="selectedWo" @close="reporting = false" @done="onReported" />
+    <IssueDrawer v-if="issueId" :id="issueId" @close="issueId = null" @changed="afterTodo()" />
     <SendStepModal :step="sending" @close="sending = null" @done="sending = null; afterTodo()" />
     <FinishStepModal :step="finishing" @close="finishing = null" @done="finishing = null; afterTodo()" />
     <ReleaseDrawer :id="releaseId" @close="releaseId = null" @changed="afterTodo()" />
