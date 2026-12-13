@@ -20,6 +20,7 @@
     "db:deploy": "prisma migrate deploy",
     "cert:local": "node scripts/local-cert.mjs",
     "test:integration": "vitest run tests/integration",
+    "test:trial": "vitest run --config vitest.trial.config.ts",
     "test:kiri": "node scripts/test-kiri.mjs"
   },
   "dependencies": {

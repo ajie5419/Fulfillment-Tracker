@@ -11,6 +11,9 @@ export function calculatePlans(sources: PlanSources): Map<string, PlanData> {
   const { nodes, deps, workOrders, plans, wos, today } = sources
   const tasks = projectPlanTasks(sources)
   const woOfNode = new Map(nodes.map((n) => [n.id, n.workOrderNumber]))
+  const nodesByOrder = Map.groupBy(nodes, n => n.workOrderNumber)
+  const tasksByOrder = Map.groupBy(tasks, t => woOfNode.get(t.nodeId))
+  const tasksByNode = Map.groupBy(tasks, t => t.nodeId)
   const predsOf = new Map<string, string[]>()
   for (const d of deps) predsOf.set(d.nodeId, [...(predsOf.get(d.nodeId) ?? []), d.predId])
   for (const t of tasks) if (t.kind === 'step') t.link = `/parts?wo=${encodeURIComponent(woOfNode.get(t.nodeId) ?? '')}`
@@ -20,8 +23,8 @@ export function calculatePlans(sources: PlanSources): Map<string, PlanData> {
   const out = new Map<string, PlanData>()
   for (const wo of wos) {
     // 按层级排：一级节点按顺序号，子节点紧跟在上级后面
-    const mine = treeOrder(nodes.filter((n) => n.workOrderNumber === wo).map((n) => ({ id: n.id, parent: n.parentId, n }))).map((x) => x.n)
-    const myTasks = tasks.filter((t) => woOfNode.get(t.nodeId) === wo)
+    const mine = treeOrder((nodesByOrder.get(wo) ?? []).map((n) => ({ id: n.id, parent: n.parentId, n }))).map((x) => x.n)
+    const myTasks = tasksByOrder.get(wo) ?? []
     const facts: NodeFacts[] = mine.map((n) => ({
       id: n.id,
       name: n.name,
@@ -30,7 +33,7 @@ export function calculatePlans(sources: PlanSources): Map<string, PlanData> {
       preds: n.customDeps ? (predsOf.get(n.id) ?? []) : null,
       parent: n.parentId,
       manualDoneDay: n.manualDoneAt && n.actualDate ? day(n.actualDate) : null,
-      tasks: myTasks.filter((t) => t.nodeId === n.id).map((t) => t.facts),
+      tasks: (tasksByNode.get(n.id) ?? []).map((t) => t.facts),
     }))
     const deliveryDay = delivery.get(wo) ?? null
     const lastTop = mine.filter((n) => !n.parentId).at(-1)

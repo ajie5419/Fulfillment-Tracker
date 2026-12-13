@@ -109,6 +109,12 @@ export async function boardWeekly(scope: string[] | undefined, ctx: RoleContext,
     }
   })
 
+  // 保持部门选项覆盖整个目录，未参与预测的工单只需查询部门编码。
+  if (projects.size > stats.size) {
+    const other = [...projects.keys()].filter(wo => !stats.has(wo))
+    const groups = await prisma.planNode.groupBy({ by: ['dept'], where: { workOrderNumber: { in: other } } })
+    for (const { dept } of groups) departments.set(dept, BUSINESS_DEPT_NAME[dept])
+  }
   const exts = projects.size ? await prisma.workOrderExt.findMany({
     where: { workOrderNumber: { in: [...projects.keys()] } }, select: { workOrderNumber: true, projectManagerId: true },
   }) : []

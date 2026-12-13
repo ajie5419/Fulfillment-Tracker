@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@prisma/client'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
 import { boardDetailQuery, boardFollowQuery, weeklyQuery } from '../../shared/board-directory-query'
 import { DIRECTORY_PAGE_SIZE } from '../../shared/board-directory'
@@ -79,6 +79,48 @@ describe.skipIf(!url)('项目总览目录', () => {
     ])
     expect(result.charts.totalTasks).toBe(4)
     expect(result.charts.doneTasks).toBe(1)
+  })
+
+  it('项目筛选只预测选中工单，保留完整候选；权限、目录条件和交期风险不能被项目参数绕过', async () => {
+    const { boardWeekly } = await import('../../server/services/plan/weekly')
+    const { listBoardFollow } = await import('../../server/services/plan/board-follow')
+    const plan = await import('../../server/services/plan/plan')
+    const project = nos[108]!
+    const manager = 'trial-manager'
+    const read = (filters: Record<string, unknown>) => boardWeekly(scope, ctx, weeklyQuery.parse(filters), now)
+    const forecast = vi.spyOn(plan, 'loadPlans')
+    const loaded = () => forecast.mock.calls.flatMap(([filter]) => filter.workOrderNumbers ?? [])
+    try {
+      await db.workOrderExt.create({ data: { workOrderNumber: project, projectManagerId: manager } })
+      const report = await read({ manager })
+      expect(loaded()).toEqual([project])
+      expect(report.projects).toHaveLength(110)
+      expect(report.projectRows.map(p => p.wo)).toEqual([project])
+      expect(report.summary).toMatchObject({ projects: 1, total: 3, done: 1 })
+      forecast.mockClear()
+      const single = await read({ project: nos[0] })
+      expect(loaded()).toEqual([nos[0]])
+      expect(single.departments.map(d => d.id)).toContain('PURCHASE')
+      expect(single.managers.map(m => m.id)).toContain(manager)
+      forecast.mockClear()
+      const follow = await listBoardFollow(scope, ctx, boardFollowQuery.parse({ project }), now)
+      expect(loaded()).toEqual([project])
+      expect(follow.projects).toHaveLength(110)
+      expect(follow.rows.every(r => r.project.id === project)).toBe(true)
+      forecast.mockClear()
+      for (const filters of [{ project: nos[112] }, { project, q: '不存在' }, { project, mine: '1' },
+        { project: nos[0], manager }, { project, delivery: 'soon' }]) {
+        expect((await read(filters)).summary.projects).toBe(0)
+      }
+      expect(loaded()).toEqual([])
+      const late = await read({ project: nos[0], delivery: 'late' })
+      expect(late.projects.map(p => p.id)).toEqual([nos[107], project])
+      expect(late.total).toBe(0)
+      expect((await read({ project, delivery: 'risk' })).summary.projects).toBe(1)
+    } finally {
+      forecast.mockRestore()
+      await db.workOrderExt.deleteMany({ where: { workOrderNumber: project } })
+    }
   })
 
   it('周报以工厂自然周分开统计计划与实绩，延误按可见 W9 周期，先筛选再分页', async () => {

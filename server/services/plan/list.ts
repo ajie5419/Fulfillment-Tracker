@@ -107,8 +107,7 @@ function activeScope(scope: string[] | undefined) {
   return { ...ACTIVE_WO_WHERE, ...(scope && { workOrderNumber: { in: scope } }) }
 }
 
-/** 图表和明细共用可见范围、筛选、预测时点和稳定顺序，明细不能从目录当前页截取。 */
-export async function* boardPlans(scope: string[] | undefined, ctx: RoleContext, options: BoardFilters, now: Date, project?: string) {
+function boardRange(scope: string[] | undefined, ctx: RoleContext, options: BoardFilters, now: Date, project?: string) {
   const { q, delivery } = options
   const today = shanghaiDay(now)
   const until = addDays(today, DELIVERY_HORIZON_DAYS)
@@ -121,11 +120,29 @@ export async function* boardPlans(scope: string[] | undefined, ctx: RoleContext,
       ...(delivery === 'soon' ? [{ deliveryDate: { gte: parseDay(today), lt: parseDay(addDays(until, 1)) } }] : []),
     ],
   }
+  return { where, today, until }
+}
+
+const boardOrder = [{ deliveryDate: 'asc' }, { workOrderNumber: 'asc' }] satisfies Prisma.QmsWorkOrderOrderByWithRelationInput[]
+
+/** 仅当目录成员不依赖预测结果时，先取轻量候选，供周报与跟进清单缩小预测范围。 */
+export async function boardCandidates(scope: string[] | undefined, ctx: RoleContext, options: BoardFilters, now: Date) {
+  if (options.delivery === 'late' || options.delivery === 'risk') return null
+  return prisma.qmsWorkOrder.findMany({
+    where: boardRange(scope, ctx, options, now).where,
+    orderBy: boardOrder, select: { workOrderNumber: true, projectName: true },
+  })
+}
+
+/** 图表和明细共用可见范围、筛选、预测时点和稳定顺序，明细不能从目录当前页截取。 */
+export async function* boardPlans(scope: string[] | undefined, ctx: RoleContext, options: BoardFilters, now: Date, project?: string) {
+  const { delivery } = options
+  const { where, today, until } = boardRange(scope, ctx, options, now, project)
   // Forecasts and chart aggregations depend on the full filtered work-order set; stream in bounded batches.
   for (let skip = 0; ; skip += MAX_PAGE_SIZE) {
     const batch = await prisma.qmsWorkOrder.findMany({
       where,
-      orderBy: [{ deliveryDate: 'asc' }, { workOrderNumber: 'asc' }],
+      orderBy: boardOrder,
       skip,
       take: MAX_PAGE_SIZE,
       select: { workOrderNumber: true, projectName: true, customerName: true, deliveryDate: true },

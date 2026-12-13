@@ -10,7 +10,7 @@ import { BUSINESS_DEPT_NAME, loadDeptIndex, resolveBusinessDept } from '../auth/
 import { loadNames } from '../flow/names'
 import { listIssues } from '../issues/queries'
 import { outlineCodes } from './constants'
-import { boardPlans, type BoardFilters } from './list'
+import { boardCandidates, boardPlans, type BoardFilters } from './list'
 
 interface Option { id: string; name: string }
 interface FollowRow {
@@ -37,11 +37,26 @@ function compare(a: FollowRow, b: FollowRow, sort: BoardFollowQuery['sort']) {
 }
 
 /** 一张工单、一条异常或一个节点各占一行。节点可命中多种原因，按最高优先级排一次。 */
-export async function collectBoardFollow(scope: string[] | undefined, ctx: RoleContext, query: BoardFilters, now = new Date(),
+export async function collectBoardFollow(scope: string[] | undefined, ctx: RoleContext, query: BoardFilters & { project?: string; manager?: string }, now = new Date(),
   visit?: (item: ReturnType<typeof boardPlans> extends AsyncGenerator<infer T> ? T : never) => void) {
   const today = shanghaiDay(now)
   const end = addDays(today, FOLLOW_WINDOW_DAYS)
   const projects = new Map<string, Option>()
+  const candidates = query.project || query.manager ? await boardCandidates(scope, ctx, query, now) : null
+  let selected = scope
+  if (candidates) {
+    for (const w of candidates) {
+      const id = w.workOrderNumber
+      projects.set(id, { id, name: w.projectName?.trim() || id })
+    }
+    selected = [...projects.keys()].filter(id => !query.project || id === query.project)
+    if (query.manager && selected.length) {
+      const assignments = await prisma.workOrderExt.findMany({
+        where: { workOrderNumber: { in: selected }, projectManagerId: query.manager }, select: { workOrderNumber: true },
+      })
+      selected = assignments.map(row => row.workOrderNumber)
+    }
+  }
   const rows: FollowRow[] = []
   const late: FollowRow[] = []
   function add(row: Omit<FollowRow, 'priority'>) {
@@ -50,7 +65,7 @@ export async function collectBoardFollow(scope: string[] | undefined, ctx: RoleC
     return item
   }
 
-  for await (const item of boardPlans(scope, ctx, query, now)) {
+  for await (const item of boardPlans(selected, ctx, query, now)) {
     visit?.(item)
     const { w, plan, stats } = item
     const project = { id: w.workOrderNumber, name: w.projectName?.trim() || w.workOrderNumber }
@@ -94,8 +109,10 @@ export async function collectBoardFollow(scope: string[] | undefined, ctx: RoleC
     }
   }
 
+  // 周报还需未选项目的异常责任部门作筛选项。跟进清单的部门和负责人只依赖已选项目。
+  const issueScope = !visit && query.project ? (projects.has(query.project) ? [query.project] : []) : [...projects.keys()]
   const [issues, managers] = await Promise.all([
-    projects.size ? listIssues({ visibleWorkOrders: [...projects.keys()], status: 'UNCLOSED', overdue: true }, ctx, now) : [],
+    issueScope.length ? listIssues({ visibleWorkOrders: issueScope, status: 'UNCLOSED', overdue: true }, ctx, now) : [],
     late.length ? prisma.workOrderExt.findMany({
       where: { workOrderNumber: { in: late.map(r => r.id) } }, select: { workOrderNumber: true, projectManagerId: true },
     }) : [],
