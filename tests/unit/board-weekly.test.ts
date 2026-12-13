@@ -24,7 +24,7 @@ it('上海周一零点跨年切换，列表拒绝未知分类与非法页码', (
 
 it.each([false, true])('周报继承筛选，切换明细重置页码，异常可重试，手机端 %s', async mobile => {
   const route = reactive({ path: mobile ? '/m/board' : '/board', hash: '', query: {
-    view: 'weekly', p: '4', weekPage: '2', weekProject: 'WO', weekManager: 'pm', weekDept: 'TECH', weekQ: '气缸', weekMine: '1',
+    view: 'weekly', p: '4', weekPage: '2', weekProject: 'WO', weekManager: 'pm', weekDept: 'TECH', weekQ: '气缸', weekMine: '1', weekDelivery: 'late',
   } })
   const replace = vi.fn()
   const refresh = vi.fn()
@@ -33,7 +33,7 @@ it.each([false, true])('周报继承筛选，切换明细重置页码，异常�
   const data = ref({
     page: 2, total: 18, section: 'projects', week: weekly.reportWeek(new Date()),
     summary: { projects: 18, percent: 45, total: 20, done: 9, planned: 3, met: 1, draft: 0 },
-    projectRows: [], coordination: [], details: [], projects: [], managers: [], departments: [],
+    projectRows: [], coordination: [], details: [], projects: [], managers: [{ id: 'pm', name: '王工' }], departments: [{ id: 'TECH', name: '技术' }],
   })
   const fetch = vi.fn((_url: string, _opts: { query: { value: unknown } }) => ({ data, status, error, refresh }))
   for (const [key, value] of Object.entries({ computed, watch, useRoute: () => route, useRouter: () => ({ replace }), useApiFetch: fetch })) vi.stubGlobal(key, value)
@@ -44,10 +44,25 @@ it.each([false, true])('周报继承筛选，切换明细重置页码，异常�
     UiSectionCard: { template: '<section><slot name="extra" /><slot /></section>' },
     UiStatCard: { props: ['label', 'value'], template: '<button>{{label}} {{value}}</button>' },
     NuxtLink: { props: ['to'], template: '<a :href="JSON.stringify(to)"><slot /></a>' },
+    UiFilterButton: { props: ['count'], template: '<aside><button @click="$emit(\'clear\')">{{ count }}</button><slot /></aside>' },
+    UiFilterChips: loadComponent('app/components/ui/FilterChips.vue'),
+    AButton: { template: '<button><slot /></button>' },
     UiRefreshButton: true, UiHelpTip: true, BoardFollowContent: true,
   } } })
   expect(fetch.mock.calls[0]?.[1].query.value).toMatchObject({ q: '气缸', project: 'WO', manager: 'pm', dept: 'TECH', page: 2, mine: '1' })
   expect(wrapper.text()).toContain('整体完成率 45%')
+  expect(wrapper.findAll('.ft-toolbar > select')).toHaveLength(1)
+  expect(wrapper.findAll('aside .ft-filter-row select')).toHaveLength(2)
+  expect(wrapper.get('aside button').text()).toBe('6')
+  expect(wrapper.findAll('.ft-chips .chip')).toHaveLength(6)
+  await wrapper.get('[aria-label="去掉条件：项目经理 · 王工"]').trigger('click')
+  expect(replace).toHaveBeenLastCalledWith({ query: { ...route.query, weekPage: undefined, weekManager: undefined }, hash: '' })
+  await wrapper.get('aside select[aria-label="责任部门"]').setValue('')
+  expect(replace).toHaveBeenLastCalledWith({ query: { ...route.query, weekPage: undefined, weekDept: undefined }, hash: '' })
+  for (const selector of ['aside button', '.ft-chips > button']) {
+    await wrapper.get(selector).trigger('click')
+    expect(replace).toHaveBeenLastCalledWith({ query: { view: 'weekly', p: '4' }, hash: '' })
+  }
   expect(JSON.parse(wrapper.get('a').attributes('href') ?? '').query).toEqual({ p: '4' })
   await wrapper.findAll('.stats button').find(b => b.text().includes('本周计划'))?.trigger('click')
   expect(replace).toHaveBeenCalledWith({ query: { ...route.query, weekPage: undefined, weekSection: 'planned' }, hash: '' })

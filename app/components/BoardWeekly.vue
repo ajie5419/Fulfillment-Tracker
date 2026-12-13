@@ -49,6 +49,20 @@ watch([ready, pages], () => {
 }, { immediate: true })
 const deliveryText = computed(() => query.value.delivery === 'soon' ? DELIVERY_HORIZON_DAYS + ' 天内交付'
   : query.value.delivery === 'late' ? FOLLOW_LABEL.LATE : '计划风险')
+const activeChips = computed(() => {
+  const { project, manager, dept, q, delivery, mine } = query.value
+  const chips: { key: string; text: string; clear: () => void }[] = []
+  function add(key: string, text: string) {
+    chips.push({ key, text, clear: () => change({ [key]: undefined }) })
+  }
+  if (project) add('weekProject', '项目 · ' + project)
+  if (manager) add('weekManager', '项目经理 · ' + (data.value?.managers.find(m => m.id === manager)?.name ?? manager))
+  if (dept) add('weekDept', '责任部门 · ' + (data.value?.departments.find(d => d.id === dept)?.name ?? dept))
+  if (q) add('weekQ', '搜索 · ' + q)
+  if (delivery !== 'all') add('weekDelivery', deliveryText.value)
+  if (mine === '1') add('weekMine', '我负责的')
+  return chips
+})
 const eventList = computed(() => query.value.section === 'added' || query.value.section === 'cleared')
 </script>
 
@@ -64,27 +78,29 @@ const eventList = computed(() => query.value.section === 'added' || query.value.
         <UiRefreshButton @click="mobile ? refresh() : emit('refresh')" />
       </template>
       <div v-if="ready && data" class="period">{{ data.week.start }} 至 {{ data.week.end }} · 截至 {{ data.week.today }}</div>
-      <div class="filters">
+      <div class="ft-toolbar">
         <select aria-label="项目" :value="query.project ?? ''" @change="select('weekProject', $event)">
           <option value="">全部项目</option>
           <option v-for="p in data?.projects" :key="p.id" :value="p.id">{{ p.name }} · {{ p.id }}</option>
         </select>
-        <select aria-label="项目经理" :value="query.manager ?? ''" @change="select('weekManager', $event)">
-          <option value="">全部项目经理</option>
-          <option v-for="m in data?.managers" :key="m.id" :value="m.id">{{ m.name }}</option>
-        </select>
-        <select aria-label="责任部门" :value="query.dept ?? ''" @change="select('weekDept', $event)">
-          <option value="">全部部门</option>
-          <option v-for="d in data?.departments" :key="d.id" :value="d.id">{{ d.name }}</option>
-        </select>
-        <button type="button" @click="change(reset)">重置筛选</button>
+        <UiFilterButton :count="activeChips.length" @clear="change(reset)">
+          <label class="ft-filter-row">
+            <span>项目经理</span>
+            <select aria-label="项目经理" :value="query.manager ?? ''" @change="select('weekManager', $event)">
+              <option value="">全部项目经理</option>
+              <option v-for="m in data?.managers" :key="m.id" :value="m.id">{{ m.name }}</option>
+            </select>
+          </label>
+          <label class="ft-filter-row">
+            <span>责任部门</span>
+            <select aria-label="责任部门" :value="query.dept ?? ''" @change="select('weekDept', $event)">
+              <option value="">全部部门</option>
+              <option v-for="d in data?.departments" :key="d.id" :value="d.id">{{ d.name }}</option>
+            </select>
+          </label>
+        </UiFilterButton>
       </div>
-      <div v-if="query.q || query.delivery !== 'all' || query.mine === '1'" class="inherited">
-        沿用目录筛选
-        <button v-if="query.q" type="button" @click="change({ weekQ: undefined })">{{ query.q }} ×</button>
-        <button v-if="query.delivery !== 'all'" type="button" @click="change({ weekDelivery: undefined })">{{ deliveryText }} ×</button>
-        <button v-if="query.mine === '1'" type="button" @click="change({ weekMine: undefined })">我负责的 ×</button>
-      </div>
+      <UiFilterChips :items="activeChips" @clear-all="change(reset)" />
     </UiSectionCard>
     <div v-if="error" role="alert">周报加载失败 · {{ apiError(error) }} <button type="button" @click="refresh()">重试</button></div>
     <p v-else-if="!ready || !summary || !data" role="status">正在生成项目周报…</p>
@@ -150,16 +166,18 @@ const eventList = computed(() => query.value.section === 'added' || query.value.
 <style scoped>
 .weekly { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; font-size: 13px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .period { color: var(--ft-text-2); margin-bottom: 10px; }
-.filters, .stats { display: grid; gap: 10px; }
-.filters { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto; }
-.stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ft-toolbar { justify-content: flex-start; }
+.ft-toolbar select { flex: 1; max-width: 380px; }
+.ft-filter-row { grid-template-columns: auto minmax(0, 1fr); }
+.weekly :deep(.chip) { max-width: 100%; height: auto; min-height: 26px; }
+.weekly :deep(.chip .x) { flex-shrink: 0; }
+.stats { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 select, button { min-width: 0; font: inherit; cursor: pointer; padding: 7px 9px; background: var(--ft-card-bg); border-radius: 6px; color: var(--ft-text); border: 1px solid var(--ft-border); }
 button:disabled { cursor: default; opacity: .5; }
-.line, .inherited, .pager { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
-.pager, .inherited { margin-top: 12px; align-items: center; }
-.pager { justify-content: center; }
+.line, .pager { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
+.pager { margin-top: 12px; align-items: center; justify-content: center; }
 .body { width: 100%; min-width: 0; line-height: 1.75; font-size: 13px; font-weight: 400; color: var(--ft-text-2); }
 .line a, .line strong { color: var(--ft-primary-text); font-weight: 600; font-size: 14px; }
-@media (max-width: 960px) { .stats, .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 960px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 620px) { select, button { min-height: 40px; } .stats { gap: 8px; } }
 </style>
