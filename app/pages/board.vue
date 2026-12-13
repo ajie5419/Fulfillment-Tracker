@@ -7,7 +7,8 @@ async function refreshAll() { await Promise.all([syncNotice.value?.refresh(), ac
 <template>
   <div class="page">
     <BoardSyncNotice ref="syncNotice" />
-    <BoardFollowUp v-if="route.query.view === 'follow'" ref="activePanel" @refresh="refreshAll()" />
+    <BoardFollowJournal v-if="route.query.view === 'journal'" ref="activePanel" />
+    <BoardFollowUp v-else-if="route.query.view === 'follow'" ref="activePanel" @refresh="refreshAll()" />
     <BoardOrderDirectory v-else ref="activePanel" show-refresh @refresh="refreshAll()" />
   </div>
 </template>

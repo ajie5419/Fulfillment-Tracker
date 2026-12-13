@@ -201,6 +201,8 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
     return cookiesFrom(res)
   }
   const get = (path: string, s: Record<string, string>) => fetch(`${base}${path}`, { headers: { cookie: cookieHeader(s) } })
+  const post = (s: Record<string, string>, path: string, body: object) =>
+    fetch(`${base}${path}`, { method: 'POST', headers: { cookie: cookieHeader(s), 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
   it('risk responsibility scope covers every role, tampered filters, details, photos and cross-department handoffs', async () => {
     const tag = `RISK-${Date.now()}`
@@ -509,8 +511,6 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
     const pm2 = await login('h-pm2')
     const worker = await login('h-worker')
     const tech = await login('h-tech')
-    const post = (s: Record<string, string>, path: string, body: object) =>
-      fetch(`${base}${path}`, { method: 'POST', headers: { cookie: cookieHeader(s), 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
     // 项目经理甲不能在别人的工单上发放
     expect((await post(pm, '/api/releases', { type: 'DRAWING', workOrderNumber: OTHER, description: 'x', userIds: ['h-worker'] })).status).toBe(403)
@@ -573,8 +573,6 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
   })
 
   it('todo delegation rejects theft and cross-scope recipients while preserving authorized change confirmation', async () => {
-    const post = (session: Record<string, string>, path: string, body: object) =>
-      fetch(`${base}${path}`, { method: 'POST', headers: { cookie: cookieHeader(session), 'content-type': 'application/json' }, body: JSON.stringify(body) })
     const pm = await login('h-pm')
     const pm2 = await login('h-pm2')
     const prod = await login('h-prod')
@@ -1186,6 +1184,12 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
     const denied = await readApiBody(await get(follow + '?project=' + OTHER, pm))
     expect(denied).toMatchObject({ total: 0, rows: [], owners: [], departments: [] })
     expect(denied.projects.map((p: { id: string }) => p.id)).not.toContain(OTHER)
+    const records = '/api/board-records'
+    expect((await fetch(base + records)).status).toBe(401)
+    expect((await get(records + '?state=invalid', pm)).status).toBe(400)
+    expect((await get(records + '?id=unknown', pm)).status).toBe(403)
+    expect((await post(pm, records, { target: 'order', targetId: OTHER, workOrderNumber: OTHER, communication: '越权',
+      version: 0, action: 'save', measures: '', result: '', nextDay: null, promisedDay: null })).status).toBe(403)
     const tasksUrl = '/api/board-tasks?kind=UNFINISHED'
     expect((await fetch(base + tasksUrl)).status).toBe(401)
     expect((await get(tasksUrl, pm)).status).toBe(400)

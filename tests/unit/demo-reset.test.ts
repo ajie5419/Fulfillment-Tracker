@@ -9,6 +9,8 @@ beforeEach(() => {
   for (const model of ['part', 'routeStep', 'qmsInspection', 'release', 'issue', 'purchaseLine', 'drawingTask', 'assemblyNode', 'planNode', 'planTask', 'alert', 'qmsUser', 'uploadFile', 'purchasePlan']) {
     returns(`${model}.findMany`, [])
   }
+  returns('boardFollow.findMany', [{ id: 'demo-journal' }])
+  returns('boardFollow.deleteMany', { count: 1 })
   returns('qmsUser.findMany', [{ id: 'u-005' }])
   returns('workOrderLocalSave.deleteMany', { count: 0 })
   for (const model of ['flowEvent', 'todo', 'paymentRequest', 'incomingCheck', 'planChangeLog', 'reminder', 'uploadFile', 'issue', 'release', 'purchasePlan', 'purchaseLine', 'drawingTask', 'assemblyNode', 'planNode', 'workOrderPlan', 'alert', 'notifyRole', 'workOrderExt', 'threshold', 'unmatchedInspection', 'routeStep', 'part', 'routeTemplate', 'qmsInspection', 'qmsWorkOrder', 'qmsSupplier', 'qmsProcess', 'qmsUser', 'deptMapping', 'qmsDepartment']) {
@@ -23,6 +25,8 @@ describe('demo reset login continuity', () => {
     for (const model of ['notifyRole', 'deptMapping', 'qmsDepartment']) expect(method(`${model}.deleteMany`)).not.toHaveBeenCalled()
     expect(method('qmsWorkOrder.deleteMany')).toHaveBeenCalledWith({ where: { workOrderNumber: { startsWith: 'DEMO-' } } })
     expect(method('workOrderPlan.deleteMany')).toHaveBeenCalled()
+    expect(method('boardFollow.findMany')).toHaveBeenCalledWith({ where: { workOrderNumber: { startsWith: 'DEMO-' } }, select: { id: true } })
+    expect(method('boardFollow.deleteMany')).toHaveBeenCalledWith({ where: { id: { in: ['demo-journal'] } } })
     expect(method('workOrderLocalSave.deleteMany')).toHaveBeenCalledWith({ where: { workOrderNumber: { startsWith: 'DEMO-' } } })
     expect(serviceCalls.at(-1)).toEqual(['transaction.commit'])
   })

@@ -5,7 +5,7 @@ import { nodeState } from '../../../shared/status'
 import { isUnsplitPlanNode } from '../../../shared/plan-split'
 import { prisma } from '../../utils/prisma'
 import { dateFieldDay } from '../alerts/rules'
-import type { RoleContext } from '../auth/permissions'
+import { canOperate, isLeaderLike, type RoleContext } from '../auth/permissions'
 import { BUSINESS_DEPT_NAME, loadDeptIndex, resolveBusinessDept } from '../auth/departments'
 import { loadNames } from '../flow/names'
 import { listIssues } from '../issues/queries'
@@ -37,7 +37,7 @@ function compare(a: FollowRow, b: FollowRow, sort: BoardFollowQuery['sort']) {
 }
 
 /** 一张工单、一条异常或一个节点各占一行。节点可命中多种原因，按最高优先级排一次。 */
-export async function listBoardFollow(scope: string[] | undefined, ctx: RoleContext, query: BoardFollowQuery, now = new Date()) {
+export async function collectBoardFollow(scope: string[] | undefined, ctx: RoleContext, query: BoardFollowQuery, now = new Date()) {
   const today = shanghaiDay(now)
   const end = addDays(today, FOLLOW_WINDOW_DAYS)
   const projects = new Map<string, Option>()
@@ -120,6 +120,16 @@ export async function listBoardFollow(scope: string[] | undefined, ctx: RoleCont
     })
   }
 
+  return { today, rows, projects }
+}
+
+export function followAccess(ctx: RoleContext, workOrderNumber: string) {
+  const edit = canOperate(ctx, 'plan', { workOrderNumber })
+  return { edit, read: edit || isLeaderLike(ctx) }
+}
+
+export async function listBoardFollow(scope: string[] | undefined, ctx: RoleContext, query: BoardFollowQuery, now = new Date()) {
+  const { today, rows, projects } = await collectBoardFollow(scope, ctx, query, now)
   const departments = new Map<string, Option>()
   const owners = new Map<string, Option>()
   const counts = new Map(FOLLOW_KINDS.map(k => [k, 0]))
@@ -137,9 +147,19 @@ export async function listBoardFollow(scope: string[] | undefined, ctx: RoleCont
   matched.sort((a, b) => compare(a, b, query.sort))
   const { page, pageSize } = query
   const start = (page - 1) * pageSize
+  const slice = matched.slice(start, start + pageSize)
+  const refs = slice.filter(row => followAccess(ctx, row.project.id).read)
+    .map(row => ({ workOrderNumber: row.project.id, target: row.target, targetId: row.id }))
+  const records = refs.length ? await prisma.boardFollow.findMany({
+    where: { OR: refs }, select: { id: true, target: true, workOrderNumber: true, targetId: true, closed: true, nextDay: true },
+  }) : []
   return {
     today, page, pageSize, total: matched.length, all: total, counts: Object.fromEntries(counts),
-    rows: matched.slice(start, start + pageSize),
+    rows: slice.map(row => {
+      const record = records.find(r => r.workOrderNumber === row.project.id && r.target === row.target && r.targetId === row.id)
+      return { ...row, canFollow: followAccess(ctx, row.project.id).edit,
+        record: record ? { id: record.id, closed: record.closed, nextDay: record.nextDay && dateFieldDay(record.nextDay) } : null }
+    }),
     projects: [...projects.values()], departments: [...departments.values()], owners: [...owners.values()],
   }
 }

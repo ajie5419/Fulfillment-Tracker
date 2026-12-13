@@ -62,6 +62,7 @@ const deliveryText = computed(() => query.value.delivery === 'soon' ? DELIVERY_H
       <UiHelpTip label="跟进清单统计说明">只看在做工单。即将到期按计划完成日计算，含今天共 {{ FOLLOW_WINDOW_DAYS }} 个自然日。同一节点可有多个原因，全部清单只列一次，取最高优先级。超期异常按本人可见范围统计。</UiHelpTip>
     </template>
     <template #extra>
+      <NuxtLink :to="{ path: route.path, query: { ...route.query, view: 'journal' } }">跟进台账</NuxtLink>
       <NuxtLink :to="directory">返回目录</NuxtLink>
       <UiRefreshButton @click="mobile ? refresh() : emit('refresh')" />
     </template>
