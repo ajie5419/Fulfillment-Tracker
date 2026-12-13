@@ -11,7 +11,7 @@ export interface TaskRow {
   statusText: string
   link: string
   facts: TaskFacts
-  /** 其他任务：负责人、备注（其余类型没有） */
+  step?: { id: string; status: string; mode: string }
   owner?: { id: string; name: string }
   note?: string | null
 }

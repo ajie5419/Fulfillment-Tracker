@@ -8,14 +8,18 @@ export const BOARD_CHART_MAX_PROJECTS = 8
 export type BoardTaskStatus = NodeState | 'DRAFT'
 export type BoardChartTone = 'done' | 'primary' | 'late' | 'upstream' | 'risk' | 'none'
 
-export const BOARD_TASK_STATUS_ORDER: readonly BoardTaskStatus[] = [
+export const BOARD_TASK_STATUS_ORDER = [
   'DONE',
   'ON_TRACK',
   'SOURCE',
   'UPSTREAM',
   'REVIEW',
   'DRAFT',
-] as const
+] as const satisfies readonly BoardTaskStatus[]
+
+export const BOARD_DETAIL_KINDS = ['UNFINISHED', ...BOARD_TASK_STATUS_ORDER] as const
+export type BoardDetailKind = typeof BOARD_DETAIL_KINDS[number]
+export const BOARD_DETAIL_SORTS = ['desc', 'asc'] as const
 
 export const BOARD_TASK_STATUS_TEXT: Readonly<Record<BoardTaskStatus, string>> = {
   ...NODE_STATE_TEXT,

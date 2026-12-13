@@ -97,31 +97,30 @@ export async function listPlansPage(visibleWorkOrders: string[] | undefined, ctx
   return { rows: current.rows, total, page, pageSize }
 }
 
-export async function listBoardDirectory(scope: string[] | undefined, ctx: RoleContext, options: {
-  page: number; pageSize: number; q: string; delivery: DeliveryFilter; mine: string
-}, now = new Date()) {
-  const { q, page, pageSize, delivery } = options
+export interface BoardFilters {
+  q: string
+  delivery: DeliveryFilter
+  mine: string
+}
+
+function activeScope(scope: string[] | undefined) {
+  return { ...ACTIVE_WO_WHERE, ...(scope && { workOrderNumber: { in: scope } }) }
+}
+
+/** 图表和明细共用可见范围、筛选、预测时点和稳定顺序，明细不能从目录当前页截取。 */
+export async function* boardPlans(scope: string[] | undefined, ctx: RoleContext, options: BoardFilters, now: Date, project?: string) {
+  const { q, delivery } = options
   const today = shanghaiDay(now)
   const until = addDays(today, DELIVERY_HORIZON_DAYS)
-  const base = { ...ACTIVE_WO_WHERE, ...(scope && { workOrderNumber: { in: scope } }) }
+  const base = activeScope(scope)
   const where: Prisma.QmsWorkOrderWhereInput = {
     AND: [base,
+      ...(project ? [{ workOrderNumber: project }] : []),
       ...(options.mine === '1' ? [{ workOrderNumber: { in: [...ctx.pmOf] } }] : []),
       ...(q ? [{ OR: [{ workOrderNumber: { contains: q } }, { projectName: { contains: q } }, { customerName: { contains: q } }] }] : []),
       ...(delivery === 'soon' ? [{ deliveryDate: { gte: parseDay(today), lt: parseDay(addDays(until, 1)) } }] : []),
     ],
   }
-  const offset = (page - 1) * pageSize
-  let total = 0
-  const rows: (ReturnType<typeof planMetrics>['metrics'] & {
-    workOrderNumber: string
-    projectName: string | null
-    customerName: string
-    dueSoon: boolean
-  })[] = []
-  const chartInputs: BoardProjectChartInput[] = []
-  const available = await prisma.qmsWorkOrder.count({ where: base })
-
   // Forecasts and chart aggregations depend on the full filtered work-order set; stream in bounded batches.
   for (let skip = 0; ; skip += MAX_PAGE_SIZE) {
     const batch = await prisma.qmsWorkOrder.findMany({
@@ -135,28 +134,40 @@ export async function listBoardDirectory(scope: string[] | undefined, ctx: RoleC
     const plans = await loadPlans({ workOrderNumbers: batch.map((w) => w.workOrderNumber) }, now)
     for (const w of batch) {
       const wo = w.workOrderNumber
-      const { metrics, counts } = planMetrics(plans.get(wo))
-      if ((delivery === 'late' || delivery === 'risk') && !metrics[delivery]) continue
-      const rowPage = Math.floor(total / pageSize) + 1
-      chartInputs.push({
-        workOrderNumber: wo,
-        projectName: w.projectName,
-        page: rowPage,
-        counts,
-      })
-      if (total >= offset && rows.length < pageSize) {
-        const deliveryDate = dateFieldDay(w.deliveryDate)
-        rows.push({
-          workOrderNumber: wo,
-          projectName: w.projectName,
-          customerName: w.customerName,
-          ...metrics,
-          dueSoon: deliveryDate >= today && deliveryDate <= until,
-        })
-      }
-      total++
+      if (project && wo !== project) continue
+      const plan = plans.get(wo)
+      const stats = planMetrics(plan)
+      if ((delivery === 'late' || delivery === 'risk') && !stats.metrics[delivery]) continue
+      const deliveryDate = dateFieldDay(w.deliveryDate)
+      yield { w, plan, stats, dueSoon: deliveryDate >= today && deliveryDate <= until }
     }
     if (batch.length < MAX_PAGE_SIZE) break
+  }
+}
+
+export async function listBoardDirectory(scope: string[] | undefined, ctx: RoleContext, options: BoardFilters & {
+  page: number; pageSize: number
+}, now = new Date()) {
+  const { page, pageSize } = options
+  const offset = (page - 1) * pageSize
+  let total = 0
+  const rows: (ReturnType<typeof planMetrics>['metrics'] & {
+    workOrderNumber: string
+    projectName: string | null
+    customerName: string
+    dueSoon: boolean
+  })[] = []
+  const chartInputs: BoardProjectChartInput[] = []
+  const available = await prisma.qmsWorkOrder.count({ where: activeScope(scope) })
+
+  for await (const { w, stats, dueSoon } of boardPlans(scope, ctx, options, now)) {
+    const { workOrderNumber, projectName, customerName } = w
+    const rowPage = Math.floor(total / pageSize) + 1
+    chartInputs.push({ workOrderNumber, projectName, page: rowPage, counts: stats.counts })
+    if (total >= offset && rows.length < pageSize) {
+      rows.push({ workOrderNumber, projectName, customerName, ...stats.metrics, dueSoon })
+    }
+    total++
   }
 
   return { rows, page, pageSize, total, available, charts: buildBoardCharts(chartInputs) }

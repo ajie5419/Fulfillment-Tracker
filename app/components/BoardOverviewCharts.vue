@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
-import type { BoardDirectoryCharts, BoardProjectUnfinishedItem } from '#shared/board-charts'
+import type { BoardDirectoryCharts, BoardDetailKind } from '#shared/board-charts'
 
 const props = defineProps<{
   charts?: BoardDirectoryCharts | null
   ready: boolean
   error?: unknown
   mobile?: boolean
-  projectLink?: (item: BoardProjectUnfinishedItem) => RouteLocationRaw
+  taskLink?: (kind: BoardDetailKind, project?: string) => RouteLocationRaw
 }>()
 const emit = defineEmits<{ retry: [] }>()
 
@@ -27,7 +27,7 @@ const barItems = computed(() => {
       label,
       value: item.unfinished,
       title: `${item.projectName}（${item.workOrderNumber}）· 未完成 ${item.unfinished} / 共 ${item.total} 项`,
-      to: props.projectLink?.(item),
+      to: props.taskLink?.('UNFINISHED', item.workOrderNumber),
     }
   })
 })
@@ -38,6 +38,7 @@ const statusSegments = computed(() =>
     label: item.label,
     value: item.count,
     tone: item.tone,
+    to: item.count ? props.taskLink?.(item.status) : undefined,
   })),
 )
 
@@ -60,7 +61,7 @@ const donutSub = computed(() => {
       <template #title>
         <span class="chart-title">
           项目待办排行
-          <UiHelpTip label="项目待办排行口径说明">按未完成任务数从高到低排列，统计口径与下方项目详情「节点完成」及阶段卡片一致（计入末级计划节点与直接挂靠任务的节点），随页面筛选条件实时更新。</UiHelpTip>
+          <UiHelpTip label="项目待办排行口径说明">点击柱子查看该项目的未完成节点。按未完成任务数从高到低排列，统计口径与下方项目详情「节点完成」及阶段卡片一致（计入末级计划节点与直接挂靠任务的节点），随页面筛选条件实时更新。</UiHelpTip>
         </span>
       </template>
       <template v-if="barSub" #extra>
@@ -81,7 +82,7 @@ const donutSub = computed(() => {
       <template #title>
         <span class="chart-title">
           任务状态分布
-          <UiHelpTip label="任务状态分布口径说明">汇总当前筛选下全部项目的进度节点状态，展示各项数量与占比，与下方项目详情卡片使用同一统计口径。</UiHelpTip>
+          <UiHelpTip label="任务状态分布口径说明">点击环形图或图例查看对应节点。汇总当前筛选下全部项目的进度节点状态，展示各项数量与占比，与下方项目详情卡片使用同一统计口径。</UiHelpTip>
         </span>
       </template>
       <template v-if="donutSub" #extra>
