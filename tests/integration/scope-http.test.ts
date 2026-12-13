@@ -1180,6 +1180,12 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
     expect(board.rows.find((r) => r.workOrderNumber === MINE)).toMatchObject({ hasPlan: true })
     expect(board.rows.find((r) => r.workOrderNumber === MINE)!.planNodes).toHaveLength(11)
     expect(Array.isArray(board.sourceByDept)).toBe(true)
+    const follow = '/api/board-follow'
+    expect((await fetch(base + follow)).status).toBe(401)
+    expect((await get(follow + '?kind=UNKNOWN', pm)).status).toBe(400)
+    const denied = await readApiBody(await get(follow + '?project=' + OTHER, pm))
+    expect(denied).toMatchObject({ total: 0, rows: [], owners: [], departments: [] })
+    expect(denied.projects.map((p: { id: string }) => p.id)).not.toContain(OTHER)
     const tasksUrl = '/api/board-tasks?kind=UNFINISHED'
     expect((await fetch(base + tasksUrl)).status).toBe(401)
     expect((await get(tasksUrl, pm)).status).toBe(400)

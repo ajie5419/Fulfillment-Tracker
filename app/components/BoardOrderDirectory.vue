@@ -112,6 +112,10 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
       <div class="filter-right">
         <small v-if="ready" class="count-text">匹配 {{ data?.total }} / {{ data?.available }} 个项目</small>
         <small v-else-if="error" class="count-text">—</small>
+        <NuxtLink class="follow-link" :to="{ path: route.path, query: {
+          ...route.query, view: 'follow', followMine: params.mine === '1' ? '1' : undefined,
+          followQ: params.q || undefined, followDelivery: params.delivery === 'all' ? undefined : params.delivery,
+        }, hash: route.hash }">跟进清单</NuxtLink>
         <UiRefreshButton v-if="showRefresh" @click="emit('refresh')" />
       </div>
     </div>
@@ -194,6 +198,9 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
 .filter-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; flex: 1; min-width: 0; }
 .search-input { width: clamp(200px, 28vw, 320px); max-width: 100%; padding: 6px 10px; }
 .mine-check { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ft-text-2); white-space: nowrap; }
+.follow-link { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--ft-border); border-radius: 6px; font-size: 13px; color: var(--ft-primary-text); }
+.follow-link:hover { border-color: var(--ft-primary); }
+.mobile .follow-link { min-height: 40px; }
 .filter-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .count-text { font-size: 12px; color: var(--ft-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 

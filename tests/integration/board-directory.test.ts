@@ -1,7 +1,7 @@
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
-import { boardDetailQuery } from '../../shared/board-directory-query'
+import { boardDetailQuery, boardFollowQuery } from '../../shared/board-directory-query'
 import { DIRECTORY_PAGE_SIZE } from '../../shared/board-directory'
 import type { RoleContext } from '../../server/services/auth/permissions'
 
@@ -79,6 +79,60 @@ describe.skipIf(!url)('项目总览目录', () => {
     ])
     expect(result.charts.totalTasks).toBe(4)
     expect(result.charts.doneTasks).toBe(1)
+  })
+
+  it('跟进清单按对象去重，七天含今天，按责任范围筛异常，筛选和排序先于分页', async () => {
+    const { listBoardFollow } = await import('../../server/services/plan/board-follow')
+    const wo = nos[109]!
+    const other = nos[104]!
+    const read = (filters = {}) => listBoardFollow([wo, other, nos[0]!, nos[110]!], ctx, boardFollowQuery.parse(filters), now)
+    const base = { workOrderNumber: wo, dept: 'TECH' as const, customDeps: true }
+    const issue = { description: '超期问题', category: 'OTHER' as const, source: 'MANUAL' as const, status: 'ACCEPTED' as const,
+      dueDate: new Date('2040-04-25'), createdAt: new Date('2040-04-20'), workOrderNumber: other, reporterId: 'someone-else' }
+    const orders = { workOrderNumber: { in: [wo, nos[110]!] } }
+    try {
+      await db.workOrderExt.create({ data: { workOrderNumber: wo, projectManagerId: ctx.userId } })
+      await db.workOrderPlan.createMany({ data: [wo, nos[110]!].map(workOrderNumber => ({ workOrderNumber, status: 'PUBLISHED', publishedAt: now })) })
+      await db.planNode.createMany({ data: [
+        { ...base, seq: 1, name: '今天', planDate: new Date('2040-05-01'), confirmStatus: 'PENDING' },
+        { ...base, seq: 2, name: '第七天', planDate: new Date('2040-05-07') },
+        { ...base, seq: 3, name: '第八天', planDate: new Date('2040-05-08') },
+        { ...base, seq: 4, name: '已完', planDate: new Date('2040-05-02'), manualDoneAt: now, actualDate: now },
+        { ...base, seq: 5, name: '发运', planDate: new Date('2040-05-20') },
+        { ...base, seq: 1, workOrderNumber: nos[110]!, name: '已关闭', planDate: new Date('2040-05-01') },
+      ] })
+      const node = await db.planNode.create({ data: { ...base, seq: 0, name: '源头', planDate: new Date('2040-04-26') } })
+      await db.planTask.createMany({ data: ['甲', '乙'].map(name => ({ workOrderNumber: wo, planNodeId: node.id, ownerId: 'worker', name, planDate: node.planDate })) })
+      await db.issue.createMany({ data: [
+        { ...issue, issueNo: prefix + 'allowed', responsibleUserId: ctx.userId },
+        { ...issue, issueNo: prefix + 'hidden', responsibleUserId: 'hidden-owner' },
+        { ...issue, issueNo: prefix + 'closed', responsibleUserId: ctx.userId, status: 'CLOSED' },
+      ] })
+      const all = await read()
+      expect(all.counts).toEqual({ LATE: 1, SOURCE: 1, DUE: 2, PENDING: 1, UNSPLIT: 4, ISSUE: 1, REVIEW: 0 })
+      expect(all.total).toBe(7)
+      expect(all.rows.map(r => r.priority)).toEqual([0, 0, 0, 1, 1, 1, 1])
+      expect(all.rows.find(r => r.title.endsWith('今天'))?.kinds).toEqual(['DUE', 'UNSPLIT', 'PENDING'])
+      expect(all.rows.find(r => r.target === 'order')?.owners[0]?.id).toBe(ctx.userId)
+      expect(all.rows.find(r => r.id === node.id)?.owners).toHaveLength(1)
+      expect(JSON.stringify(all)).not.toContain('hidden-owner')
+      expect((await read({ mine: '1' })).counts.ISSUE).toBe(0)
+      expect((await read({ project: other })).total).toBe(1)
+      expect((await read({ owner: 'worker', dept: 'TECH' })).rows.map(r => r.id)).toEqual([node.id])
+      const page = await read({ kind: 'DUE', sort: 'date', pageSize: 1, page: 2 })
+      expect(page.total).toBe(2)
+      expect(page.rows[0]?.date).toBe('2040-05-07')
+      expect((await read({ sort: 'delay', pageSize: 1 })).rows[0]?.target).toBe('issue')
+      await db.planNode.update({ where: { id: node.id }, data: { startDate: new Date('2040-05-01') } })
+      const review = await read({ kind: 'REVIEW' })
+      expect(review.counts).toMatchObject({ LATE: 0, SOURCE: 0, REVIEW: 1 })
+      expect(review.rows[0]?.reason).toContain('晚于计划完成')
+    } finally {
+      await db.issue.deleteMany({ where: { issueNo: { startsWith: prefix } } })
+      await db.planNode.deleteMany({ where: orders })
+      await db.workOrderPlan.deleteMany({ where: orders })
+      await db.workOrderExt.deleteMany({ where: { workOrderNumber: wo } })
+    }
   })
 
   it('图表明细覆盖全部目录页，沿用筛选和权限，草稿单列、已完成不计入排行', async () => {
