@@ -1,3 +1,4 @@
+import { FOLLOW_KINDS, FOLLOW_SORTS } from './board-follow'
 import { z } from 'zod'
 import { DELIVERY_FILTERS, DIRECTORY_PAGE_SIZE, DIRECTORY_SEARCH_LIMIT } from './board-directory'
 import { paginationFields, safePageOffset } from './pagination'
@@ -29,3 +30,12 @@ export const boardDetailQuery = directoryQuery.extend({
 })
 
 export type BoardDetailQuery = z.output<typeof boardDetailQuery>
+
+export const boardFollowQuery = directoryQuery.extend({
+  project: identifier.optional(),
+  dept: identifier.optional(),
+  owner: identifier.optional(),
+  kind: z.enum(FOLLOW_KINDS).optional(),
+  sort: z.enum(FOLLOW_SORTS).default('priority'),
+}).superRefine(safePageOffset)
+export type BoardFollowQuery = z.output<typeof boardFollowQuery>

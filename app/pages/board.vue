@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const route = useRoute()
 const syncNotice = ref<{ refresh: () => unknown } | null>(null)
 const activePanel = ref<{ refresh: () => unknown } | null>(null)
 async function refreshAll() { await Promise.all([syncNotice.value?.refresh(), activePanel.value?.refresh()]) }
@@ -6,6 +7,7 @@ async function refreshAll() { await Promise.all([syncNotice.value?.refresh(), ac
 <template>
   <div class="page">
     <BoardSyncNotice ref="syncNotice" />
-    <BoardOrderDirectory ref="activePanel" show-refresh @refresh="refreshAll()" />
+    <BoardFollowUp v-if="route.query.view === 'follow'" ref="activePanel" @refresh="refreshAll()" />
+    <BoardOrderDirectory v-else ref="activePanel" show-refresh @refresh="refreshAll()" />
   </div>
 </template>

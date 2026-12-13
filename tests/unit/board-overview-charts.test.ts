@@ -292,7 +292,7 @@ describe('BoardOverviewCharts 与项目总览筛选联动', () => {
           UiSectionCard: SectionCardStub,
           UiHelpTip: true,
           UiRefreshButton: true,
-          BoardOrderPlan: true, BoardTaskDetails: true, VanPopup: true, VanNavBar: true, ADrawer: true,
+          NuxtLink: NuxtLinkStub, BoardOrderPlan: true, BoardTaskDetails: true, VanPopup: true, VanNavBar: true, ADrawer: true,
         },
       },
     })

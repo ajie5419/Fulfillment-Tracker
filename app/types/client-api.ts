@@ -12,6 +12,7 @@ export interface ClientApi {
   '/api/transit': { GET: Endpoint<typeof import('../../server/api/transit.get').default, never, import('../../server/api/transit.get').RequestQuery> }
   '/api/production/progress': { GET: Endpoint<typeof import('../../server/api/production/progress.get').default, never, import('../../server/api/production/progress.get').RequestQuery> }
   '/api/board-directory': { GET: Endpoint<typeof import('../../server/api/board-directory.get').default, never, import('../../server/api/board-directory.get').RequestQuery> }
+  '/api/board-follow': { GET: Endpoint<typeof import('../../server/api/board-follow.get').default, never, import('../../server/api/board-follow.get').RequestQuery> }
   '/api/board-tasks': { GET: Endpoint<typeof import('../../server/api/board-tasks.get').default, never, import('../../server/api/board-tasks.get').RequestQuery> }
   '/api/work-orders/:no/detail': { GET: Endpoint<typeof import('../../server/api/work-orders/[no]/detail.get').default> }
   '/api/reminders': { GET: Endpoint<typeof import('../../server/api/reminders/index.get').default, never, never> }
