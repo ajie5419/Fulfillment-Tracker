@@ -1974,6 +1974,7 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
           "step": {
             "id": "step",
             "mode": "EXTERNAL_OUTSOURCE",
+            "partId": "part",
             "status": "OUT",
           },
         },

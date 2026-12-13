@@ -106,6 +106,35 @@ describe.skipIf(!url)('项目总览目录', () => {
     expect(hidden).toMatchObject({ total: 0, rows: [], owners: [], projects: [] })
   })
 
+  it('排队和历史工序在电脑端定位完整工序链，手机端回到节点，进行中的工序仍能直接打开', async () => {
+    const { listBoardTasks } = await import('../../server/services/plan/board-tasks')
+    const workOrderNumber = nos[105]!
+    const part = await db.part.create({ data: { workOrderNumber, name: '工件' } })
+    try {
+      await db.workOrderPlan.create({ data: { workOrderNumber, status: 'PUBLISHED', publishedAt: now } })
+      const node = await db.planNode.create({ data: { workOrderNumber, name: '加工', seq: 1, dept: 'PRODUCTION', planDate: new Date('2040-05-10') } })
+      const common = { partId: part.id, planNodeId: node.id, processId: 'process', mode: 'SELF' as const }
+      const old = await db.routeStep.create({ data: { ...common, seq: 1, status: 'DONE', finishedAt: new Date('2040-04-01') } })
+      const active = await db.routeStep.create({ data: { ...common, seq: 2, status: 'IN_PROGRESS' } })
+      const queued = await db.routeStep.create({ data: { ...common, seq: 3, status: 'PENDING' } })
+      const query = boardDetailQuery.parse({ kind: 'UNFINISHED', project: workOrderNumber })
+      const result = await listBoardTasks([workOrderNumber], ctx, query, now)
+      const row = result.rows[0]
+      expect(row?.link).toContain('node=' + node.id)
+      for (const step of [queued, old, active]) {
+        const record = row?.records.find(r => r.id === step.id)
+        expect(record?.link).toBe('/parts?wo=' + workOrderNumber + '&part=' + part.id + '&step=' + step.id)
+        if (step === active) expect(record?.mobileLink).toContain('stepId=' + step.id)
+        else expect(record?.mobileLink).toBeNull()
+      }
+    } finally {
+      await db.routeStep.deleteMany({ where: { partId: part.id } })
+      await db.part.delete({ where: { id: part.id } })
+      await db.planNode.deleteMany({ where: { workOrderNumber } })
+      await db.workOrderPlan.deleteMany({ where: { workOrderNumber } })
+    }
+  })
+
   it('节点延误被交期余量吸收，日期冲突转待核实，真正超出合同日才进入预计拖期', async () => {
     const { listPlans } = await import('../../server/services/plan/list')
     const { getPlan } = await import('../../server/services/plan/plan')

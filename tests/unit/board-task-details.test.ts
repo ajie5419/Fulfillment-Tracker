@@ -29,6 +29,7 @@ it.each([false, true])('明细按网址恢复条件，筛选时回到第一页�
       link: '/plan?wo=W-B&node=n', deptText: departments.BUSINESS_DEPT_NAME.TECH, planDate: '2040-02-01',
       expectedDate: '2040-02-05', delayDays: 4, conflicts: [], records: [
         { id: 'd', kind: 'drawing', kindText: '设计', name: '出图', owner: { name: '甲' }, link: '/drawings?id=d', mobileLink: '/m/drawings?id=d' },
+        { id: 's', kind: 'step', kindText: '工序', name: '加工', owner: null, link: '/parts?wo=W-B&part=p&step=s', mobileLink: null },
       ],
     }],
   })
@@ -52,6 +53,10 @@ it.each([false, true])('明细按网址恢复条件，筛选时回到第一页�
   const query = fetchTasks.mock.calls[0]?.[1].query
   expect(query?.value).toMatchObject({ kind: 'SOURCE', q: '主机', delivery: 'risk', mine: '1', page: 2, owner: 'u1', sort: 'asc' })
   expect(wrapper.get('.record a').attributes('data-to')).toBe(JSON.stringify(mobile ? '/m/drawings?id=d' : '/drawings?id=d'))
+  const step = wrapper.get('.record:last-child a')
+  expect(JSON.parse(step.attributes('data-to') ?? '')).toEqual(mobile
+    ? { path: '/m/plan', query: { wo: 'W-B', node: 'n' } }
+    : '/parts?wo=W-B&part=p&step=s')
   expect(wrapper.text()).toContain('晚 4 天')
   await wrapper.get('[aria-label="责任部门"]').setValue('TECH')
   expect(replace).toHaveBeenCalledWith({ query: { ...route.query, taskPage: undefined, taskDept: 'TECH', taskOwner: undefined }, hash: '#orders' })

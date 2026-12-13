@@ -7,7 +7,8 @@ import { BUSINESS_DEPT_NAME } from '../auth/departments'
 import { drawingMobileLink } from '../drawings/constants'
 import { purchaseMobileLink } from '../purchases/constants'
 import { kittingMobileLink } from '../kitting/constants'
-import { stepPcLink, stepMobileLink } from '../flow/step-links'
+import { monitoringDetailLink } from '../../../shared/monitoring'
+import { stepMobileLink } from '../flow/step-links'
 import { outlineCodes, planLink, TASK_KIND_TEXT } from './constants'
 import { boardPlans } from './list'
 import type { TaskRow } from './types'
@@ -18,8 +19,11 @@ function recordLink(task: TaskRow, wo: string) {
     name: task.name, owner: task.owner ?? null, link: task.link,
   }
   if (task.step) {
-    const order = encodeURIComponent(wo)
-    return { ...record, link: stepPcLink(task.step, order), mobileLink: stepMobileLink(task.step, order) }
+    // 调度列表不含排队和早期完工的工序。电脑端查完整工序链，手机端仅直达确定在列表中的状态。
+    const step = task.step
+    const mobileLink = step.status === 'IN_PROGRESS' || step.status === 'OUT'
+      ? stepMobileLink(step, encodeURIComponent(wo)) : null
+    return { ...record, link: monitoringDetailLink(wo, step.partId, step.id), mobileLink }
   }
   const mobileLink = task.kind === 'drawing' ? drawingMobileLink(task.id)
     : task.kind === 'purchase' ? purchaseMobileLink(task.id)

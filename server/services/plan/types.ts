@@ -1,4 +1,4 @@
-import type { PlanNode } from '@prisma/client'
+import type { PlanNode, RouteStep } from '@prisma/client'
 import type { PlanForecast, TaskFacts, TaskKind } from './constants'
 
 export interface TaskRow {
@@ -11,7 +11,7 @@ export interface TaskRow {
   statusText: string
   link: string
   facts: TaskFacts
-  step?: { id: string; status: string; mode: string }
+  step?: Pick<RouteStep, 'id' | 'partId' | 'status' | 'mode'>
   owner?: { id: string; name: string }
   note?: string | null
 }
