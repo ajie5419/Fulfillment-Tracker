@@ -4,6 +4,7 @@
  * 与同步来的真实数据共存、一键清除（只删 DEMO- 行，绝不删同步来的真实行）。
  * 配置了 QMS 同步时不写演示用户：演示用户的 ID（u-001 等）不带前缀，会和 QMS 真实用户占同一批 ID，用户以 QMS 为准。
  */
+import { FOLLOW_REMINDER, followLink } from '../../../shared/follow-record'
 import { randomBytes } from 'node:crypto'
 import { prisma } from '../../utils/prisma'
 import { DEFAULT_THRESHOLDS } from '../alerts/rules'
@@ -574,6 +575,11 @@ export async function resetDemo(uploadDir?: string, opts: { preserveUsers?: bool
     // R12：演示工单上的装配节点（清单随节点级联删除）
     const nodeIds = (await tx.assemblyNode.findMany({ where: { workOrderNumber: { startsWith: P } }, select: { id: true } })).map((n) => n.id)
     // R14：演示工单的总计划（节点、发布状态、调整记录）及其确认待办、W9 预警、退回通知
+    const demoFollows = await tx.boardFollow.findMany({ where: { workOrderNumber: { startsWith: P } }, select: { id: true } })
+    if (demoFollows.length) {
+      await tx.reminder.deleteMany({ where: { kind: FOLLOW_REMINDER, link: { in: demoFollows.map(r => followLink(r.id)) } } })
+      await tx.boardFollow.deleteMany({ where: { id: { in: demoFollows.map(r => r.id) } } })
+    }
     const planNodeIds = (await tx.planNode.findMany({ where: { workOrderNumber: { startsWith: P } }, select: { id: true } })).map((n) => n.id)
     await tx.todo.deleteMany({ where: { refType: PLAN_REF, refId: { in: planNodeIds } } })
     const planTaskIds = (await tx.planTask.findMany({ where: { workOrderNumber: { startsWith: P } }, select: { id: true } })).map((t) => t.id)

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { computed, reactive, ref, watch } from 'vue'
+import * as records from '../../shared/follow-record'
 import * as follow from '../../shared/board-follow'
 import * as directory from '../../shared/board-directory'
 import { boardFollowQuery } from '../../shared/board-directory-query'
@@ -38,7 +39,7 @@ it.each([false, true])('跟进清单按网址恢复、切换原因、查看节�
   vi.stubGlobal('watch', watch)
   const fetchRows = vi.fn((_url: string, _opts: { query: { value: unknown } }) => ({ status, error, data, refresh }))
   vi.stubGlobal('useApiFetch', fetchRows)
-  const modules = { '#shared/board-follow': follow, '#shared/board-directory': directory }
+  const modules = { '#shared/follow-record': records, '#shared/board-follow': follow, '#shared/board-directory': directory }
   const wrapper = mount(loadComponent('app/components/BoardFollowUp.vue', modules), {
     props: { mobile },
     global: {
@@ -49,7 +50,7 @@ it.each([false, true])('跟进清单按网址恢复、切换原因、查看节�
         UiSectionCard: { template: '<section><slot name="extra"/><slot /></section>' },
         UiListItem: { template: '<article><slot name="title"/></article>' },
         MCard: { template: '<article><slot /></article>' },
-        UiHelpTip: true, UiRefreshButton: true, WoLink: true,
+        BoardFollowEditor: true, UiHelpTip: true, UiRefreshButton: true, WoLink: true,
       },
     },
   })
@@ -59,7 +60,7 @@ it.each([false, true])('跟进清单按网址恢复、切换原因、查看节�
   const links = wrapper.findAll('article .headline a').map(a => JSON.parse(a.attributes('href') ?? ''))
   expect(links[0]).toEqual({ path: mobile ? '/m/plan' : '/plan', query: { wo: 'A', node: 'n' } })
   expect(links[1]).toMatchObject({ path: mobile ? '/m/issues' : '/risks', query: { id: 'i', returnTo: route.fullPath } })
-  expect(JSON.parse(wrapper.get('a').attributes('href') ?? '').query).toEqual({ p: '4' })
+  expect(JSON.parse(wrapper.findAll('a')[1]?.attributes('href') ?? '').query).toEqual({ p: '4' })
   await wrapper.findAll('.reasons button').find(b => b.text().includes('即将到期'))?.trigger('click')
   expect(replace).toHaveBeenCalledWith({ query: { ...route.query, followPage: undefined, followKind: 'DUE' }, hash: '' })
   route.query.followPage = '1'
@@ -74,5 +75,44 @@ it.each([false, true])('跟进清单按网址恢复、切换原因、查看节�
   expect(wrapper.get('[role=alert]').text()).toContain('offline')
   await wrapper.get('[role=alert] button').trigger('click')
   expect(refresh).toHaveBeenCalledOnce()
+  wrapper.unmount()
+})
+
+it('跟进记录拒绝无效日期、空白、超长内容及无结果关闭', () => {
+  const input = { workOrderNumber: 'WO', target: 'order', targetId: 'WO', version: 1, communication: '确认进度',
+    measures: '', result: '', action: 'save', promisedDay: '2040-02-29', nextDay: null }
+  expect(records.followWrite.safeParse(input).success).toBe(true)
+  for (const patch of [{ communication: '   ' }, { measures: '长'.repeat(records.FOLLOW_NOTE_LIMIT + 1) },
+    { promisedDay: '2041-02-29' }, { action: 'close', result: ' ' }, { action: 'close', result: '完成', nextDay: '2040-03-01' },
+    { action: 'delete' }, { actorId: 'other' }, { version: -1 }]) {
+    expect(records.followWrite.safeParse({ ...input, ...patch }).success).toBe(false)
+  }
+})
+
+it('关闭先填结果，撤掉后续提醒，失败时保留输入且可重试', async () => {
+  const post = vi.fn().mockRejectedValueOnce(new Error('网络故障')).mockResolvedValueOnce({ id: 'record' })
+  vi.stubGlobal('apiFetch', post)
+  vi.stubGlobal('apiError', (e: Error) => e.message)
+  vi.stubGlobal('ref', ref)
+  vi.stubGlobal('reactive', reactive)
+  const wrapper = mount(loadComponent('app/components/BoardFollowEditor.vue', { '#shared/follow-record': records }), {
+    props: { subject: { target: 'node', targetId: 'n', workOrderNumber: 'WO', version: 2 }, next: '2041-01-01', promised: '2041-01-02' },
+  })
+  await wrapper.get('button').trigger('click')
+  await wrapper.get('input[type=checkbox]').setValue(true)
+  await wrapper.get('form').trigger('submit')
+  expect(wrapper.get('[role=alert]').text()).toContain('处理结果')
+  expect(post).not.toHaveBeenCalled()
+  await wrapper.findAll('textarea').at(-1)?.setValue('问题已解决')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain('网络故障')
+  expect(wrapper.emitted('saved')).toBeUndefined()
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(post).toHaveBeenLastCalledWith('/api/board-records', { method: 'POST', body: expect.objectContaining({
+    version: 2, action: 'close', result: '问题已解决', promisedDay: '2041-01-02', nextDay: null,
+  }) })
+  expect(wrapper.emitted('saved')).toEqual([['record']])
   wrapper.unmount()
 })

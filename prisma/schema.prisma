@@ -1366,3 +1366,41 @@ model PurchasePlanItem {
   @@index([partId])
   @@map("purchase_plan_item")
 }
+
+/// 跟进独立于实时风险，同一工单内按对象归档。
+model BoardFollow {
+  id              String   @id @default(cuid())
+  workOrderNumber String   @db.VarChar(64)
+  target          String   @db.VarChar(12)
+  targetId        String   @db.VarChar(191)
+  title           String   @db.Text
+  version         Int
+  closed          Boolean  @default(false)
+  notified        Boolean  @default(false)
+  nextDay         DateTime? @db.Date
+  actorId         String   @db.VarChar(64)
+  updatedAt       DateTime @updatedAt
+  entries         BoardFollowEntry[]
+
+  @@unique([workOrderNumber, target, targetId])
+  @@index([closed, notified, nextDay])
+  @@map("board_follow")
+}
+
+model BoardFollowEntry {
+  id           String      @id @default(cuid())
+  followId     String
+  follow       BoardFollow @relation(fields: [followId], references: [id], onDelete: Cascade)
+  version      Int
+  actorId      String      @db.VarChar(64)
+  communication String     @db.Text
+  measures     String      @db.Text
+  promisedDay  DateTime?   @db.Date
+  nextDay      DateTime?   @db.Date
+  result       String      @db.Text
+  closed       Boolean
+  createdAt    DateTime    @default(now())
+
+  @@unique([followId, version])
+  @@map("board_follow_entry")
+}

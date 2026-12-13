@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { PrismaClient } from '@prisma/client'
 import { getTestDatabaseUrl } from '../helpers/test-database'
+import { FOLLOW_REMINDER, followLink } from '../../shared/follow-record'
 import { parseDay } from '../../shared/dates'
 
 const DB = getTestDatabaseUrl(process.env.TEST_DATABASE_URL)
@@ -39,9 +40,14 @@ describe.skipIf(!DB)('isolated demo identity and missing plan delivery', () => {
       expect(await ensureIssues()).toBe(3)
       expect(await db.issue.findMany({ select: { workOrderNumber: true } })).toEqual(Array.from({ length: 3 }, () => ({ workOrderNumber: demoWo })))
       expect(await ensureIssues()).toBe(0)
+      const demoFollow = await db.boardFollow.create({ data: { workOrderNumber: demoWo, target: 'order', targetId: demoWo,
+        title: demoWo, version: 1, actorId: 'demo' } })
+      const notice = await db.reminder.create({ data: { kind: FOLLOW_REMINDER, link: followLink(demoFollow.id), userId: 'demo', title: 'test' } })
       const realIssue = await db.issue.create({ data: { issueNo: 'REAL-SEED-SENTINEL', workOrderNumber: realWo, category: 'OTHER', description: 'Preserve synced business record', source: 'MANUAL', reporterId: 'real-reporter' } })
       await reset(undefined, { preserveUsers: true })
       expect(await db.issue.count({ where: { id: { startsWith: 'DEMO-' } } })).toBe(0)
+      expect(await db.boardFollow.findUnique({ where: { id: demoFollow.id } })).toBeNull()
+      expect(await db.reminder.findUnique({ where: { id: notice.id } })).toBeNull()
       expect(await db.issue.findUnique({ where: { id: realIssue.id } })).toEqual(realIssue)
       expect(await db.qmsWorkOrder.findUnique({ where: { workOrderNumber: realWo } })).not.toBeNull()
     } finally {

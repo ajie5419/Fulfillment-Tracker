@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { FOLLOW_STATE_TEXT } from '#shared/follow-record'
 import { FOLLOW_LABEL } from '#shared/board-follow'
 import type { ClientResponse } from '../utils/transport'
 
 type Row = ClientResponse<'/api/board-follow', 'GET'>['rows'][number]
 const props = defineProps<{ row: Row; mobile?: boolean }>()
 const route = useRoute()
+const journal = (record: string) => ({ path: route.path, query: { ...route.query, view: 'journal', record } })
 const destination = computed(() => {
   const { target, project, id } = props.row
   if (target === 'issue') {
@@ -20,7 +22,7 @@ const destination = computed(() => {
   <div class="follow-content">
     <div class="headline">
       <NuxtLink :to="destination">{{ row.title }}</NuxtLink>
-      <span v-if="row.delay" class="ft-text-late">{{ row.target === 'order' ? '预计拖期' : row.target === 'issue' ? '超期' : '自身晚' }} {{ row.delay }} 天</span>
+      <span v-if="row.delay" class="ft-text-late">{{ row.target === 'order' ? FOLLOW_LABEL.LATE : row.target === 'issue' ? '超期' : '自身晚' }} {{ row.delay }} 天</span>
     </div>
     <div class="context">
       <span v-if="row.target !== 'order' && row.project.name !== row.project.id">{{ row.project.name }}</span>
@@ -35,6 +37,14 @@ const destination = computed(() => {
       <span v-if="row.expected">预计 {{ row.expected }}</span>
       <span v-if="row.reason" class="ft-text-risk">{{ row.reason }}</span>
     </div>
+    <div v-if="row.record || row.canFollow" class="context">
+      <NuxtLink v-if="row.record" :to="journal(row.record.id)">
+        {{ row.record.closed ? FOLLOW_STATE_TEXT.closed : FOLLOW_STATE_TEXT.open }} · 查看记录
+        <span v-if="row.record.nextDay"> · 下次 {{ row.record.nextDay }}</span>
+      </NuxtLink>
+      <BoardFollowEditor v-else :subject="{ target: row.target, targetId: row.id, workOrderNumber: row.project.id, version: 0 }"
+        @saved="navigateTo(journal($event))" />
+    </div>
   </div>
 </template>
 
@@ -42,7 +52,8 @@ const destination = computed(() => {
 .follow-content { width: 100%; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .headline, .context { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; line-height: 1.6; }
 .headline { font-weight: 600; font-size: 14px; }
-.headline a { color: var(--ft-primary-text); }
+.context :deep(.editor) { width: 100%; }
+.context a, .headline a { color: var(--ft-primary-text); }
 .headline a:hover { text-decoration: underline; }
 .context { margin-top: 3px; font-size: 13px; font-weight: 400; color: var(--ft-text-2); }
 </style>
