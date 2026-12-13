@@ -277,6 +277,7 @@ describe('BoardOverviewCharts 与项目总览筛选联动', () => {
     const OverviewCharts = loadComponent('app/components/BoardOverviewCharts.vue', { '#shared/board-charts': boardCharts })
     const Directory = loadComponent('app/components/BoardOrderDirectory.vue', {
       '#shared/board-directory': boardDirectory,
+      '#shared/board-charts': boardCharts,
       '#shared/plan': plan,
     })
 
@@ -291,7 +292,7 @@ describe('BoardOverviewCharts 与项目总览筛选联动', () => {
           UiSectionCard: SectionCardStub,
           UiHelpTip: true,
           UiRefreshButton: true,
-          BoardOrderPlan: true,
+          BoardOrderPlan: true, BoardTaskDetails: true, VanPopup: true, VanNavBar: true, ADrawer: true,
         },
       },
     })
@@ -307,6 +308,18 @@ describe('BoardOverviewCharts 与项目总览筛选联动', () => {
     expect(wrapper.findAll('.ft-col-chart .label').map((n) => n.text())).toEqual(['甲项目'])
     expect(wrapper.findAll('.ft-col-chart .num').map((n) => n.text())).toEqual(['3'])
     expect(wrapper.find('.ft-donut .legend').text().replace(/\s+/g, ' ')).toContain('已完成 1 项，占 25%')
+
+    // 跨页时打开明细不改原目录的页码或选中工单，状态图的弧线和图例指向同一范围。
+    route.query.wo = 'WO-A'
+    await Vue.nextTick()
+    const bar = JSON.parse(wrapper.get('.ft-col-chart a.col').attributes('href') ?? '')
+    expect(bar.query).toEqual({ delivery: 'late', wo: 'WO-A', tasks: 'UNFINISHED', taskWo: 'WO-A' })
+    const legend = JSON.parse(wrapper.get('.ft-donut a.item:last-child').attributes('href') ?? '')
+    expect(legend.query).toEqual({ delivery: 'late', wo: 'WO-A', tasks: 'SOURCE' })
+    const navigate = vi.fn()
+    vi.stubGlobal('navigateTo', navigate)
+    await wrapper.get('.ft-donut circle.seg:last-of-type').trigger('click')
+    expect(navigate).toHaveBeenCalledWith(legend)
 
     // 勾选“我负责的” → 筛选结果为空，两张图均显示“暂无数据”
     await wrapper.find('input[type="checkbox"]').setValue(true)

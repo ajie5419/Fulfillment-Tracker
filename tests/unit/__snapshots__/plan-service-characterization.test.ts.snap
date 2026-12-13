@@ -1971,6 +1971,12 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
           "name": "工件 · 车削（外协）",
           "nodeId": "n2",
           "statusText": "在外加工",
+          "step": {
+            "id": "step",
+            "mode": "EXTERNAL_OUTSOURCE",
+            "partId": "part",
+            "status": "OUT",
+          },
         },
         {
           "dateLabel": "需求日",

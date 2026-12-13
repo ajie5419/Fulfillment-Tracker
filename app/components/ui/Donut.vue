@@ -14,6 +14,9 @@ const props = withDefaults(defineProps<{
   unit?: string
   height?: number
 }>(), { caption: '合计', height: 260 })
+function follow(to?: RouteLocationRaw) {
+  if (to) return navigateTo(to)
+}
 const total = computed(() => props.segments.reduce((n, s) => n + s.value, 0))
 const pct = (n: number) => formatSharePercent(n, total.value)
 const shareText = (label: string, n: number) => formatTaskStatusShare(label, n, total.value, props.unit)
@@ -39,6 +42,8 @@ const arcs = computed(() => {
         v-for="a in arcs"
         :key="a.key"
         class="seg"
+        :class="{ linked: a.to }"
+        @click="follow(a.to)"
         :style="{ stroke: `var(--ft-${a.tone})` }"
         cx="21"
         cy="21"
@@ -76,6 +81,8 @@ const arcs = computed(() => {
 .ring { flex: none; width: 168px; height: 168px; }
 .bg { fill: none; stroke: var(--ft-border); stroke-width: 6; }
 .seg { fill: none; stroke-width: 6; }
+.seg.linked { cursor: pointer; }
+.seg.linked:hover { stroke-width: 7; }
 .num { font-size: 7px; font-weight: 600; text-anchor: middle; fill: var(--ft-text); font-variant-numeric: tabular-nums; }
 .cap { font-size: 2.6px; text-anchor: middle; fill: var(--ft-text-2); }
 .legend { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }

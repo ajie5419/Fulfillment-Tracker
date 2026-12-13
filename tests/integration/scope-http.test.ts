@@ -1180,6 +1180,14 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
     expect(board.rows.find((r) => r.workOrderNumber === MINE)).toMatchObject({ hasPlan: true })
     expect(board.rows.find((r) => r.workOrderNumber === MINE)!.planNodes).toHaveLength(11)
     expect(Array.isArray(board.sourceByDept)).toBe(true)
+    const tasksUrl = '/api/board-tasks?kind=UNFINISHED'
+    expect((await fetch(base + tasksUrl)).status).toBe(401)
+    expect((await get(tasksUrl, pm)).status).toBe(400)
+    expect((await get('/api/board-tasks?kind=OTHER', pm)).status).toBe(400)
+    expect(await readApiBody(await get(tasksUrl + '&project=' + OTHER, pm))).toMatchObject({ total: 0, projects: [], owners: [], rows: [] })
+    const ownTasks = await readApiBody(await get(tasksUrl + '&project=' + MINE, pm))
+    expect(ownTasks.total).toBeGreaterThan(0)
+    expect(ownTasks.projects).toMatchObject([{ id: MINE }])
     // 设计 / 采购列表的"总计划节点"列
     const drawings = (await readApiBody((await get(`/api/drawings?workOrderNumber=${MINE}&view=all`, tech)))) as { rows: { componentName: string; planNode: { id: string; seq: number; name: string } | null }[] }
     expect(drawings.rows.find((r) => r.componentName === 'R14 图')!.planNode).toMatchObject({ id: design.id, name: '设计出图' })

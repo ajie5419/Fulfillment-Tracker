@@ -45,6 +45,7 @@ export function projectPlanTasks({ drawings, purchases, steps, assemblies, other
     }] : []),
     ...steps.flatMap((s) => s.planNodeId ? [{
       kind: 'step' as const,
+      step: { id: s.id, partId: s.partId, status: s.status, mode: s.mode },
       id: s.id,
       nodeId: s.planNodeId,
       name: `${s.part.name} · ${names.process.get(s.processId) ?? s.processId}（${MODE_TEXT[s.mode]}）`,

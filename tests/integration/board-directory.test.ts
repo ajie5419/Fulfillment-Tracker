@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getTestDatabaseUrl } from '../helpers/test-database'
+import { boardDetailQuery } from '../../shared/board-directory-query'
 import { DIRECTORY_PAGE_SIZE } from '../../shared/board-directory'
 import type { RoleContext } from '../../server/services/auth/permissions'
 
@@ -80,6 +81,60 @@ describe.skipIf(!url)('项目总览目录', () => {
     expect(result.charts.doneTasks).toBe(1)
   })
 
+  it('图表明细覆盖全部目录页，沿用筛选和权限，草稿单列、已完成不计入排行', async () => {
+    const { listBoardTasks } = await import('../../server/services/plan/board-tasks')
+    const read = (values: Record<string, unknown>) => listBoardTasks(scope, ctx, boardDetailQuery.parse(values), now)
+    const { charts } = await directory(scope, ctx, options, now)
+    for (const segment of charts.statusBreakdown) {
+      const result = await read({ kind: segment.status })
+      expect(result.total).toBe(segment.count)
+      expect(result.rows.every(row => row.status === segment.status)).toBe(true)
+    }
+    const draft = await read({ kind: 'DRAFT' })
+    expect(draft.rows[0]).toMatchObject({ workOrderNumber: nos[0], expectedDate: null, delayDays: 0 })
+    const bar = { kind: 'UNFINISHED', project: nos[108], pageSize: 1 }
+    const first = await read(bar)
+    expect(first.total).toBe(2)
+    expect(first.rows.map(r => r.name)).toEqual(['组装'])
+    expect((await read({ ...bar, page: 2 })).rows.map(r => r.name)).toEqual(['发运'])
+    expect((await read({ ...bar, dept: 'PROJECT' })).total).toBe(1)
+    expect((await read({ ...bar, mine: '1' })).total).toBe(0)
+    expect((await read({ ...bar, q: '普通客户' })).total).toBe(0)
+    expect((await read({ ...bar, delivery: 'soon' })).total).toBe(0)
+    expect((await read({ ...bar, delivery: 'late' })).total).toBe(2)
+    const hidden = await listBoardTasks([nos[0]!], ctx, boardDetailQuery.parse(bar), now)
+    expect(hidden).toMatchObject({ total: 0, rows: [], owners: [], projects: [] })
+  })
+
+  it('排队和历史工序在电脑端定位完整工序链，手机端回到节点，进行中的工序仍能直接打开', async () => {
+    const { listBoardTasks } = await import('../../server/services/plan/board-tasks')
+    const workOrderNumber = nos[105]!
+    const part = await db.part.create({ data: { workOrderNumber, name: '工件' } })
+    try {
+      await db.workOrderPlan.create({ data: { workOrderNumber, status: 'PUBLISHED', publishedAt: now } })
+      const node = await db.planNode.create({ data: { workOrderNumber, name: '加工', seq: 1, dept: 'PRODUCTION', planDate: new Date('2040-05-10') } })
+      const common = { partId: part.id, planNodeId: node.id, processId: 'process', mode: 'SELF' as const }
+      const old = await db.routeStep.create({ data: { ...common, seq: 1, status: 'DONE', finishedAt: new Date('2040-04-01') } })
+      const active = await db.routeStep.create({ data: { ...common, seq: 2, status: 'IN_PROGRESS' } })
+      const queued = await db.routeStep.create({ data: { ...common, seq: 3, status: 'PENDING' } })
+      const query = boardDetailQuery.parse({ kind: 'UNFINISHED', project: workOrderNumber })
+      const result = await listBoardTasks([workOrderNumber], ctx, query, now)
+      const row = result.rows[0]
+      expect(row?.link).toContain('node=' + node.id)
+      for (const step of [queued, old, active]) {
+        const record = row?.records.find(r => r.id === step.id)
+        expect(record?.link).toBe('/parts?wo=' + workOrderNumber + '&part=' + part.id + '&step=' + step.id)
+        if (step === active) expect(record?.mobileLink).toContain('stepId=' + step.id)
+        else expect(record?.mobileLink).toBeNull()
+      }
+    } finally {
+      await db.routeStep.deleteMany({ where: { partId: part.id } })
+      await db.part.delete({ where: { id: part.id } })
+      await db.planNode.deleteMany({ where: { workOrderNumber } })
+      await db.workOrderPlan.deleteMany({ where: { workOrderNumber } })
+    }
+  })
+
   it('节点延误被交期余量吸收，日期冲突转待核实，真正超出合同日才进入预计拖期', async () => {
     const { listPlans } = await import('../../server/services/plan/list')
     const { getPlan } = await import('../../server/services/plan/plan')
@@ -104,6 +159,13 @@ describe.skipIf(!url)('项目总览目录', () => {
         const risk = await directory(only, ctx, { ...options, delivery: 'risk' }, now)
         expect(risk.rows).toMatchObject([{ ...expected, delayDays: days }])
         expect(risk.charts.totalTasks).toBe(2)
+        const { listBoardTasks } = await import('../../server/services/plan/board-tasks')
+        for (const segment of risk.charts.statusBreakdown) {
+          const result = await listBoardTasks(only, ctx, boardDetailQuery.parse({ delivery: 'risk', kind: segment.status }), now)
+          expect(result.total).toBe(segment.count)
+          if (segment.status === 'UPSTREAM') expect(result.rows[0]?.pushedBy).toBe('下料')
+          if (segment.status === 'REVIEW') expect(result.rows[0]?.conflicts.length).toBeGreaterThan(0)
+        }
         expect((await directory(only, ctx, { ...options, delivery: 'late' }, now)).total).toBe(Number(late))
         expect(await getPlan(workOrderNumber, ctx, now)).toMatchObject({ ...expected, deliveryDelayDays: days })
         const detail = await getWorkOrderDetail(workOrderNumber, ctx, ctx, only, now)
@@ -149,5 +211,12 @@ describe.skipIf(!url)('项目总览目录', () => {
     await checkProgress(2, 50)
     await db.planTask.create({ data: { workOrderNumber, planNodeId: parent.id, name: '生产复核', ownerId: ctx.userId, planDate: base.planDate } })
     await checkProgress(3, 33)
+    await db.planTask.create({ data: { workOrderNumber, planNodeId: parent.id, name: '复核二', ownerId: 'second', planDate: base.planDate } })
+    const { listBoardTasks } = await import('../../server/services/plan/board-tasks')
+    const result = await listBoardTasks(only, ctx, boardDetailQuery.parse({ kind: 'ON_TRACK', owner: 'second' }), now)
+    expect(result.total).toBe(1)
+    expect(result.owners.map(o => o.id).sort()).toEqual([ctx.userId, 'second'])
+    expect(result.rows[0]?.records).toHaveLength(2)
+    expect(result.rows[0]?.link).toContain('node=' + parent.id)
   })
 })

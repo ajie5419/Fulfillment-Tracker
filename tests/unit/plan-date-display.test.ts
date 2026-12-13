@@ -63,6 +63,7 @@ describe('日期冲突双端展示与权限契约', () => {
       }] : [],
     }
     vi.stubGlobal('definePageMeta', vi.fn())
+    vi.stubGlobal('useOneShotQuery', vi.fn())
     vi.stubGlobal('computed', computed)
     vi.stubGlobal('useRoute', () => ({ query: { wo: 'WO-MOBILE' } }))
     const fetchPlan = vi.fn(async () => ({ data: ref(data), pending: ref(false), error: ref(null), refresh: vi.fn() }))

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
-import type { BoardProjectUnfinishedItem } from '#shared/board-charts'
+import { BOARD_DETAIL_KINDS, BOARD_TASK_STATUS_TEXT, type BoardDetailKind } from '#shared/board-charts'
 import { DELIVERY_FILTERS, DELIVERY_HORIZON_DAYS, DIRECTORY_PAGE_SIZE, DIRECTORY_SEARCH_LIMIT, type DeliveryFilter } from '#shared/board-directory'
 import { PLAN_STATUS_TEXT } from '#shared/plan'
 
@@ -57,18 +57,15 @@ function select(wo: string) {
   const query = { ...route.query, wo, edge: undefined, dir: undefined }
   return props.mobile && !detailOpen.value ? router.push({ query }) : router.replace({ query })
 }
-function projectLink(item: BoardProjectUnfinishedItem): RouteLocationRaw {
-  return {
-    path: route.path,
-    query: {
-      ...route.query,
-      p: item.page > 1 ? String(item.page) : undefined,
-      wo: item.workOrderNumber,
-      edge: undefined,
-      dir: undefined,
-    },
-    hash: route.hash,
-  }
+const detailKind = computed(() => BOARD_DETAIL_KINDS.find(key => key === route.query.tasks))
+const detailTitle = computed(() => detailKind.value && detailKind.value !== 'UNFINISHED'
+  ? BOARD_TASK_STATUS_TEXT[detailKind.value] + '明细' : '未完成节点')
+const clearDetails = { tasks: undefined, taskWo: undefined, taskDept: undefined, taskOwner: undefined, taskSort: undefined, taskPage: undefined }
+function taskLink(tasks: BoardDetailKind, taskWo?: string): RouteLocationRaw {
+  return { path: route.path, query: { ...route.query, ...clearDetails, tasks, taskWo }, hash: route.hash }
+}
+function closeDetails() {
+  return update(clearDetails)
 }
 watch([ready, pages], () => {
   if (ready.value && params.value.page > Math.max(1, pages.value)) void turn(Math.max(1, pages.value))
@@ -125,9 +122,19 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
       :ready="ready"
       :error="error"
       :mobile="mobile"
-      :project-link="projectLink"
+      :task-link="taskLink"
       @retry="refresh()"
     />
+
+    <template v-if="detailKind">
+      <van-popup v-if="mobile" :show="true" position="bottom" round safe-area-inset-bottom teleport="body" @click-overlay="closeDetails">
+        <van-nav-bar :title="detailTitle" right-text="关闭" @click-right="closeDetails" />
+        <BoardTaskDetails :kind="detailKind" :filters="params" mobile />
+      </van-popup>
+      <a-drawer v-else :open="true" :title="detailTitle" width="min(720px, 100vw)" @close="closeDetails">
+        <BoardTaskDetails :kind="detailKind" :filters="params" />
+      </a-drawer>
+    </template>
 
     <div class="directory" :class="{ mobile, detail: detailOpen }">
       <aside aria-label="工单目录">
