@@ -39,7 +39,7 @@ export const SOURCE_TEXT: Record<IssueSource, string> = SHARED_ISSUE_SOURCE_TEXT
 export const OPEN_STATUSES: IssueStatus[] = ['OPEN', 'ACCEPTED', 'RESOLVED']
 
 /** 异常关联对象类型（issue.refType） */
-export type IssueRefType = 'PART' | 'STEP' | 'UNMATCHED'
+export type IssueRefType = 'PART' | 'STEP' | 'UNMATCHED' | 'FOLLOW'
 
 /** 编号前缀：YC-YYMMDD-（工厂时区当天） */
 export function issueNoPrefix(now: Date): string {

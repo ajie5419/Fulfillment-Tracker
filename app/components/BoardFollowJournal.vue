@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { MCard, UiListItem } from '#components'
-import { FOLLOW_STATES, FOLLOW_STATE_TEXT } from '#shared/follow-record'
+import { ISSUE_STATUS_TEXT, followIssueLink, followNote } from '#shared/follow-record'
 import { FACTORY_TZ } from '#shared/dates'
 import { DIRECTORY_PAGE_SIZE } from '#shared/board-directory'
 
@@ -12,7 +12,7 @@ const query = computed(() => {
   const page = Number(id ? route.query.historyPage : route.query.journalPage)
   return {
     id, page: page > 0 && Number.isSafeInteger(page) ? page : 1, pageSize: DIRECTORY_PAGE_SIZE,
-    state: FOLLOW_STATES.find(s => s === route.query.journalState) ?? 'all',
+    workOrderNumber: typeof route.query.historyWo === 'string' ? route.query.historyWo : undefined,
   }
 })
 const { data, status, error, refresh } = useApiFetch('/api/board-records', {
@@ -22,7 +22,7 @@ defineExpose({ refresh })
 const pages = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / DIRECTORY_PAGE_SIZE)))
 const link = (patch: Record<string, string | undefined>) => ({ path: route.path, query: { ...route.query, ...patch } })
 const list = computed(() => link({ record: undefined, historyPage: undefined }))
-const follow = computed(() => link({ view: route.query.fromWeekly === '1' ? 'weekly' : 'follow', fromWeekly: undefined, record: undefined, historyPage: undefined, journalPage: undefined, journalState: undefined }))
+const follow = computed(() => link({ view: query.value.workOrderNumber ? undefined : route.query.fromWeekly === '1' ? 'weekly' : 'follow', historyWo: undefined, fromWeekly: undefined, record: undefined, historyPage: undefined, journalPage: undefined, journalState: undefined }))
 function turn(page: number) {
   return router.replace(link({ [query.value.id ? 'historyPage' : 'journalPage']: page > 1 ? String(page) : undefined }))
 }
@@ -33,41 +33,41 @@ const time = new Intl.DateTimeFormat('zh-CN', { timeZone: FACTORY_TZ, dateStyle:
 </script>
 
 <template>
-  <UiSectionCard :title="query.id ? '跟进历史' : '跟进台账'" :flat="mobile" padding="tight" class="journal">
+  <UiSectionCard :title="query.id ? '跟进历史' : '工单跟进记录'" :flat="mobile" padding="tight" class="journal">
     <template #extra>
-      <NuxtLink v-if="query.id" :to="list">台账</NuxtLink>
-      <NuxtLink :to="follow">{{ route.query.fromWeekly === '1' ? '返回周报' : '返回清单' }}</NuxtLink>
+      <NuxtLink v-if="query.id && query.workOrderNumber" :to="list">工单记录</NuxtLink>
+      <NuxtLink :to="follow">{{ query.workOrderNumber ? '返回工单' : route.query.fromWeekly === '1' ? '返回周报' : '返回清单' }}</NuxtLink>
       <UiRefreshButton @click="refresh()" />
     </template>
-    <div v-if="!query.id" class="controls">
-      <button v-for="state in FOLLOW_STATES" :key="state" type="button" :aria-pressed="state === query.state"
-        @click="router.replace(link({ journalState: state, journalPage: undefined }))">{{ FOLLOW_STATE_TEXT[state] }}</button>
-    </div>
     <p v-if="error" role="alert">跟进记录加载失败 · {{ apiError(error) }} <button type="button" @click="refresh()">重试</button></p>
     <p v-else-if="status !== 'success'" role="status">正在读取记录…</p>
     <p v-else-if="!data?.rows.length" class="ft-muted">暂无数据</p>
     <template v-else>
-      <p class="ft-muted">{{ query.id ? '按时间倒序，显示每次保存的内容' : '全部可查项目，包含已移出风险清单的事项' }} · 共 {{ data.total }} 条</p>
+      <p class="ft-muted">{{ query.id ? '按时间倒序，显示每次保存的内容' : query.workOrderNumber }} · 共 {{ data.total }} 条</p>
       <component :is="mobile ? MCard : UiListItem" v-for="row in data.rows" :key="row.id"
-        :tone="row.closed ? 'done' : row.due ? 'late' : 'primary'">
+        :tone="row.issue?.status === 'CLOSED' ? 'done' : row.due ? 'late' : 'primary'">
         <template #[mobile?'default':'title']>
           <div class="body">
             <div class="heading">
               <strong v-if="query.id">{{ row.title }}</strong>
-              <NuxtLink v-else :to="link({ record: row.id, historyPage: undefined })">{{ row.title }} · 查看历史</NuxtLink>
-              <span :class="{ 'ft-text-late': row.due }">{{ row.closed ? FOLLOW_STATE_TEXT.closed : row.due ? FOLLOW_STATE_TEXT.due : FOLLOW_STATE_TEXT.open }}</span>
+              <NuxtLink v-else :to="link({ record: row.id, historyPage: undefined })">{{ row.title }} · 查看备注</NuxtLink>
+              <NuxtLink v-if="row.issue" :to="followIssueLink(row.issue.id, row.workOrderNumber, route.fullPath, mobile)">
+                {{ row.issue.issueNo }} · {{ ISSUE_STATUS_TEXT[row.issue.status] }}
+              </NuxtLink>
+              <NuxtLink v-else-if="row.target === 'issue'" :to="followIssueLink(row.targetId, row.workOrderNumber, route.fullPath, mobile)">查看异常</NuxtLink>
+              <span v-if="row.nextDay" :class="{ 'ft-text-late': row.due }">下次提醒 {{ row.nextDay }}</span>
             </div>
             <p>{{ row.projectName }} · {{ row.workOrderNumber }}</p>
-            <BoardFollowEditor v-if="query.id && row.canEdit && query.page === 1" :key="row.version"
+            <BoardFollowEditor v-if="query.id && row.canEdit && query.page === 1" :key="row.id + ':' + row.version"
               :subject="{ target: row.target, targetId: row.targetId, workOrderNumber: row.workOrderNumber, version: row.version }"
-              :closed="row.closed" :promised="row.entries[0]?.promisedDay" :next="row.nextDay && row.nextDay >= data.today ? row.nextDay : null"
+              :closed="row.closed" :previous="row.closed ? undefined : followNote(row.entries[0])" :next="row.nextDay"
               :today="data.today" @saved="refresh()" />
             <div v-for="e in row.entries" :key="e.version" class="entry">
-              <div class="ft-muted">第 {{ e.version }} 次 · {{ e.actor }} · {{ time.format(new Date(e.createdAt)) }} · {{ e.closed ? FOLLOW_STATE_TEXT.closed : FOLLOW_STATE_TEXT.open }}</div>
-              <p v-if="e.communication">沟通情况　{{ e.communication }}</p>
+              <div class="ft-muted">第 {{ e.version }} 次 · {{ e.actor }} · {{ time.format(new Date(e.createdAt)) }}</div>
+              <p v-if="e.communication">备注　{{ e.communication }}</p>
               <p v-if="e.measures">处理措施　{{ e.measures }}</p>
-              <p v-if="e.result">处理结果　{{ e.result }}</p>
-              <div class="heading"><span v-if="e.promisedDay">承诺完成 {{ e.promisedDay }}</span><span v-if="e.nextDay">下次跟进 {{ e.nextDay }}</span></div>
+              <p v-if="e.result">{{ e.result }}</p>
+              <div class="heading"><span v-if="e.promisedDay">承诺完成 {{ e.promisedDay }}</span><span v-if="e.nextDay">当时设置提醒 {{ e.nextDay }}</span></div>
             </div>
           </div>
         </template>

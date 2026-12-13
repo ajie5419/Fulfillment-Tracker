@@ -2,10 +2,7 @@
 import { z } from 'zod'
 import { day } from './flow'
 
-export const category = z.enum(
-  ['DESIGN', 'CHANGE', 'MATERIAL_PAYMENT', 'MATERIAL_MGMT', 'OUTSOURCE_SCHEDULE', 'OUTSOURCE_QUALITY', 'WORKSHOP', 'CUSTOMER', 'OTHER'],
-  { message: '请选择分类' },
-)
+export { issueCategory as category } from '../../shared/issue-category'
 
 const note = z.string().trim().max(1000, '最多 1000 字')
 

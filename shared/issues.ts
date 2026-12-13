@@ -1,3 +1,5 @@
+export const ISSUE_TITLE_LIMIT = 100
+
 /** 异常闭环状态。 */
 export const ISSUE_STATUS_TEXT = { OPEN: '待受理', ACCEPTED: '处理中', RESOLVED: '待确认', CLOSED: '已关闭' } as const
 

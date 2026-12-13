@@ -56,11 +56,12 @@ it.each([false, true])('跟进清单按网址恢复、切换原因、查看节�
   })
   const query = fetchRows.mock.calls[0]?.[1].query
   expect(query?.value).toMatchObject({ page: 2, sort: 'date', project: 'A', owner: 'u', dept: 'TECH', mine: '1' })
+  expect(wrapper.text()).not.toContain('跟进台账')
   expect(wrapper.get('.follow-content').text()).toContain('即将到期 · 未分解')
   const links = wrapper.findAll('article .headline a').map(a => JSON.parse(a.attributes('href') ?? ''))
   expect(links[0]).toEqual({ path: mobile ? '/m/plan' : '/plan', query: { wo: 'A', node: 'n' } })
   expect(links[1]).toMatchObject({ path: mobile ? '/m/issues' : '/risks', query: { id: 'i', returnTo: route.fullPath } })
-  expect(JSON.parse(wrapper.findAll('a')[1]?.attributes('href') ?? '').query).toEqual({ p: '4' })
+  expect(JSON.parse(wrapper.findAll('a').find(a => a.text() === '返回目录')?.attributes('href') ?? '').query).toEqual({ p: '4' })
   await wrapper.findAll('.reasons button').find(b => b.text().includes('即将到期'))?.trigger('click')
   expect(replace).toHaveBeenCalledWith({ query: { ...route.query, followPage: undefined, followKind: 'DUE' }, hash: '' })
   route.query.followPage = '1'
@@ -89,19 +90,21 @@ it('跟进记录拒绝无效日期、空白、超长内容及无结果关闭', (
   }
 })
 
-it('关闭先填结果，撤掉后续提醒，失败时保留输入且可重试', async () => {
+it('仅填备注和可选提醒，失败时保留输入且可重试', async () => {
   const post = vi.fn().mockRejectedValueOnce(new Error('网络故障')).mockResolvedValueOnce({ id: 'record' })
   vi.stubGlobal('apiFetch', post)
   vi.stubGlobal('apiError', (e: Error) => e.message)
   vi.stubGlobal('ref', ref)
   vi.stubGlobal('reactive', reactive)
   const wrapper = mount(loadComponent('app/components/BoardFollowEditor.vue', { '#shared/follow-record': records }), {
-    props: { subject: { target: 'node', targetId: 'n', workOrderNumber: 'WO', version: 2 }, next: '2041-01-01', promised: '2041-01-02' },
+    props: { subject: { target: 'node', targetId: 'n', workOrderNumber: 'WO', version: 2 }, next: '2041-01-01' },
   })
   await wrapper.get('button').trigger('click')
-  await wrapper.get('input[type=checkbox]').setValue(true)
+  expect(wrapper.findAll('textarea')).toHaveLength(1)
+  expect(wrapper.findAll('input')).toHaveLength(1)
+  expect(wrapper.text()).not.toContain('处理结果')
   await wrapper.get('form').trigger('submit')
-  expect(wrapper.get('[role=alert]').text()).toContain('处理结果')
+  expect(wrapper.get('[role=alert]').text()).toContain('备注')
   expect(post).not.toHaveBeenCalled()
   await wrapper.findAll('textarea').at(-1)?.setValue('问题已解决')
   await wrapper.get('form').trigger('submit')
@@ -111,8 +114,23 @@ it('关闭先填结果，撤掉后续提醒，失败时保留输入且可重试'
   await wrapper.get('form').trigger('submit')
   await flushPromises()
   expect(post).toHaveBeenLastCalledWith('/api/board-records', { method: 'POST', body: expect.objectContaining({
-    version: 2, action: 'close', result: '问题已解决', promisedDay: '2041-01-02', nextDay: null,
+    version: 2, action: 'save', communication: '问题已解决', nextDay: '2041-01-01',
   }) })
   expect(wrapper.emitted('saved')).toEqual([['record']])
+  await wrapper.get('button').trigger('click')
+  await wrapper.get('textarea').setValue('供应商延期')
+  await wrapper.findAll('button').find(b => b.text() === '转为异常')?.trigger('click')
+  expect(wrapper.find('input[type=date]').exists()).toBe(false)
+  await wrapper.get('form').trigger('submit')
+  expect(wrapper.get('[role=alert]').text()).toContain('分类')
+  await wrapper.get('select').setValue('MATERIAL_MGMT')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(post).toHaveBeenLastCalledWith('/api/board-records', { method: 'POST', body: expect.objectContaining({
+    action: 'convert', communication: '供应商延期', category: 'MATERIAL_MGMT', nextDay: null,
+  }) })
+  await wrapper.findAll('button').find(b => b.text() === '转为异常')?.trigger('click')
+  expect(wrapper.find('select').exists()).toBe(true)
+  expect(records.followWrite.safeParse({ ...post.mock.calls.at(-1)?.[1].body, target: 'issue' }).success).toBe(false)
   wrapper.unmount()
 })

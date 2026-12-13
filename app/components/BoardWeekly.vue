@@ -151,7 +151,7 @@ const eventList = computed(() => query.value.section === 'added' || query.value.
           </template>
         </component>
         <component :is="mobile ? MCard : UiListItem" v-for="r in data.coordination" :key="r.target + r.id" :tone="FOLLOW_LEVELS[r.priority]?.tone">
-          <template #[mobile?'default':'title']><BoardFollowContent :row="r" :mobile="mobile" /></template>
+          <template #[mobile?'default':'title']><BoardFollowContent :row="r" :today="data.week.today" :mobile="mobile" /></template>
         </component>
         <div v-if="pages > 1" class="pager">
           <button type="button" :disabled="query.page <= 1" @click="turn(query.page - 1)">上一页</button>
