@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.2.0](https://github.com/ajie5419/Fulfillment-Tracker/compare/fulfillment-v0.1.1...fulfillment-v0.2.0) (2026-12-14)
+
+
+### Features
+
+* **board:** 在项目总览新增未完成任务排行与任务状态分布图表 ([#103](https://github.com/ajie5419/Fulfillment-Tracker/issues/103)) ([1ed00a3](https://github.com/ajie5419/Fulfillment-Tracker/commit/1ed00a3440032742962e1ba052c44828083f001f))
+* **board:** 增加项目周报与履约明细 ([#111](https://github.com/ajie5419/Fulfillment-Tracker/issues/111)) ([8ad447b](https://github.com/ajie5419/Fulfillment-Tracker/commit/8ad447b5973654e3b3ab5344d473d1683dfecca1))
+* **board:** 增加项目负责人跟进清单 ([#109](https://github.com/ajie5419/Fulfillment-Tracker/issues/109)) ([bd20bce](https://github.com/ajie5419/Fulfillment-Tracker/commit/bd20bce7e767548c46e4b831620b671f424a0116))
+* **board:** 增加项目跟进记录、到期提醒与闭环处理 ([#110](https://github.com/ajie5419/Fulfillment-Tracker/issues/110)) ([72423a2](https://github.com/ajie5419/Fulfillment-Tracker/commit/72423a2a248f59137afca08cb9dbcf630302831b))
+* **board:** 点击项目排行和任务状态图查看节点明细 ([#108](https://github.com/ajie5419/Fulfillment-Tracker/issues/108)) ([dcb4cc7](https://github.com/ajie5419/Fulfillment-Tracker/commit/dcb4cc77603a3f646a917d8147aa68112705e47a))
+* **board:** 突出风险项目并精简跟进清单与项目周报 ([#118](https://github.com/ajie5419/Fulfillment-Tracker/issues/118)) ([f268b21](https://github.com/ajie5419/Fulfillment-Tracker/commit/f268b21937b8467f5b94034b7a2cd8d18e1936ab))
+* **board:** 精简跟进备注并接入异常处理 ([#113](https://github.com/ajie5419/Fulfillment-Tracker/issues/113)) ([63f843e](https://github.com/ajie5419/Fulfillment-Tracker/commit/63f843e32c4c95f33c84d5927d71bde26baf8e4c))
+* **outsource:** 在外协台账按批次显示检验状态 ([#102](https://github.com/ajie5419/Fulfillment-Tracker/issues/102)) ([e44aee5](https://github.com/ajie5419/Fulfillment-Tracker/commit/e44aee5d3920a9e9c5e12395989a6d4cfe7862f9))
+* **plan:** 汇总日期问题并精简项目计划、部门计划和工单详情 ([#119](https://github.com/ajie5419/Fulfillment-Tracker/issues/119)) ([1d464c7](https://github.com/ajie5419/Fulfillment-Tracker/commit/1d464c76369f7cef147f52c6a6afee23db31d6c2))
+* **production:** 按产品与套号调度工序并跟踪外协返厂 ([#99](https://github.com/ajie5419/Fulfillment-Tracker/issues/99)) ([a05eb46](https://github.com/ajie5419/Fulfillment-Tracker/commit/a05eb46c751efa0b1b3612d786c87b02481333d8))
+* **ui:** 更新后弹窗并在确认时刷新页面 ([#97](https://github.com/ajie5419/Fulfillment-Tracker/issues/97)) ([75371c3](https://github.com/ajie5419/Fulfillment-Tracker/commit/75371c3e910e33972c5007d5fe0aa62e8d72800b))
+* **ui:** 精简技术与采购链路双端界面及次要筛选 ([#120](https://github.com/ajie5419/Fulfillment-Tracker/issues/120)) ([af473a9](https://github.com/ajie5419/Fulfillment-Tracker/commit/af473a9f80b2eb161841859c7a054314658b3e89))
+* **ui:** 精简生产、外协、异常处理与项目日历双端界面 ([#121](https://github.com/ajie5419/Fulfillment-Tracker/issues/121)) ([b0b2159](https://github.com/ajie5419/Fulfillment-Tracker/commit/b0b2159d21681ac2636ad71acfdf8b205374ad4c))
+* **ui:** 重构付款、设计、齐套、生产与外协表格减挤布局 ([#122](https://github.com/ajie5419/Fulfillment-Tracker/issues/122)) ([b6acfe5](https://github.com/ajie5419/Fulfillment-Tracker/commit/b6acfe574cb2d8a2c566fc5ed6cfe070e2843f71))
+* **workbench:** 按职责优化异常入口和待办处理 ([#114](https://github.com/ajie5419/Fulfillment-Tracker/issues/114)) ([dd2fb45](https://github.com/ajie5419/Fulfillment-Tracker/commit/dd2fb45fdad07dca16000abf01ad33c3c8a6839d))
+* **workbench:** 精简双端待办，统一采购超期提示并修复手机总览筛选遮挡 ([#116](https://github.com/ajie5419/Fulfillment-Tracker/issues/116)) ([b66f491](https://github.com/ajie5419/Fulfillment-Tracker/commit/b66f491d7f03f9ead3133d511615badaebc004df))
+* **workflow:** 校验工序转交权限并补齐异常待办和进货检验复核 ([#115](https://github.com/ajie5419/Fulfillment-Tracker/issues/115)) ([fa76ac4](https://github.com/ajie5419/Fulfillment-Tracker/commit/fa76ac45a84ba8a4e02ff0e54efa7bbeaa70c31c))
+
+
+### Bug Fixes
+
+* **deploy:** 甲骨文测试站按来源校验最新一轮同名检查 ([#117](https://github.com/ajie5419/Fulfillment-Tracker/issues/117)) ([65ee07a](https://github.com/ajie5419/Fulfillment-Tracker/commit/65ee07a67a99939173bdb9dbcf24856518017d46))
+* **outsource:** 按 QMS 报检自动登记外协返厂 ([#100](https://github.com/ajie5419/Fulfillment-Tracker/issues/100)) ([c7a797b](https://github.com/ajie5419/Fulfillment-Tracker/commit/c7a797b2ee50d5f2a30558ddc33a463d9731db66))
+* **plan:** 统一计划风险、预计拖期与节点延误统计 ([#107](https://github.com/ajie5419/Fulfillment-Tracker/issues/107)) ([f776c83](https://github.com/ajie5419/Fulfillment-Tracker/commit/f776c83e3649b1482da60fc451b4598352509e8a))
+* **plan:** 统一项目总览、项目计划与工单详情的节点进度统计 ([#104](https://github.com/ajie5419/Fulfillment-Tracker/issues/104)) ([26e3efa](https://github.com/ajie5419/Fulfillment-Tracker/commit/26e3efaa9192f2ca7bea1313e01d314bc5926608))
+* **plan:** 统一项目计划、节点明细和预警的未分解判定 ([#105](https://github.com/ajie5419/Fulfillment-Tracker/issues/105)) ([8975713](https://github.com/ajie5419/Fulfillment-Tracker/commit/89757131379657459e1f8d0e474504b6fc8e035e))
+* **plan:** 让部门计划已接收未分解卡片精确筛选节点 ([#106](https://github.com/ajie5419/Fulfillment-Tracker/issues/106)) ([4d2dbd4](https://github.com/ajie5419/Fulfillment-Tracker/commit/4d2dbd4750472100f2486aa4a788f5377eb904fc))
+
+
+### Performance Improvements
+
+* **board:** 缩小项目预测范围并增加试运行验收 ([#112](https://github.com/ajie5419/Fulfillment-Tracker/issues/112)) ([22536fd](https://github.com/ajie5419/Fulfillment-Tracker/commit/22536fdd818770e9f680cc15d4207fc28c24616d))
+
 ## [0.1.1](https://github.com/ajie5419/Fulfillment-Tracker/compare/fulfillment-v0.1.0...fulfillment-v0.1.1) (2026-12-03)
 
 
