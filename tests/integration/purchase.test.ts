@@ -388,6 +388,51 @@ describe.skipIf(!DB)('关键物料到货与付款（R10）', () => {
     expect(await db.purchaseLine.findUniqueOrThrow({ where: { id: replacement.id } })).toMatchObject({ status: 'OPEN', stage: 'PLAN_RECEIVED', arrivedDate: null, qmsInspectionId: null })
   })
 
+  it('进货检验人工关联保留质检流程，校验权限、供应商、重复提交和重新匹配', async () => {
+    const { pendingIncoming, incomingChoices, reviewIncoming } = await import('../../server/services/purchases/incoming-review')
+    const { loadRoleContext } = await import('../../server/utils/auth')
+    const ctx = await loadRoleContext('u-buyer', false)
+    const access = { ctx: { ...ctx, pmOf: new Set([WO]) }, scope: { all: true } as const }
+    const hidden = { ...access, scope: { all: false as const, workOrders: new Set<string>() } }
+    const a = await line({ materialName: '复核件一', supplierId: 'S-BRG' })
+    const b = await line({ materialName: '复核件二', supplierId: 'S-HYD' })
+    const id = 'INS-REVIEW'
+    await incomingInspection(id, { partName: '别名' })
+    expect((await s.incoming.matchIncoming(id)).result).toBe('NO_CANDIDATE')
+    expect(await pendingIncoming(hidden)).toEqual([])
+    expect((await pendingIncoming(access, WO)).some(i => i.id === id)).toBe(true)
+    expect((await incomingChoices(access, id)).some(l => l.id === a.id && !l.exact)).toBe(true)
+    await expect(reviewIncoming(hidden, id, { action: 'link', lineId: a.id })).rejects.toThrow('权限')
+    await expect(reviewIncoming(access, id, { action: 'link', lineId: b.id })).rejects.toThrow('供应商')
+    const link = () => reviewIncoming(access, id, { action: 'link', lineId: a.id })
+    const results = await Promise.allSettled([link(), link()])
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+    const current = () => db.purchaseLine.findUniqueOrThrow({ where: { id: a.id } })
+    expect(await current()).toMatchObject({ status: 'OPEN', stage: 'ARRIVED_INSPECTING' })
+    await db.qmsInspection.update({ where: { id }, data: { status: 'CLOSED', inspectionResult: 'PASS' } })
+    await s.incoming.matchIncomingInspections()
+    expect(await current()).toMatchObject({ status: 'ARRIVED', qmsInspectionId: id })
+    await expect(link()).rejects.toThrow('已处理')
+    expect(await db.auditLog.count({ where: { entityId: id, action: 'purchase.inspection.link' } })).toBe(1)
+    const retry = 'INS-RETRY'
+    await incomingInspection(retry, { partName: '需要修正', supplierId: 'S-HYD', status: 'CLOSED' })
+    await s.incoming.matchIncoming(retry)
+    await db.purchaseLine.update({ where: { id: b.id }, data: { materialName: '需要修正' } })
+    expect((await reviewIncoming(access, retry, { action: 'retry' })).result).toBe('MATCHED')
+    expect((await pendingIncoming(access)).some(i => i.id === id || i.id === retry)).toBe(false)
+    const multi = 'INS-REVIEW-MULTI'
+    const item = await line({ materialName: '同名待选择' })
+    await line({ materialName: '同名待选择' })
+    await incomingInspection(multi, { partName: '同名待选择', status: 'CLOSED' })
+    expect((await s.incoming.matchIncoming(multi)).result).toBe('MULTIPLE')
+    expect((await reviewIncoming(access, multi, { action: 'retry' })).result).toBe('MULTIPLE')
+    await s.pur.confirmArrival(item.id, { source: 'PC' }, 'u-buyer')
+    await expect(reviewIncoming(access, multi, { action: 'link', lineId: item.id })).rejects.toThrow('已处理')
+    await reviewIncoming(access, multi, { action: 'dismiss' })
+    expect((await s.incoming.matchIncoming(multi)).result).toBe('SKIPPED')
+    expect((await pendingIncoming(access)).some(i => i.id === multi)).toBe(false)
+  })
+
   it('W6：承诺日已过 → 黄（采购负责人、采购部负责人、项目经理；卡交期付款没付时加财务）→ 红（加项目部负责人、分管领导），不转异常；到货后消除', async () => {
     await db.paymentRequest.deleteMany()
     await db.purchaseLine.deleteMany()

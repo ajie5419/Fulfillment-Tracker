@@ -64,16 +64,16 @@ async function page(file: string) {
   return wrapper
 }
 
-it('手机异常待办直达手机详情，不提供普通转交', async () => {
+it.each([['RESOLVE_ISSUE', '处理异常'], ['VERIFY_ISSUE', '确认异常'], ['ACCEPT_ISSUE', '受理异常']])('手机异常待办 %s 直达手机详情，不提供普通转交', async (action, actionText) => {
   const navigate = vi.fn()
   vi.stubGlobal('navigateTo', navigate)
-  vi.stubGlobal('useTodos', async () => request([{ id: '1', title: '缺料', workOrderNumber: 'WO1', refType: 'issue', refId: 'i1', link: '/risks?id=i1', action: 'RESOLVE_ISSUE', actionText: '处理异常' }]))
+  vi.stubGlobal('useTodos', async () => request([{ id: '1', title: '缺料', workOrderNumber: 'WO1', refType: 'issue', refId: 'i1', link: '/risks?id=i1', action, actionText }]))
   vi.stubGlobal('useReminders', async () => request({ items: [], unread: 0, pinned: [] }))
   vi.stubGlobal('groupReminders', () => [])
   vi.stubGlobal('logout', vi.fn())
   const wrapper = await page('app/pages/m/index.vue')
   expect(wrapper.text()).not.toContain('转交')
-  await wrapper.findAll('button').find(b => b.text() === '处理异常')!.trigger('click')
+  await wrapper.findAll('button').find(b => b.text() === actionText)!.trigger('click')
   expect(navigate).toHaveBeenCalledWith({ path: '/m/issues', query: { id: 'i1', tab: 'todo' } })
 })
 

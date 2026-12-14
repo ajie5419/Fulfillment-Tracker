@@ -199,7 +199,9 @@ describe.skipIf(!DB)('异常闭环与看板', () => {
     expect(Number(b.issueNo.slice(prefix.length))).toBe(Number(a.issueNo.slice(prefix.length)) + 1)
     expect(a).toMatchObject({ source: 'MANUAL', status: 'OPEN', reporterId: 'u-worker', responsibleDeptId: 'D-4', responsibleUserId: 'u-head' }) // 车间 → 生产部
     expect(b).toMatchObject({ responsibleDeptId: 'D-3', responsibleUserId: 'u-qa', responsibleSupplierId: 'S-WELD' }) // 外协-质量 → 质量部
-    const c = await report({ category: 'DESIGN' }) // 技术部没有负责人 → 责任人为空
+    const { myIssueWork } = await import('../../server/services/issues/workbench')
+    const c = await report({ category: 'DESIGN' })
+    expect((await myIssueWork('u-worker', new Date())).find(t => t.refId === c.id)?.action).toBe('ACCEPT_ISSUE') // 技术部没有负责人 → 责任人为空
     expect(c).toMatchObject({ responsibleDeptId: 'D-0', responsibleUserId: null })
     await expect(report({ category: 'DESIGN', responsibleSupplierId: 'S-WELD' })).rejects.toThrow('外协单位')
     await expect(report({ workOrderNumber: 'NOPE' })).rejects.toThrow('工单不存在')
@@ -225,11 +227,26 @@ describe.skipIf(!DB)('异常闭环与看板', () => {
     await expect(s.issues.resolveIssue(issue.id, as('u-head'), '  ')).rejects.toThrow('请填写处理结果')
 
     await s.issues.resolveIssue(issue.id, as('u-head'), '已补发螺栓')
+    const { myIssueWork } = await import('../../server/services/issues/workbench')
+    const task = async (user: string) => (await myIssueWork(user, new Date())).find(t => t.refId === issue.id)
+    expect(await task('u-worker')).toMatchObject({ action: 'VERIFY_ISSUE', dueDay: null })
+    expect(await task('u-head')).toBeUndefined()
+    expect(await task('u-pm')).toBeUndefined()
+    await db.issue.update({ where: { id: issue.id }, data: { reporterId: null } })
+    expect((await task('u-pm'))?.action).toBe('VERIFY_ISSUE')
+    expect(await task('u-pdh')).toBeUndefined()
+    await db.issue.update({ where: { id: issue.id }, data: { workOrderNumber: 'UNASSIGNED-ORDER' } })
+    expect((await task('u-pdh'))?.action).toBe('VERIFY_ISSUE')
+    await db.issue.update({ where: { id: issue.id }, data: { workOrderNumber: WO } })
+    await db.issue.update({ where: { id: issue.id }, data: { reporterId: 'u-worker' } })
     await s.issues.rejectIssue(issue.id, as('u-worker'), '数量不够')
+    expect(await task('u-worker')).toBeUndefined()
+    expect((await task('u-head'))?.action).toBe('RESOLVE_ISSUE')
     expect((await issueOf(issue.id)).status).toBe('ACCEPTED')
     await s.issues.resolveIssue(issue.id, as('u-head'), '再次补发')
     await s.issues.addIssueNote(issue.id, as('u-pm'), '看过了')
     await s.issues.closeIssue(issue.id, as('u-worker'), '确认')
+    expect(await task('u-worker')).toBeUndefined()
     expect((await issueOf(issue.id)).status).toBe('CLOSED')
     await expect(s.issues.acceptIssue(issue.id, admin)).rejects.toThrow('已关闭')
     expect(await logsOf(issue.id)).toEqual(['->OPEN', 'OPEN>ACCEPTED', 'ACCEPTED>RESOLVED', 'RESOLVED>ACCEPTED', 'ACCEPTED>RESOLVED', '->-', 'RESOLVED>CLOSED'])

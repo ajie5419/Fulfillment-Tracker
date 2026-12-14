@@ -4,7 +4,7 @@
  * Unknown external names remain intact to preserve legacy scope and notifications.
  * Permissions and notifications compare identities; display labels are separate.
  */
-import type { BusinessDept } from '@prisma/client'
+import type { BusinessDept, Prisma } from '@prisma/client'
 import { BUSINESS_DEPT_NAME as SHARED_BUSINESS_DEPT_NAME, departmentLabel, isBusinessDeptCode, legacyBusinessDeptCode, type BusinessDeptCode } from '../../../shared/business-depts'
 import { prisma } from '../../utils/prisma'
 
@@ -94,10 +94,10 @@ export function representativeDeptId(identity: string, index: DeptIndex): string
 }
 
 /** 读部门树和对照表。含已删除的部门：历史异常上的责任部门仍能换算 */
-export async function loadDeptIndex(): Promise<DeptIndex> {
+export async function loadDeptIndex(db: Pick<Prisma.TransactionClient, 'qmsDepartment' | 'deptMapping'> = prisma): Promise<DeptIndex> {
   const [depts, mapping] = await Promise.all([
-    prisma.qmsDepartment.findMany({ select: { id: true, name: true, parentId: true, isDeleted: true } }),
-    prisma.deptMapping.findMany(),
+    db.qmsDepartment.findMany({ select: { id: true, name: true, parentId: true, isDeleted: true } }),
+    db.deptMapping.findMany(),
   ])
   return {
     depts: new Map(depts.map((d) => [d.id, { name: d.name, parentId: d.parentId || null, isDeleted: d.isDeleted }])),

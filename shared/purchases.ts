@@ -52,3 +52,9 @@ export const PAYMENT_STATUS_TEXT = { PENDING: '待付', PAID: '已付', ON_HOLD:
 /** 付款款项类型（申请付款时联动推进采购阶段）。 */
 export const PAYMENT_KIND_TEXT = { PREPAYMENT: '预付款', DELIVERY_PAYMENT: '提货款', OTHER: '其他款项' } as const
 export type PaymentKindKey = keyof typeof PAYMENT_KIND_TEXT
+
+/** 进货检验待确认，沿用 incoming_check 的历史编码。 */
+export const INCOMING_REVIEW_TEXT = { NO_CANDIDATE: '未匹配', MULTIPLE: '匹配多行' } as const
+export type IncomingReason = keyof typeof INCOMING_REVIEW_TEXT
+export const needsIncomingReview = (result: string): result is IncomingReason => Object.hasOwn(INCOMING_REVIEW_TEXT, result)
+export const INCOMING_ID_LIMIT = 64
