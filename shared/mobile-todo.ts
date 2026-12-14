@@ -65,12 +65,14 @@ export function todoDueDay(t: { dueDay?: string | null; dueAt?: string | Date | 
  * 待办卡片的主操作按钮文字，与 pages/m/index.vue 的 open() 分支一一对应；不能在手机上处理的给 null。接收计划节点 → 手机端"部门计划"。
  */
 export function todoPrimaryLabel(t: {
+  refType?: string
   action: string
   plan?: unknown
   planTask?: unknown
   release?: unknown
   step?: { status: string; mode: string } | null
 }): string | null {
+  if (t.refType === 'drawing') return '查看任务'
   if (t.action === RESOLVE_ISSUE || t.action === VERIFY_ISSUE || t.action === ACCEPT_ISSUE) return TODO_ACTION_TEXT[t.action]
   if (t.action === 'PURCHASE_PLAN_ISSUED') return '查看采购计划'
   if (t.plan) return '去接收'

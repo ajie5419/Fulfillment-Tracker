@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import * as dates from '../../shared/dates'
+import * as purchases from '../../shared/purchases'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import * as Vue from 'vue'
@@ -169,4 +171,53 @@ it('四态跟随原生请求结果，失败和加载中的统计使用占位符�
   expect(state.value).toBe('success')
   expect(displayStat(0)).toBe(0)
   expect(displayStat(null)).toBe('—')
+})
+
+it('工作台只显示一次工单号，展开说明不会打开设计任务，提醒失败可单独重试', async () => {
+  const navigate = vi.fn()
+  const reminders = request({ items: [], unread: 0, pinned: [] }, true)
+  vi.stubGlobal('navigateTo', navigate)
+  vi.stubGlobal('useTodos', async () => request([{
+    id: 'd', refType: 'drawing', refId: 'a/b', workOrderNumber: 'WO1',
+    title: '完成设计任务：WO1 · 主梁总图', actionText: '完成设计任务', suggestion: '核对图号',
+  }]))
+  vi.stubGlobal('useReminders', async () => reminders)
+  vi.stubGlobal('groupReminders', () => [])
+  vi.stubGlobal('logout', vi.fn())
+  const wrapper = await page('app/pages/m/index.vue')
+  expect(wrapper.text().match(/WO1/g)).toHaveLength(1)
+  expect(wrapper.get('.todo-title').text()).toBe('主梁总图')
+  expect(wrapper.get('details').attributes('open')).toBeUndefined()
+  await wrapper.get('summary').trigger('click')
+  expect(navigate).not.toHaveBeenCalled()
+  expect(wrapper.text()).toContain('提醒加载失败')
+  await wrapper.findAll('button').find(b => b.text() === '重试')!.trigger('click')
+  expect(reminders.refresh).toHaveBeenCalledOnce()
+  await wrapper.findAll('button').find(b => b.text() === '查看任务')!.trigger('click')
+  expect(navigate).toHaveBeenCalledWith('/m/drawings?id=a%2Fb')
+})
+
+it('电脑采购行按实际超期基准提示，承诺早于需求也不会把逾期显示为提前', async () => {
+  const component = loadComponent('app/components/PurchaseRowItem.vue', { '#shared/purchases': purchases, '#shared/dates': dates })
+  const row = Vue.reactive({
+    needDate: '2026-12-12', promisedDate: '2026-12-09', lateDays: 5, status: 'OPEN', progressText: '缺料',
+    payments: [], blockedByPayment: true, materialName: 'Q355B',
+  })
+  const wrapper = mount(component, {
+    props: { row, checked: false, canEdit: true, canSelect: true, canTechConfirm: false, busy: false, techUsers: [] },
+    global: {
+      mocks: { qtyText: () => '1 吨' },
+      stubs: { ACheckbox: true, UiAlertMark: true, PurchaseStagePopover: true, ATag: container, AButton: button, ADropdown: true, AMenu: true, AMenuItem: true },
+    },
+  })
+  cleanups.push(() => wrapper.unmount())
+  expect(wrapper.get('.pur-var.late').text()).toBe('超承诺日 5 天')
+  expect(wrapper.text()).toContain('卡付款')
+  expect(wrapper.text()).not.toContain('提前')
+  Object.assign(row, { promisedDate: null, lateDays: 2 })
+  await Vue.nextTick()
+  expect(wrapper.get('.pur-var.late').text()).toBe('超需求日 2 天')
+  Object.assign(row, { lateDays: 0, promisedDate: '2026-12-15' })
+  await Vue.nextTick()
+  expect(wrapper.get('.pur-var.risk').text()).toBe('预计晚于需求 3 天')
 })

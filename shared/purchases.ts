@@ -58,3 +58,15 @@ export const INCOMING_REVIEW_TEXT = { NO_CANDIDATE: '未匹配', MULTIPLE: '匹�
 export type IncomingReason = keyof typeof INCOMING_REVIEW_TEXT
 export const needsIncomingReview = (result: string): result is IncomingReason => Object.hasOwn(INCOMING_REVIEW_TEXT, result)
 export const INCOMING_ID_LIMIT = 64
+
+/** 延误按较早的约定日计算。日期字段为 YYYY-MM-DD 或其 ISO 序列化值。 */
+export function purchaseDeadline(needDate: string, promisedDate: string | null) {
+  const need = needDate.slice(0, 10)
+  const promise = promisedDate?.slice(0, 10)
+  return promise && promise < need ? { day: promise, label: '承诺日' } : { day: need, label: '需求日' }
+}
+
+export function purchaseDelayText(row: { needDate: string; promisedDate: string | null; lateDays: number }) {
+  if (!row.lateDays) return ''
+  return `超${purchaseDeadline(row.needDate, row.promisedDate).label} ${row.lateDays} 天`
+}

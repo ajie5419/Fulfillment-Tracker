@@ -1,5 +1,5 @@
 import { computed, type Ref } from 'vue'
-import { showTodoTransfer, groupByBucket, type WorkBucket } from '#shared/workbench'
+import { workbenchTitle, showTodoTransfer, groupByBucket, type WorkBucket } from '#shared/workbench'
 import { todoActionText } from '#shared/todo-actions'
 import type { useTodos } from './useFlow'
 import type { ReminderItem, useReminders } from './useReminders'
@@ -64,7 +64,7 @@ export function useWorkbenchFeed(options: { todos: Ref<WorkbenchTodo[]>; reminde
         kind: 'todo',
         bucket,
         tone: bucket === 'OVERDUE' ? 'late' : 'normal',
-        title: t.title,
+        title: workbenchTitle(t.title, t.actionText, t.workOrderNumber),
         wo: t.workOrderNumber ?? null,
         dueDay: t.dueDay ?? null,
         createdAt: String(t.createdAt),

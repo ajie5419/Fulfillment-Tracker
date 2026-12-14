@@ -359,7 +359,7 @@ async function paid() {
               v-for="r in g.rows" :key="r.id" :row="r"
               :checked="selectedKeys.includes(r.id)" :can-select="canSelectForPay(r)"
               :can-edit="canEdit(r)" :can-tech-confirm="canTechConfirm(r)" :busy="busy"
-              :tech-users="techUsers" :today-str="todayStr"
+              :tech-users="techUsers"
               @select="(checked) => toggleSelect(r, checked)" @edit="openEdit(r)" @arrive="openArrive(r)"
               @undo="undo(r)" @remove="remove(r)" @comment="commenting = { id: r.id, name: r.materialName }"
               @stage="(p) => changeStage(r, p)" @tech-confirm="confirmTech(r)"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { purchaseDelayText } from '#shared/purchases'
 /**
  * 手机到货确认页（R10，沿用发放签收的"看内容 → 签收"）：看物料、需求日、承诺日、付款情况，点"确认到货"。
  * 晚于需求日或承诺日时可以顺手选延误原因（不清楚可不填，采购稍后补）；确认错了可以撤销。
@@ -108,7 +109,7 @@ const sourceText = { MOBILE: '手机确认', PC: '电脑确认', QMS_INSPECTION:
       <div class="summary">
         <div class="m-row">
           <van-tag :type="PURCHASE_PROGRESS_TYPE[line.progressText] ?? 'default'">{{ line.progressText }}</van-tag>
-          <span v-if="line.lateDays" class="late m-text-late">晚 {{ line.lateDays }} 天</span>
+          <span v-if="line.lateDays" class="late m-text-late">{{ purchaseDelayText(line) }}</span>
         </div>
         <div class="m-title summary-name">{{ line.materialName }}</div>
         <div class="m-meta"><span>{{ line.workOrderNumber }}</span><span>需求 {{ dayText(line.needDate) }}</span><span>{{ line.promisedDate ? `承诺 ${dayText(line.promisedDate)}` : '未承诺' }}</span></div>
@@ -122,7 +123,7 @@ const sourceText = { MOBILE: '手机确认', PC: '电脑确认', QMS_INSPECTION:
         <van-cell title="需求日" :value="dayText(line.needDate)" />
         <van-cell title="承诺到货日" :value="line.promisedDate ? dayText(line.promisedDate) : '未承诺'" />
         <van-cell title="进度">
-          <template #value><van-tag :type="PURCHASE_PROGRESS_TYPE[line.progressText] ?? 'default'">{{ line.progressText }}</van-tag><span v-if="line.lateDays" class="muted"> 晚 {{ line.lateDays }} 天</span></template>
+          <template #value><van-tag :type="PURCHASE_PROGRESS_TYPE[line.progressText] ?? 'default'">{{ line.progressText }}</van-tag></template>
         </van-cell>
         <van-cell v-if="line.delayReason" title="延误原因" :value="line.delayReasonText ?? ''" :label="line.delayNote ?? ''" />
         <van-cell title="采购负责人" :value="line.ownerText" />

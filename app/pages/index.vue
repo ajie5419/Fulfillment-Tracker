@@ -81,7 +81,7 @@ async function openGroup(g: NotificationGroup) {
 
 <template>
   <div class="wb">
-    <UiSectionCard icon="inbox" padding="none" :title="isNotifications ? '通知' : '我的待办'" tray>
+    <UiSectionCard icon="inbox" padding="none" title="工作台" tray>
       <template #extra>
         <a-button v-if="isNotifications && !pending && !remindersError && counts.unread > 0" size="small" @click="readAll">全部标为已读</a-button>
         <a-button v-if="!isNotifications" class="ft-btn-ink" type="primary" size="small" @click="reporting = true">上报异常</a-button>
@@ -174,7 +174,7 @@ async function openGroup(g: NotificationGroup) {
                     </details>
                   </template>
                   <template #extra>
-                    <span class="due" :class="{ late: c.bucket === 'OVERDUE' }">{{ c.dueDay ? `${c.bucket === 'OVERDUE' ? '逾期 · ' : '截止 '}${c.dueDay}` : '未定截止日' }}</span>
+                    <span v-if="c.dueDay" class="due" :class="{ late: c.bucket === 'OVERDUE' }">截止 {{ c.dueDay }}</span>
                     <div v-if="c.todo" class="ops">
                       <a-button v-if="c.todo.action === 'CONFIRM_TECH_AGREEMENT' && c.todo.purchaseTech" size="small" type="primary" class="ft-btn-ink" @click="confirmPurchaseTech(c.todo)">确认技术协议</a-button>
                       <a-button v-else-if="c.todo.refType === 'issue'" size="small" @click="issueId = c.todo.refId">{{ c.todo.actionText }}</a-button>

@@ -199,7 +199,7 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
   border-radius: var(--ft-card-radius);
   box-shadow: var(--ft-card-shadow);
 }
-.filter-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; flex: 1; min-width: 0; }
+.filter-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; flex: 1 1 480px; min-width: 0; }
 .search-input { width: clamp(200px, 28vw, 320px); max-width: 100%; padding: 6px 10px; }
 .mine-check { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--ft-text-2); white-space: nowrap; }
 .follow-link { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--ft-border); border-radius: 6px; font-size: 13px; color: var(--ft-primary-text); }
@@ -231,7 +231,8 @@ label, small { font-size: 12px; }
 .back { display: none; }
 
 .board-overview.mobile { gap: 12px; }
-.board-overview.mobile .search-input { width: 100%; }
+.board-overview.mobile .filter-controls, .board-overview.mobile .filter-right { flex-basis: 100%; justify-content: space-between; }
+.board-overview.mobile .search-input { width: 100%; box-sizing: border-box; }
 .board-overview.mobile .directory { display: block; height: auto; min-height: 280px; }
 .board-overview.mobile aside { border-right: 0; }
 .board-overview.mobile .workspace { display: none; }
