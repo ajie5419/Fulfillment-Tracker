@@ -115,16 +115,11 @@ const sourceText = { MOBILE: '手机确认', PC: '电脑确认', QMS_INSPECTION:
         <div class="m-meta"><span>{{ line.workOrderNumber }}</span><span>需求 {{ dayText(line.needDate) }}</span><span>{{ line.promisedDate ? `承诺 ${dayText(line.promisedDate)}` : '未承诺' }}</span></div>
       </div>
       <van-cell-group inset class="group" title="明细">
-        <van-cell title="物料" :value="line.materialName" :label="line.spec ?? ''" />
+        <van-cell v-if="line.spec" title="规格型号" :value="line.spec" />
         <van-cell title="数量" :value="qtyText(line)" />
         <van-cell title="供应商" :value="line.supplierName ?? '—'" />
-        <van-cell title="工单" :value="line.workOrderNumber" :label="line.projectName ?? line.customerName ?? ''" />
+        <van-cell v-if="line.projectName || line.customerName" title="项目 / 客户" :value="line.projectName ?? line.customerName ?? ''" />
         <van-cell v-if="line.partName" title="用于工件" :value="line.partName" />
-        <van-cell title="需求日" :value="dayText(line.needDate)" />
-        <van-cell title="承诺到货日" :value="line.promisedDate ? dayText(line.promisedDate) : '未承诺'" />
-        <van-cell title="进度">
-          <template #value><van-tag :type="PURCHASE_PROGRESS_TYPE[line.progressText] ?? 'default'">{{ line.progressText }}</van-tag></template>
-        </van-cell>
         <van-cell v-if="line.delayReason" title="延误原因" :value="line.delayReasonText ?? ''" :label="line.delayNote ?? ''" />
         <van-cell title="采购负责人" :value="line.ownerText" />
         <van-cell v-for="p in line.payments" :key="p.id" title="付款申请" :value="`${p.statusText} ${moneyWithUnit(p.amount)}`" :label="p.blocksDelivery ? '卡交期' : ''" />

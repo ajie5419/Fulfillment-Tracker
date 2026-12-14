@@ -113,6 +113,11 @@ function remove(row: PaymentRow) {
   })
 }
 
+const filterChips = computed(() =>
+  filter.blocking
+    ? [{ key: 'blocking', text: '仅看卡交期', clear: () => { filter.blocking = undefined } }]
+    : [],
+)
 const statusOptions = [
   { value: 'UNPAID', label: '未付' },
   { value: 'PENDING', label: '待付' },
@@ -139,8 +144,8 @@ const groupColumns = columns.filter((c) => c.key !== 'wo')
   <div class="ft-page">
   <a-result v-if="error" status="error" title="列表加载失败" :sub-title="apiError(error)"><template #extra><a-button @click="refresh()">重试</a-button></template></a-result>
   <div v-if="!statsError && !error" class="ft-stats">
-    <UiStatCard label="待付" :value="stats ? stats.pending : '—'" unit="笔" tone="primary" accent icon="dot" clickable :active="filter.status === 'PENDING' && !filter.blocking" sub="财务还没处理的" @click="applyStatus('PENDING')" />
-    <UiStatCard label="卡交期未付" :value="stats ? stats.blockingUnpaid : '—'" unit="笔" tone="late" accent icon="alert" clickable :active="filter.status === 'UNPAID' && filter.blocking === '1'" sub="待付 + 暂缓里卡交期的" @click="applyStatus('UNPAID', '1')" />
+    <UiStatCard label="待付" :value="stats ? stats.pending : '—'" unit="笔" tone="primary" accent icon="dot" clickable :active="filter.status === 'PENDING' && !filter.blocking" @click="applyStatus('PENDING')" />
+    <UiStatCard label="卡交期未付" :value="stats ? stats.blockingUnpaid : '—'" unit="笔" tone="late" accent icon="alert" clickable :active="filter.status === 'UNPAID' && filter.blocking === '1'" sub="待付及暂缓中卡交期" @click="applyStatus('UNPAID', '1')" />
     <UiStatCard label="暂缓" :value="stats ? stats.onHold : '—'" unit="笔" tone="risk" accent icon="warn" clickable :active="filter.status === 'ON_HOLD' && !filter.blocking" @click="applyStatus('ON_HOLD')" />
     <UiStatCard label="已付" :value="stats ? stats.paid : '—'" unit="笔" tone="done" accent icon="check" clickable :active="filter.status === 'PAID' && !filter.blocking" @click="applyStatus('PAID')" />
   </div>
@@ -148,7 +153,6 @@ const groupColumns = columns.filter((c) => c.key !== 'wo')
     <div class="ft-toolbar">
       <a-segmented v-model:value="filter.status" :options="statusOptions" />
       <div class="ft-toolbar-right">
-        <a-tag v-if="filter.blocking" color="red" closable @close="filter.blocking = undefined">只看卡交期</a-tag>
         <a-select
           v-model:value="filter.workOrderNumber"
           allow-clear
@@ -162,11 +166,10 @@ const groupColumns = columns.filter((c) => c.key !== 'wo')
         <a-button v-if="canDoAny(me, 'payment')" type="primary" class="ft-btn-ink" @click="creating = true">申请付款</a-button>
       </div>
     </div>
-    <a-space size="large" class="totals">
-      <span>未付 <b>{{ totals.count }}</b> 笔</span>
-      <span :class="{ warn: totals.blocking }">其中卡交期 <b>{{ totals.blocking }}</b> 笔</span>
-      <span v-if="!totals.amountHidden">未付金额 <b>{{ moneyText(totals.amount) }}</b> 元</span>
-    </a-space>
+    <UiFilterChips :items="filterChips" @clear-all="filter.blocking = undefined" />
+    <div v-if="totals.count && !totals.amountHidden" class="totals muted">
+      当前列表未付合计 <strong>{{ moneyText(totals.amount) }}</strong> 元
+    </div>
     <a-spin v-if="layout === 'group' && !rows.length" :spinning="pending"><a-empty description="没有付款申请" /></a-spin>
     <div v-for="t in tables" :key="t.key" :class="{ 'ft-wo-group': layout === 'group' }">
     <UiWoGroupHead v-if="layout === 'group'" :no="t.workOrderNumber" v-bind="paidOf(t)" label="已付" :count="t.rows.length" unit="笔" />
@@ -216,14 +219,14 @@ const groupColumns = columns.filter((c) => c.key !== 'wo')
           <div v-if="record.financeNote" class="muted">{{ record.financeNote }}</div>
         </template>
         <template v-else-if="column.key === 'actions'">
-          <a-space size="small" wrap>
+          <div class="row-actions">
             <template v-if="record.permissions.setStatus">
               <a-button v-if="record.status !== 'PAID'" type="primary" size="small" @click="openStatus(record as PaymentRow, 'PAID')">标记已付</a-button>
               <a-button v-if="record.status === 'PENDING'" size="small" @click="openStatus(record as PaymentRow, 'ON_HOLD')">暂缓</a-button>
               <a-button v-if="record.status !== 'PENDING'" size="small" @click="openStatus(record as PaymentRow, 'PENDING')">改回待付</a-button>
             </template>
             <a-button v-if="record.permissions.delete" size="small" danger @click="remove(record as PaymentRow)">删除</a-button>
-          </a-space>
+          </div>
         </template>
       </template>
     </a-table>
@@ -241,9 +244,10 @@ const groupColumns = columns.filter((c) => c.key !== 'wo')
 </template>
 
 <style scoped>
-.totals { margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.totals { margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+.totals strong { color: var(--ft-text); }
 .muted { color: var(--ft-text-2); font-size: 12px; }
-.warn { color: var(--ft-late-text); }
+.row-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
 .line { line-height: 22px; }
 .small-tag { margin-left: 6px; font-size: 11px; line-height: 16px; }
 </style>

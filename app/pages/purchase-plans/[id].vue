@@ -65,7 +65,12 @@ const statusText = (item: Item) => !item.convertedLineId ? '未转入' : `已转
           <a-popconfirm v-if="plan.status === 'ISSUED' && me?.can.purchasePlan" title="撤回后可编辑，已经转入的物料采购保留，且不允许修改对应明细。" @confirm="changeStatus('withdraw')"><a-button :disabled="busy">撤回</a-button></a-popconfirm>
           <a-button v-if="plan.status === 'ISSUED' && me?.can.purchasePlanConvert" type="primary" :loading="busy" :disabled="plan.progress.converted === plan.progress.total" @click="convert()">整单转物料采购</a-button>
         </a-space>
-        <p class="muted">总计划节点：{{ plan.planNode ? `${plan.planNode.seq}. ${plan.planNode.name}` : '未关联' }}<br>创建人：{{ plan.createdBy }}<template v-if="plan.issuedAt"><br>最近下发：{{ plan.issuedAt.slice(0, 10) }}（{{ plan.issuedBy }}）</template><br>{{ plan.note || '无备注' }}</p>
+        <div class="plan-meta muted">
+          <span v-if="plan.planNode">节点：{{ plan.planNode.seq }}. {{ plan.planNode.name }}</span>
+          <span>创建：{{ plan.createdBy }}</span>
+          <span v-if="plan.issuedAt">下发：{{ plan.issuedAt.slice(0, 10) }}（{{ plan.issuedBy }}）</span>
+        </div>
+        <p v-if="plan.note" class="muted plan-note">{{ plan.note }}</p>
       </UiSectionCard>
       <UiSectionCard tray title="计划明细" style="margin-top: 16px">
         <template #extra><a-button v-if="editable" :disabled="busy" @click="editItem()">添加明细</a-button></template>
@@ -73,7 +78,12 @@ const statusText = (item: Item) => !item.convertedLineId ? '未转入' : `已转
         <div class="ft-well list">
           <UiListItem v-for="item in plan.items" :key="item.id" :tone="item.convertedLine?.status === 'ARRIVED' ? 'done' : 'none'">
             <template #title>{{ item.materialName }} <span class="muted">{{ item.spec }}</span></template>
-            <template #desc><div>{{ item.quantity }} {{ item.unit }} · 需求日 {{ item.needDate?.slice(0, 10) || '待补齐' }}</div><div>工件：{{ item.part?.name || '—' }} · 供应商：{{ item.supplierName || '—' }}</div><div v-if="item.note">{{ item.note }}</div><NuxtLink v-if="item.convertedLineId" :to="`/purchases?wo=${encodeURIComponent(plan.workOrderNumber)}&id=${item.convertedLineId}`">{{ statusText(item) }}</NuxtLink><span v-else>未转入</span></template>
+            <template #desc>
+              <div>{{ item.quantity }} {{ item.unit }} · 需求日 {{ item.needDate?.slice(0, 10) || '待补齐' }}<template v-if="item.part?.name"> · 工件 {{ item.part.name }}</template><template v-if="item.supplierName"> · {{ item.supplierName }}</template></div>
+              <div v-if="item.note">{{ item.note }}</div>
+              <NuxtLink v-if="item.convertedLineId" :to="`/purchases?wo=${encodeURIComponent(plan.workOrderNumber)}&id=${item.convertedLineId}`">{{ statusText(item) }}</NuxtLink>
+              <span v-else class="muted">未转入</span>
+            </template>
             <template #extra><a-space wrap>
               <a-button v-if="editable && !item.convertedLineId" size="small" :disabled="busy" @click="editItem(item)">编辑</a-button>
               <a-popconfirm v-if="editable && !item.convertedLineId" title="删除这项明细？" @confirm="removeItem(item.id)"><a-button size="small" danger :disabled="busy">删除</a-button></a-popconfirm>
@@ -109,4 +119,6 @@ const statusText = (item: Item) => !item.convertedLineId ? '未转入' : `已转
 </template>
 <style scoped>
 .muted { color: var(--ft-text-2); font-size: 13px; overflow-wrap: anywhere; }
+.plan-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.plan-note { margin: 6px 0 0; }
 </style>

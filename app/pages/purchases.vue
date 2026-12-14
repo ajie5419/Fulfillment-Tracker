@@ -71,6 +71,16 @@ function changePage(p: number, size: number) {
   void changeQuery({ page: size === pageSize.value && p !== 1 ? String(p) : undefined, pageSize: String(size) }, false)
 }
 const applyView = (view: string) => (filter.view = filter.view === view ? 'open' : view)
+const stageGroupOptions = computed(() => PURCHASE_STAGE_GROUPS.map((g) => ({ value: g.key, label: g.label })))
+const extraFilterCount = computed(() => Number(!!filter.stageGroup))
+const filterChips = computed(() => {
+  const items: { key: string; text: string; clear: () => void }[] = []
+  if (filter.stageGroup) {
+    const label = PURCHASE_STAGE_GROUPS.find((g) => g.key === filter.stageGroup)?.label ?? filter.stageGroup
+    items.push({ key: 'stageGroup', text: `阶段：${label}`, clear: () => { filter.stageGroup = undefined } })
+  }
+  return items
+})
 
 // ───── 按项目/工单轻分组汇总 ─────
 const workOrderMap = computed(() => new Map(workOrders.value.map((w) => [w.workOrderNumber, w])))
@@ -294,13 +304,13 @@ async function paid() {
   <div class="ft-page">
   <div class="ft-stats">
     <UiStatCard label="未到货" :value="stats ? stats.open : '—'" unit="项" tone="primary" accent icon="dot" clickable :active="filter.view === 'open'" @click="applyView('open')">
-      <template #sub>其中无承诺日 <span :class="{ warn: stats?.noPromise }">{{ stats ? stats.noPromise : '—' }}</span></template>
+      <template #sub>无承诺日 <span :class="{ warn: stats?.noPromise }">{{ stats ? stats.noPromise : '—' }}</span></template>
     </UiStatCard>
-    <UiStatCard label="缺料" :value="stats ? stats.shortage : '—'" unit="项" tone="late" accent icon="alert" clickable :active="filter.view === 'shortage'" sub="未到货且已到需求日" @click="applyView('shortage')" />
+    <UiStatCard label="缺料" :value="stats ? stats.shortage : '—'" unit="项" tone="late" accent icon="alert" clickable :active="filter.view === 'shortage'" sub="已到需求日未到货" @click="applyView('shortage')" />
     <UiStatCard label="延误" :value="stats ? stats.delay.late : '—'" unit="项" tone="risk" accent icon="warn" clickable :active="filter.view === 'late'" @click="applyView('late')">
-      <template #sub>付款原因 {{ stats ? stats.delay.payment : '—' }} · 管理原因 {{ stats ? stats.delay.management : '—' }}<template v-if="stats?.delay.unfilled"> · <span class="warn">未填原因 {{ stats.delay.unfilled }}</span></template></template>
+      <template #sub>付款 {{ stats ? stats.delay.payment : '—' }} · 管理 {{ stats ? stats.delay.management : '—' }}<template v-if="stats?.delay.unfilled"> · <span class="warn">未填 {{ stats.delay.unfilled }}</span></template></template>
     </UiStatCard>
-    <UiStatCard label="卡付款" :value="stats ? stats.blockedByPayment : '—'" unit="项" tone="upstream" accent icon="warn" clickable :active="filter.view === 'blocked'" sub="未到货，有没付的卡交期付款申请" @click="applyView('blocked')" />
+    <UiStatCard label="卡付款" :value="stats ? stats.blockedByPayment : '—'" unit="项" tone="upstream" accent icon="warn" clickable :active="filter.view === 'blocked'" sub="有未付的卡交期付款" @click="applyView('blocked')" />
   </div>
 
   <UiSectionCard tray>
@@ -312,6 +322,12 @@ async function paid() {
           :options="workOrders.map((w) => ({ value: w.workOrderNumber, label: w.workOrderNumber }))"
         />
         <a-input-search v-model:value="keyword" allow-clear placeholder="物料 / 规格 / 供应商" style="width: 176px" />
+        <UiFilterButton :count="extraFilterCount" @clear="filter.stageGroup = undefined">
+          <div class="ft-filter-row">
+            <span class="ft-filter-label">采购阶段</span>
+            <a-select v-model:value="filter.stageGroup" allow-clear placeholder="全部阶段" style="width: 100%" :options="stageGroupOptions" />
+          </div>
+        </UiFilterButton>
         <UiRefreshButton @click="refresh(); incoming?.reload()" />
         <IncomingReview v-if="canDoAny(me, 'purchase')" ref="incoming" :work-order-number="filter.workOrderNumber" @changed="refresh(); refreshNuxtData(['todos', 'reminders'])" />
         <a-button v-if="canDoAny(me, 'purchase')" @click="importing = true">导入</a-button>
@@ -319,14 +335,7 @@ async function paid() {
       </div>
     </div>
 
-    <div class="pur-stage-bar">
-      <button type="button" class="pur-sf" :class="{ on: !filter.stageGroup }" @click="filter.stageGroup = undefined">全部阶段</button>
-      <button
-        v-for="g in PURCHASE_STAGE_GROUPS" :key="g.key" type="button" class="pur-sf"
-        :class="{ on: filter.stageGroup === g.key }"
-        @click="filter.stageGroup = filter.stageGroup === g.key ? undefined : g.key"
-      >{{ g.label }}</button>
-    </div>
+    <UiFilterChips :items="filterChips" @clear-all="filter.stageGroup = undefined" />
 
     <div v-if="selectedKeys.length && canDoAny(me, 'payment')" class="pur-bulk-bar" role="status" aria-atomic="true">
       <div class="pur-bulk-left">
@@ -398,10 +407,6 @@ async function paid() {
 <style scoped>
 .muted { color: var(--ft-text-2); font-size: 12px; }
 .warn { color: var(--ft-late-text); }
-.pur-stage-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.pur-sf { height: 28px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--ft-border); background: var(--ft-card-bg); color: var(--ft-text-2); font-size: 12px; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease; }
-.pur-sf:hover { border-color: var(--ft-border-hover); color: var(--ft-text); }
-.pur-sf.on { background: var(--btn-ink-surface); border-color: var(--btn-ink-surface); color: var(--ft-card-bg); font-weight: 600; }
 .pur-bulk-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; margin-bottom: 12px; border-radius: var(--card-radius-inner); background: var(--btn-ink-surface); color: var(--ft-card-bg); font-size: 13px; }
 .pur-bulk-left { display: flex; align-items: center; gap: 12px; }
 .pur-bulk-btn { height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--ft-card-bg); color: var(--ft-text); font-size: 12px; font-weight: 600; cursor: pointer; }
