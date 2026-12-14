@@ -126,17 +126,26 @@ const statusOptions = [
   { value: 'ALL', label: '全部' },
 ]
 const columns = [
-  { title: '', key: 'blocks', width: 70 },
-  { title: '工单', key: 'wo', width: 130 },
-  { title: '物料', key: 'lines' },
-  { title: '供应商', key: 'suppliers', width: 150 },
-  { title: '最近需求日', key: 'need', width: 110 },
-  { title: '金额（元）', key: 'amount', width: 130, align: 'right' as const },
-  { title: '申请', key: 'request', width: 130 },
-  { title: '状态', key: 'status', width: 170 },
-  { title: '', key: 'actions', width: 200 },
+  { title: '工单', key: 'wo', width: 120 },
+  { title: '付款事项', key: 'lines' },
+  { title: '最近需求日', key: 'need', width: 108 },
+  { title: '金额（元）', key: 'amount', width: 120, align: 'right' as const },
+  { title: '状态', key: 'status', width: 164 },
+  { title: '操作', key: 'actions', width: 126, align: 'right' as const },
 ]
 const groupColumns = columns.filter((c) => c.key !== 'wo')
+function lineDetailTitle(r: PaymentRow) {
+  const parts = [
+    r.suppliers.length ? `供应商：${r.suppliers.join('、')}` : null,
+    r.lines.length ? `物料：${r.lines.map((l) => `${l.materialName}${l.spec ? `（${l.spec}）` : ''} [${l.progressText}]`).join('；')}` : null,
+    r.note ? `备注：${r.note}` : null,
+    `付款编号：${r.paymentNo}`,
+  ]
+  return parts.filter(Boolean).join('\n')
+}
+function hasMoreActions(r: PaymentRow) {
+  return (r.permissions.setStatus && (r.status === 'PENDING' || r.status === 'ON_HOLD')) || r.permissions.delete
+}
 </script>
 
 <template>
@@ -180,52 +189,68 @@ const groupColumns = columns.filter((c) => c.key !== 'wo')
       :loading="pending"
       row-key="id"
       size="small"
-      :scroll="{ x: 1000 }"
+      :scroll="{ x: 760 }"
       :pagination="layout === 'group' ? false : { pageSize: DEFAULT_TABLE_PAGE_SIZE, hideOnSinglePage: true }"
     >
       <template #emptyText><a-empty description="没有付款申请" /></template>
       <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'blocks'">
-          <a-tag v-if="record.blocksDelivery" color="red">卡交期</a-tag>
-        </template>
-        <template v-else-if="column.key === 'wo'"><WoLink :no="record.workOrderNumber" /></template>
+        <template v-if="column.key === 'wo'"><WoLink :no="record.workOrderNumber" /></template>
         <template v-else-if="column.key === 'lines'">
-          <div class="muted">
-            <a-tag v-if="record.kind !== 'OTHER'" class="small-tag" style="margin-left: 0; margin-right: 6px">{{ record.kindText }}</a-tag>
-            付款编号 {{ record.paymentNo }}
+          <div class="pay-cell" :title="lineDetailTitle(record as PaymentRow)">
+            <div class="pay-title-row">
+              <template v-if="record.lines.length">
+                <template v-for="(l, idx) in record.lines" :key="l.id">
+                  <span v-if="idx" class="muted">、</span>
+                  <NuxtLink :to="`/purchases?id=${encodeURIComponent(l.id)}`" class="pay-mat-link">{{ l.materialName }}</NuxtLink>
+                </template>
+              </template>
+              <span v-else class="muted">未关联物料</span>
+              <span v-if="record.kind !== 'OTHER'" class="pay-kind-chip">{{ record.kindText }}</span>
+              <UiStatusTag v-if="record.blocksDelivery" tone="late">卡交期</UiStatusTag>
+              <UiStatusTag v-if="record.workOrderDeleted" tone="risk">工单已删除</UiStatusTag>
+            </div>
+            <div class="pay-sub-row muted">
+              <span v-if="record.suppliers.length">{{ record.suppliers.join('、') }}</span>
+              <template v-for="l in record.lines.filter((x: PaymentRow['lines'][number]) => x.progressText !== '已到货')" :key="`p-${l.id}`">
+                <span class="pay-dot">·</span>
+                <span :class="l.progressText.includes('缺') || l.progressText.includes('延') ? 'pay-risk' : ''">{{ l.progressText }}</span>
+              </template>
+              <template v-if="record.note">
+                <span class="pay-dot">·</span>
+                <span>{{ record.note }}</span>
+              </template>
+            </div>
           </div>
-          <UiStatusTag v-if="record.workOrderDeleted" tone="risk">工单已删除</UiStatusTag>
-          <div v-if="!record.lines.length" class="muted">未关联物料（无供应商、规格及需求日记录）</div>
-          <div v-for="l in record.lines" :key="l.id" class="line">
-            <NuxtLink :to="`/purchases?id=${encodeURIComponent(l.id)}`">{{ l.materialName }}</NuxtLink>
-            <span v-if="l.spec" class="muted">（{{ l.spec }}）</span>
-            <a-tag :color="PURCHASE_PROGRESS_COLOR[l.progressText]" class="small-tag">{{ l.progressText }}</a-tag>
-          </div>
-          <div v-if="record.note" class="muted">{{ record.note }}</div>
         </template>
-        <template v-else-if="column.key === 'suppliers'">{{ record.suppliers.join('、') || '—' }}</template>
         <template v-else-if="column.key === 'need'">
-          <span v-if="record.nearestNeedDate">{{ dayText(record.nearestNeedDate) }}</span>
+          <span v-if="record.nearestNeedDate" class="mono">{{ dayText(record.nearestNeedDate) }}</span>
           <span v-else class="muted">—</span>
         </template>
-        <template v-else-if="column.key === 'amount'">{{ moneyText(record.amount) }}</template>
-        <template v-else-if="column.key === 'request'">
-          <div>{{ dayText(record.requestDate) }}</div>
-          <UiUserChip :name="record.requesterName" />
-        </template>
+        <template v-else-if="column.key === 'amount'"><span class="mono pay-amount">{{ moneyText(record.amount) }}</span></template>
         <template v-else-if="column.key === 'status'">
-          <a-tag :color="PAYMENT_STATUS_COLOR[record.status as PaymentStatusKey]">{{ record.statusText }}</a-tag>
-          <div v-if="record.statusByName" class="muted">{{ record.statusByName }} {{ factoryDateTimeText(record.statusAt) }}</div>
-          <div v-if="record.financeNote" class="muted">{{ record.financeNote }}</div>
+          <div class="pay-status-cell">
+            <a-tag :color="PAYMENT_STATUS_COLOR[record.status as PaymentStatusKey]" class="pay-status-tag">{{ record.statusText }}</a-tag>
+            <div v-if="record.financeNote" class="pay-sub-row muted" :title="record.financeNote">{{ record.financeNote }}</div>
+            <div v-else-if="record.statusByName" class="pay-sub-row muted" :title="`${record.statusByName} ${factoryDateTimeText(record.statusAt)}`">{{ record.statusByName }} · {{ dayText(record.statusAt) }}</div>
+            <div v-else class="pay-sub-row muted" :title="`申请人 ${record.requesterName} · ${dayText(record.requestDate)}`">{{ record.requesterName }} · {{ dayText(record.requestDate) }}</div>
+          </div>
         </template>
         <template v-else-if="column.key === 'actions'">
           <div class="row-actions">
             <template v-if="record.permissions.setStatus">
-              <a-button v-if="record.status !== 'PAID'" type="primary" size="small" @click="openStatus(record as PaymentRow, 'PAID')">标记已付</a-button>
-              <a-button v-if="record.status === 'PENDING'" size="small" @click="openStatus(record as PaymentRow, 'ON_HOLD')">暂缓</a-button>
-              <a-button v-if="record.status !== 'PENDING'" size="small" @click="openStatus(record as PaymentRow, 'PENDING')">改回待付</a-button>
+              <a-button v-if="record.status !== 'PAID'" size="small" @click="openStatus(record as PaymentRow, 'PAID')">标记已付</a-button>
+              <a-button v-else size="small" @click="openStatus(record as PaymentRow, 'PENDING')">改回待付</a-button>
             </template>
-            <a-button v-if="record.permissions.delete" size="small" danger @click="remove(record as PaymentRow)">删除</a-button>
+            <a-dropdown v-if="hasMoreActions(record as PaymentRow)" trigger="click" placement="bottomRight">
+              <a-button size="small" class="more-btn" aria-label="更多操作">···</a-button>
+              <template #overlay>
+                <a-menu>
+                  <a-menu-item v-if="record.permissions.setStatus && record.status === 'PENDING'" key="hold" @click="openStatus(record as PaymentRow, 'ON_HOLD')">暂缓</a-menu-item>
+                  <a-menu-item v-if="record.permissions.setStatus && record.status === 'ON_HOLD'" key="pending" @click="openStatus(record as PaymentRow, 'PENDING')">改回待付</a-menu-item>
+                  <a-menu-item v-if="record.permissions.delete" key="delete" danger @click="remove(record as PaymentRow)">删除</a-menu-item>
+                </a-menu>
+              </template>
+            </a-dropdown>
           </div>
         </template>
       </template>
@@ -247,7 +272,17 @@ const groupColumns = columns.filter((c) => c.key !== 'wo')
 .totals { margin-bottom: 10px; font-variant-numeric: tabular-nums; }
 .totals strong { color: var(--ft-text); }
 .muted { color: var(--ft-text-2); font-size: 12px; }
+.mono { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pay-amount { font-weight: 600; color: var(--ft-text); }
+.pay-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pay-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; line-height: 20px; }
+.pay-mat-link { font-weight: 500; }
+.pay-kind-chip { display: inline-flex; align-items: center; padding: 0 6px; height: 18px; border-radius: 4px; background: var(--ft-fill); border: 1px solid var(--ft-border); color: var(--ft-text-2); font-size: 11px; line-height: 16px; }
+.pay-sub-row { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; line-height: 18px; }
+.pay-dot { margin: 0 4px; color: var(--ft-text-3); }
+.pay-risk { color: var(--ft-risk-text); font-weight: 500; }
+.pay-status-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.pay-status-tag { margin-inline-end: 0; }
 .row-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
-.line { line-height: 22px; }
-.small-tag { margin-left: 6px; font-size: 11px; line-height: 16px; }
+.more-btn { padding-inline: 6px; letter-spacing: 1px; }
 </style>
