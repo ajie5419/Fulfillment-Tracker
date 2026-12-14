@@ -58,11 +58,15 @@ describe.skipIf(!url)('项目总览目录', () => {
       [nos[0], 1],
       [nos[107], 1],
     ])
+    expect(first.focus).toMatchObject({ workOrderNumber: nos[107], page: Math.ceil(109 / DIRECTORY_PAGE_SIZE) })
+    expect(first.riskCount).toBe(2)
     expect(first.charts.totalTasks).toBe(5)
     expect(first.charts.doneTasks).toBe(1)
     const mine = await directory(scope, ctx, { ...options, delivery: 'soon', q: '目标客户', mine: '1' }, now)
     expect(mine.rows.map(r => r.workOrderNumber)).toEqual([nos[109]])
     expect(mine.rows[0]?.dueSoon).toBe(true)
+    expect(mine.focus).toBeNull()
+    expect(mine.riskCount).toBe(0)
     expect(mine.available).toBe(110)
     expect(mine.charts.totalTasks).toBe(0)
     expect(mine.charts.unfinishedProjects).toEqual([])

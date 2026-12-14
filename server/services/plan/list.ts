@@ -174,12 +174,22 @@ export async function listBoardDirectory(scope: string[] | undefined, ctx: RoleC
     customerName: string
     dueSoon: boolean
   })[] = []
+  let riskCount = 0
+  let focus: (Pick<typeof rows[number], 'workOrderNumber' | 'projectName' | 'delayDays' | 'late' | 'review' | 'delayedNodes'> & { page: number }) | null = null
   const chartInputs: BoardProjectChartInput[] = []
   const available = await prisma.qmsWorkOrder.count({ where: activeScope(scope) })
 
   for await (const { w, stats, dueSoon } of boardPlans(scope, ctx, options, now)) {
     const { workOrderNumber, projectName, customerName } = w
     const rowPage = Math.floor(total / pageSize) + 1
+    // 全部匹配工单中优先展示预计拖期最长的一单，并列时沿用合同交期顺序。
+    const { risk, late, delayDays, review, delayedNodes } = stats.metrics
+    if (risk) {
+      riskCount++
+      if (!focus || (late && (delayDays ?? 0) > (focus.delayDays ?? 0))) {
+        focus = { workOrderNumber, projectName, delayDays, late, review, delayedNodes, page: rowPage }
+      }
+    }
     chartInputs.push({ workOrderNumber, projectName, page: rowPage, counts: stats.counts })
     if (total >= offset && rows.length < pageSize) {
       rows.push({ workOrderNumber, projectName, customerName, ...stats.metrics, dueSoon })
@@ -187,5 +197,5 @@ export async function listBoardDirectory(scope: string[] | undefined, ctx: RoleC
     total++
   }
 
-  return { rows, page, pageSize, total, available, charts: buildBoardCharts(chartInputs) }
+  return { rows, page, pageSize, total, available, riskCount, focus, charts: buildBoardCharts(chartInputs) }
 }

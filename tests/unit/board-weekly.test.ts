@@ -31,8 +31,8 @@ it.each([false, true])('周报继承筛选，切换明细重置页码，异常�
   const status = ref('success')
   const error = ref<Error | null>(null)
   const data = ref({
-    page: 2, total: 18, section: 'projects', week: weekly.reportWeek(new Date()),
-    summary: { projects: 18, percent: 45, total: 20, done: 9, planned: 3, met: 1, draft: 0 },
+    page: 2, total: 18, section: 'coordinate', week: weekly.reportWeek(new Date()),
+    summary: { projects: 18, percent: 45, total: 20, done: 9, planned: 3, met: 1, draft: 0, coordinate: 18, added: 2, completed: 5 },
     projectRows: [], coordination: [], details: [], projects: [], managers: [{ id: 'pm', name: '王工' }], departments: [{ id: 'TECH', name: '技术' }],
   })
   const fetch = vi.fn((_url: string, _opts: { query: { value: unknown } }) => ({ data, status, error, refresh }))
@@ -51,6 +51,11 @@ it.each([false, true])('周报继承筛选，切换明细重置页码，异常�
   } } })
   expect(fetch.mock.calls[0]?.[1].query.value).toMatchObject({ q: '气缸', project: 'WO', manager: 'pm', dept: 'TECH', page: 2, mine: '1' })
   expect(wrapper.text()).toContain('整体完成率 45%')
+  expect(fetch.mock.calls[0]?.[1].query.value).toMatchObject({ section: 'coordinate' })
+  expect(wrapper.findAll('.stats > button').map(b => b.text())).toEqual(['整体完成率 45%', '待协调事项 18', '新增延误预警 2', '本周实际完成 5'])
+  expect(wrapper.get('.more').attributes('open')).toBeUndefined()
+  await wrapper.get('.stats > button').trigger('click')
+  expect(replace).toHaveBeenLastCalledWith({ query: { ...route.query, weekPage: undefined, weekSection: 'projects' }, hash: '' })
   expect(wrapper.findAll('.ft-toolbar > select')).toHaveLength(1)
   expect(wrapper.findAll('aside .ft-filter-row select')).toHaveLength(2)
   expect(wrapper.get('aside button').text()).toBe('6')

@@ -8,6 +8,10 @@ const props = defineProps<{ row: Row; today: string; mobile?: boolean }>()
 const route = useRoute()
 const journal = (record: string) => ({ path: route.path, query: { ...route.query, view: 'journal', record, fromWeekly: route.query.view === 'weekly' ? '1' : undefined } })
 const issueLink = (id: string) => followIssueLink(id, props.row.project.id, route.fullPath, props.mobile)
+const delayKind = computed(() => props.row.target === 'order' ? 'LATE' : props.row.target === 'issue' ? 'ISSUE' : 'SOURCE')
+const reasons = computed(() => props.row.kinds
+  .filter(k => !props.row.delay || k !== delayKind.value)
+  .map(k => FOLLOW_LABEL[k]).join(' · '))
 const destination = computed(() => {
   const { target, project, id } = props.row
   if (target === 'issue') return issueLink(id)
@@ -19,7 +23,7 @@ const destination = computed(() => {
   <div class="follow-content">
     <div class="headline">
       <NuxtLink :to="destination">{{ row.title }}</NuxtLink>
-      <span v-if="row.delay" class="ft-text-late">{{ row.target === 'order' ? FOLLOW_LABEL.LATE : row.target === 'issue' ? '超期' : '自身晚' }} {{ row.delay }} 天</span>
+      <span v-if="row.delay" class="ft-text-late">{{ FOLLOW_LABEL[delayKind] }} {{ row.delay }} 天</span>
     </div>
     <div class="context">
       <span v-if="row.target !== 'order' && row.project.name !== row.project.id">{{ row.project.name }}</span>
@@ -29,7 +33,7 @@ const destination = computed(() => {
       <span v-else>{{ row.target === 'order' ? '未指定项目经理' : '未指定负责人' }}</span>
     </div>
     <div class="context">
-      <span>{{ row.kinds.map(k => FOLLOW_LABEL[k]).join(' · ') }}</span>
+      <span v-if="reasons">{{ reasons }}</span>
       <span v-if="row.date">{{ row.target === 'order' ? '合同交期' : row.target === 'issue' ? '要求解决' : '计划完成' }} {{ row.date }}</span>
       <span v-if="row.expected">预计 {{ row.expected }}</span>
       <span v-if="row.reason" class="ft-text-risk">{{ row.reason }}</span>
