@@ -53,9 +53,16 @@ onBeforeUnmount(() => clearTimeout(timer))
 function turn(page: number, edge?: 'first' | 'last') {
   return update({ p: page > 1 ? String(page) : undefined, wo: undefined, edge, dir: undefined })
 }
-function select(wo: string) {
-  const query = { ...route.query, wo, edge: undefined, dir: undefined }
+function select(wo: string, page = params.value.page) {
+  const query = { ...route.query, p: page > 1 ? String(page) : undefined, wo, edge: undefined, dir: undefined }
   return props.mobile && !detailOpen.value ? router.push({ query }) : router.replace({ query })
+}
+async function openRisk() {
+  const focus = data.value?.focus
+  if (!ready.value || !focus) return
+  await select(focus.workOrderNumber, focus.page)
+  await nextTick()
+  workspace.value?.scrollIntoView?.({ block: 'start' })
 }
 const detailKind = computed(() => BOARD_DETAIL_KINDS.find(key => key === route.query.tasks))
 const detailTitle = computed(() => detailKind.value && detailKind.value !== 'UNFINISHED'
@@ -124,6 +131,16 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
       </div>
     </div>
 
+    <div v-if="ready && data?.focus" class="risk-focus">
+      <button type="button" class="risk-project" @click="openRisk">
+        <span class="risk-name">{{ data.focus.projectName || data.focus.workOrderNumber }}</span>
+        <strong v-if="data.focus.late" class="ft-text-late">预计拖期 {{ data.focus.delayDays }} 天</strong>
+        <strong v-else-if="data.focus.review" class="ft-text-risk">交期待核实</strong>
+        <strong v-else class="ft-text-risk">节点延误 {{ data.focus.delayedNodes }} 项</strong>
+        <span aria-hidden="true">›</span>
+      </button>
+      <span class="risk-count">计划风险 {{ data.riskCount }} 个项目</span>
+    </div>
     <BoardOverviewCharts
       class="overview-charts"
       :charts="data?.charts"
@@ -148,8 +165,6 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
       <aside aria-label="工单目录">
         <div class="aside-head line">
           <strong>在执行工单</strong>
-          <small v-if="ready">{{ data?.total }} / {{ data?.available }}</small>
-          <small v-else>—</small>
         </div>
         <div ref="list" class="orders">
           <p v-if="error" role="alert">目录加载失败 · {{ apiError(error) }} <button @click="refresh()">重试</button></p>
@@ -164,7 +179,7 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
             </span>
             <small>{{ [r.workOrderNumber, r.customerName].filter(Boolean).join(' · ') }}</small>
           </button>
-          <p v-if="ready && !rows.length">没有匹配的工单</p>
+          <p v-if="ready && !rows.length">暂无数据</p>
         </div>
         <nav class="line pager" aria-label="目录分页">
           <button :disabled="!ready || params.page <= 1" @click="turn(params.page - 1)">上一页</button>
@@ -230,6 +245,14 @@ label, small { font-size: 12px; }
 .toolbar { display: none; margin-bottom: 14px; }
 .back { display: none; }
 
+.risk-focus { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; }
+.risk-focus .risk-project { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; padding: 10px 14px; background: var(--ft-risk-bg); border: 0; font-size: 14px; text-align: left; }
+.risk-project strong { flex: none; }
+.risk-name { overflow-wrap: anywhere; font-weight: 600; }
+.risk-count { font-size: 12px; color: var(--ft-text-2); }
+.mobile .risk-project { width: 100%; }
+.mobile .risk-name { flex: 1; }
+.board-overview.mobile.detail .risk-focus { display: none; }
 .board-overview.mobile { gap: 12px; }
 .board-overview.mobile .filter-controls, .board-overview.mobile .filter-right { flex-basis: 100%; justify-content: space-between; }
 .board-overview.mobile .search-input { width: 100%; box-sizing: border-box; }
@@ -247,6 +270,7 @@ label, small { font-size: 12px; }
   .directory { display: block; height: auto; min-height: 280px; }
   aside { border-right: 0; }
   .workspace { display: none; }
+  .board-overview.detail .risk-focus,
   .board-overview.detail .filter-bar,
   .board-overview.detail .overview-charts,
   .board-overview.detail aside { display: none; }

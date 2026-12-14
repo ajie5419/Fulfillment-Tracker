@@ -46,7 +46,7 @@ const barSub = computed(() => {
   if (!props.ready || props.error || !props.charts?.unfinishedProjectCount) return ''
   const shown = props.charts.unfinishedProjects.length
   const total = props.charts.unfinishedProjectCount
-  return total > shown ? `前 ${shown} / 共 ${total} 个项目` : `共 ${total} 个项目`
+  return total > shown ? `前 ${shown} / 共 ${total} 个有待办项目` : `${total} 个有待办项目`
 })
 
 const donutSub = computed(() => {

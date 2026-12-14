@@ -18,7 +18,7 @@ const query = computed(() => {
   const page = Number(param('weekPage'))
   return {
     page: page > 0 && Number.isSafeInteger(page * DIRECTORY_PAGE_SIZE) ? page : 1, pageSize: DIRECTORY_PAGE_SIZE,
-    section: WEEKLY_SECTIONS.find(k => k === param('weekSection')) ?? 'projects',
+    section: WEEKLY_SECTIONS.find(k => k === param('weekSection')) ?? 'coordinate',
     q: param('weekQ')?.slice(0, DIRECTORY_SEARCH_LIMIT) ?? '',
     mine: param('weekMine') === '1' ? '1' : '0',
     delivery: DELIVERY_FILTERS.find(k => k === param('weekDelivery')) ?? 'all',
@@ -63,6 +63,8 @@ const activeChips = computed(() => {
   if (mine === '1') add('weekMine', '我负责的')
   return chips
 })
+const highlights = ['coordinate', 'added', 'completed'] as const
+const otherSections = WEEKLY_SECTIONS.filter(k => k !== 'projects' && !highlights.some(key => key === k))
 const eventList = computed(() => query.value.section === 'added' || query.value.section === 'cleared')
 </script>
 
@@ -83,7 +85,7 @@ const eventList = computed(() => query.value.section === 'added' || query.value.
           <option value="">全部项目</option>
           <option v-for="p in data?.projects" :key="p.id" :value="p.id">{{ p.name }} · {{ p.id }}</option>
         </select>
-        <UiFilterButton :count="activeChips.length" @clear="change(reset)">
+        <UiFilterButton :width="mobile ? 280 : 320" :count="activeChips.length" @clear="change(reset)">
           <label class="ft-filter-row">
             <span>项目经理</span>
             <select aria-label="项目经理" :value="query.manager ?? ''" @change="select('weekManager', $event)">
@@ -107,17 +109,30 @@ const eventList = computed(() => query.value.section === 'added' || query.value.
     <p v-else-if="!summary.projects" class="ft-muted">暂无数据</p>
     <template v-else>
       <div class="stats">
-        <UiStatCard label="整体完成率" :value="summary.total ? summary.percent + '%' : '—'"
-          :ratio="summary.total ? summary.done / summary.total : null" :sub="'完成 ' + summary.done + ' / ' + summary.total + ' · 草稿 ' + summary.draft" />
-        <UiStatCard v-for="key in WEEKLY_SECTIONS" :key="key" :label="WEEKLY_LABEL[key]" :value="summary[key]"
-          :tone="key === 'added' ? 'late' : key === 'coordinate' ? 'risk' : key === 'completed' || key === 'cleared' ? 'done' : 'primary'"
-          :sub="key === 'planned' ? '其中已完成 ' + summary.met + ' 项' : key === 'completed' ? '含跨周完成' : key === 'added' || key === 'cleared' ? '可见预警次数' : undefined"
+        <UiStatCard label="整体完成率" clickable :active="query.section === 'projects'" @click="change({ weekSection: 'projects' })" :value="summary.total ? summary.percent + '%' : '—'"
+          :ratio="summary.total ? summary.done / summary.total : null"
+          :sub="summary.projects + ' 个项目 · ' + summary.done + '/' + summary.total + ' 项' + (summary.draft ? ' · 草稿 ' + summary.draft : '')" />
+        <UiStatCard v-for="key in highlights" :key="key" :label="WEEKLY_LABEL[key]" :value="summary[key]"
+          :tone="key === 'added' ? 'late' : key === 'coordinate' ? 'risk' : 'done'"
+          :unit="key === 'added' ? '次' : '项'"
           clickable :active="key === query.section" @click="change({ weekSection: key })" />
+        <details class="more" :open="otherSections.some(key => key === query.section)">
+          <summary>更多指标</summary>
+          <div class="other-sections">
+            <button v-for="key in otherSections" :key="key" type="button" :aria-pressed="query.section === key"
+              @click="change({ weekSection: key })">
+              {{ WEEKLY_LABEL[key] }} {{ summary[key] }}{{ key === 'cleared' ? ' 次' : '' }}
+              <span v-if="key === 'planned'"> · 已完成 {{ summary.met }}</span>
+            </button>
+          </div>
+        </details>
       </div>
       <UiSectionCard :title="WEEKLY_LABEL[query.section]" padding="tight" :flat="mobile">
-        <template #extra>共 {{ data.total }} {{ eventList ? '次' : '项' }}</template>
+        <template #extra>共 {{ data.total }} {{ eventList ? '次' : query.section === 'projects' ? '个项目' : '项' }}</template>
         <p v-if="query.section === 'next'" class="ft-muted">{{ data.week.next }} 至 {{ data.week.nextEnd }}</p>
-        <p v-if="!data.total" class="ft-muted">暂无数据</p>
+        <p v-if="!data.total" class="ft-muted">暂无数据
+          <button v-if="query.section === 'coordinate'" type="button" @click="change({ weekSection: 'projects' })">查看项目履约</button>
+        </p>
         <component :is="mobile ? MCard : UiListItem" v-for="p in data.projectRows" :key="p.wo"
           :tone="p.delivery?.late ? 'late' : p.delivery?.review ? 'risk' : 'primary'">
           <template #[mobile?'default':'title']>
@@ -171,6 +186,10 @@ const eventList = computed(() => query.value.section === 'added' || query.value.
 .ft-filter-row { grid-template-columns: auto minmax(0, 1fr); }
 .weekly :deep(.chip) { max-width: 100%; height: auto; min-height: 26px; }
 .weekly :deep(.chip .x) { flex-shrink: 0; }
+.more { grid-column: 1 / -1; }
+.more summary { cursor: pointer; padding: 6px 0; color: var(--ft-primary-text); }
+.other-sections { display: flex; flex-wrap: wrap; gap: 8px; }
+.other-sections button[aria-pressed=true] { border-color: var(--ft-primary); color: var(--ft-primary-text); background: var(--ft-primary-bg); }
 .stats { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 select, button { min-width: 0; font: inherit; cursor: pointer; padding: 7px 9px; background: var(--ft-card-bg); border-radius: 6px; color: var(--ft-text); border: 1px solid var(--ft-border); }
 button:disabled { cursor: default; opacity: .5; }
@@ -179,5 +198,12 @@ button:disabled { cursor: default; opacity: .5; }
 .body { width: 100%; min-width: 0; line-height: 1.75; font-size: 13px; font-weight: 400; color: var(--ft-text-2); }
 .line a, .line strong { color: var(--ft-primary-text); font-weight: 600; font-size: 14px; }
 @media (max-width: 960px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 620px) { select, button { min-height: 40px; } .stats { gap: 8px; } }
+@media (max-width: 620px) {
+  select, button { min-height: 40px; }
+  .stats { gap: 8px; }
+  .stats :deep(.ft-stat) { padding: 12px; }
+  .stats :deep(.ft-stat-head) { padding-bottom: 8px; gap: 4px; }
+  .stats :deep(.ft-stat-label) { white-space: normal; }
+  .stats :deep(.ft-stat-more) { display: none; }
+}
 </style>

@@ -266,6 +266,8 @@ describe('BoardOverviewCharts 与项目总览筛选联动', () => {
           pageSize: 12,
           total: 2,
           available: 2,
+          focus: { workOrderNumber: 'WO-A', projectName: '甲项目', late: true, delayDays: 3, page: 1 },
+          riskCount: 1,
           charts: allCharts,
         }
       })
@@ -302,6 +304,10 @@ describe('BoardOverviewCharts 与项目总览筛选联动', () => {
     expect(wrapper.findAll('.ft-col-chart .label').map((n) => n.text())).toEqual(['甲项目', '乙项目'])
     expect(wrapper.find('.ft-donut .legend').text().replace(/\s+/g, ' ')).toContain('已完成 9 项，占 45%')
 
+    expect(wrapper.get('.risk-project').text()).toContain('预计拖期 3 天')
+    await wrapper.get('.risk-project').trigger('click')
+    expect(route.query.wo).toBe('WO-A')
+
     // 切换交期筛选 → 预计拖期
     await wrapper.find('select[aria-label="交期筛选"]').setValue('late')
     await flushPromises()
@@ -324,6 +330,7 @@ describe('BoardOverviewCharts 与项目总览筛选联动', () => {
     // 勾选“我负责的” → 筛选结果为空，两张图均显示“暂无数据”
     await wrapper.find('input[type="checkbox"]').setValue(true)
     await flushPromises()
+    expect(wrapper.find('.risk-project').exists()).toBe(false)
     expect(wrapper.findAll('.chart-state').map((n) => n.text())).toEqual(['暂无数据', '暂无数据'])
   })
 })

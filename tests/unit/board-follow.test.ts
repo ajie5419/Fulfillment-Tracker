@@ -31,7 +31,7 @@ it.each([false, true])('跟进清单按网址恢复、切换原因、查看节�
   const data = ref({
     page: 2, total: 14, all: 14, counts: { DUE: 4, UNSPLIT: 7, ISSUE: 3 }, today: '2040-05-01',
     projects: [node.project], owners: node.owners, departments: [node.dept],
-    rows: [node, { ...node, id: 'i', target: 'issue', title: '超时异常', kinds: ['ISSUE'], priority: 0 }],
+    rows: [node, { ...node, id: 'i', target: 'issue', title: '超时异常', kinds: ['ISSUE'], delay: 2, priority: 0 }],
   })
   vi.stubGlobal('useRoute', () => route)
   vi.stubGlobal('useRouter', () => ({ replace }))
@@ -50,6 +50,9 @@ it.each([false, true])('跟进清单按网址恢复、切换原因、查看节�
         UiSectionCard: { template: '<section><slot name="extra"/><slot /></section>' },
         UiListItem: { template: '<article><slot name="title"/></article>' },
         MCard: { template: '<article><slot /></article>' },
+        UiFilterButton: { props: ['count'], template: '<aside><button @click="$emit(\'clear\')">{{ count }}</button><slot /></aside>' },
+        UiFilterChips: loadComponent('app/components/ui/FilterChips.vue'),
+        AButton: { template: '<button><slot /></button>' },
         BoardFollowEditor: true, UiHelpTip: true, UiRefreshButton: true, WoLink: true,
       },
     },
@@ -57,7 +60,16 @@ it.each([false, true])('跟进清单按网址恢复、切换原因、查看节�
   const query = fetchRows.mock.calls[0]?.[1].query
   expect(query?.value).toMatchObject({ page: 2, sort: 'date', project: 'A', owner: 'u', dept: 'TECH', mine: '1' })
   expect(wrapper.text()).not.toContain('跟进台账')
+  expect(wrapper.findAll('.ft-toolbar > select')).toHaveLength(1)
+  expect(wrapper.findAll('aside select')).toHaveLength(3)
+  expect(wrapper.findAll('aside .reasons button')).toHaveLength(follow.FOLLOW_KINDS.length + 1)
+  expect(wrapper.findAll('.ft-chips .chip')).toHaveLength(5)
+  await wrapper.get('[aria-label="去掉条件：部门 · 技术"]').trigger('click')
+  expect(replace).toHaveBeenLastCalledWith({ query: { ...route.query, followPage: undefined, followDept: undefined, followOwner: undefined }, hash: '' })
+  await wrapper.get('aside button').trigger('click')
+  expect(replace).toHaveBeenLastCalledWith({ query: { view: 'follow', p: '4' }, hash: '' })
   expect(wrapper.get('.follow-content').text()).toContain('即将到期 · 未分解')
+  expect(wrapper.findAll('.follow-content')[1]?.text().match(/超期异常/g)).toHaveLength(1)
   const links = wrapper.findAll('article .headline a').map(a => JSON.parse(a.attributes('href') ?? ''))
   expect(links[0]).toEqual({ path: mobile ? '/m/plan' : '/plan', query: { wo: 'A', node: 'n' } })
   expect(links[1]).toMatchObject({ path: mobile ? '/m/issues' : '/risks', query: { id: 'i', returnTo: route.fullPath } })
