@@ -1,4 +1,5 @@
 /** 关键物料与付款（R10）的纯函数：到货进度、W6 两个触发与升级、进货检验匹配、付款排序、延误统计、Excel 行校验 */
+import { purchaseDelayText } from '../../shared/purchases'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_THRESHOLDS as T } from '../../server/services/alerts/rules'
 import {
@@ -248,4 +249,19 @@ describe('Excel 行校验', () => {
     // 有问题的行不进可导入列表
     expect(r.lines.map((l) => l.row)).toEqual([10])
   })
+})
+
+it.each([
+  ['2026-12-09', null, '超承诺日 5 天'],
+  ['2026-12-15', null, '超需求日 2 天'],
+  [null, null, '超需求日 2 天'],
+  ['2026-12-09', '2026-12-10', '超承诺日 1 天'],
+  ['2026-12-09', '2026-12-09', ''],
+])('到货展示用实际延误基准，承诺 %s，到货 %s', (promise, arrival, expected) => {
+  const needDate = d('2026-12-12')
+  const promisedDate = promise ? d(promise) : null
+  const { lateDays } = lineProgress({
+    status: arrival ? 'ARRIVED' : 'OPEN', needDate, promisedDate, arrivedDate: arrival ? d(arrival) : null,
+  }, d('2026-12-14'))
+  expect(purchaseDelayText({ needDate: needDate.toISOString(), promisedDate: promisedDate?.toISOString() ?? null, lateDays })).toBe(expected)
 })

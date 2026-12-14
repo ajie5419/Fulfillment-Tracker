@@ -1,4 +1,5 @@
 import {
+  purchaseDeadline,
   PURCHASE_STATUS_TEXT as SHARED_PURCHASE_STATUS_TEXT,
   DELAY_REASON_TEXT as SHARED_DELAY_REASON_TEXT,
   PAYMENT_STATUS_TEXT as SHARED_PAYMENT_STATUS_TEXT,
@@ -66,7 +67,7 @@ export function lineProgress(l: LineDates, now: Date): LineProgress {
   const promised = l.promisedDate ? dateFieldDay(l.promisedDate) : null
   const ref = l.status === 'ARRIVED' && l.arrivedDate ? dateFieldDay(l.arrivedDate) : today
   // 已到货：到货日 > 需求日/承诺日 算晚；未到货：今天 > 需求日/承诺日 才算晚（当天到期不算）
-  const lateDays = Math.max(0, dayDiff(need, ref), promised ? dayDiff(promised, ref) : 0)
+  const lateDays = Math.max(0, dayDiff(purchaseDeadline(need, promised).day, ref))
   if (l.status === 'ARRIVED') return { text: lateDays > 0 ? '延误到货' : '已到货', late: lateDays > 0, shortage: false, lateDays }
   const shortage = need <= today
   const text = shortage ? '缺料' : promised && promised < today ? '超承诺日' : promised ? '待到货' : '无承诺日'

@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { purchaseDelayText } from '#shared/purchases'
+import { dayDiff } from '#shared/dates'
+
 /**
  * 采购到货高密度单行组件（方案 2：交期与延期原因聚合浅底焦点槽）：
- * 左栏双排展示物料+数量/规格与供应商/负责人/节点；中栏圆角焦点槽锁死「计划 → 承诺 + 延迟/提前 + 延期原因/备注」；
+ * 左栏双排展示物料+数量/规格与供应商/负责人/节点；中栏圆角焦点槽锁死「需求 → 承诺 + 延误基准 + 延期原因/备注」；
  * 右中栏展示 12 阶段胶囊与联动提示，右栏放核心操作。
  */
 const props = defineProps<{
@@ -12,7 +15,6 @@ const props = defineProps<{
   canTechConfirm: boolean
   busy: boolean
   techUsers: { value: string; label: string }[]
-  todayStr: string
 }>()
 
 const emit = defineEmits<{
@@ -27,21 +29,15 @@ const emit = defineEmits<{
 }>()
 
 const shortDate = (iso: string | null | undefined) => (iso ? dayText(iso).slice(5).replace('-', '.') : '')
-function dayDiff(targetIso: string, baseIso: string) {
-  return Math.round((Date.parse(`${dayText(targetIso)}T00:00:00Z`) - Date.parse(`${dayText(baseIso)}T00:00:00Z`)) / 86400000)
-}
-const variance = computed<{ text: string; tone: 'late' | 'early' | 'ok' | 'risk' }>(() => {
+const variance = computed(() => {
   const r = props.row
-  const actual = r.status === 'ARRIVED' ? r.arrivedDate : r.promisedDate
-  if (!actual) {
-    const overdue = dayDiff(props.todayStr, r.needDate)
-    if (overdue > 0) return { text: `超期 ${overdue} 天`, tone: 'late' }
-    return { text: '未填承诺日', tone: 'risk' }
-  }
-  const diff = dayDiff(actual, r.needDate)
-  if (diff > 0) return { text: `延迟 ${diff} 天`, tone: 'late' }
-  if (diff < 0) return { text: `提前 ${Math.abs(diff)} 天`, tone: 'early' }
-  return { text: r.status === 'ARRIVED' ? '准时入库' : '按期', tone: 'ok' }
+  if (r.status === 'CANCELLED') return { text: r.progressText, tone: 'risk' }
+  if (r.lateDays) return { text: purchaseDelayText(r), tone: 'late' }
+  if (r.status === 'ARRIVED') return { text: r.progressText, tone: 'ok' }
+  if (!r.promisedDate) return { text: r.shortage ? r.progressText : '', tone: 'risk' }
+  const diff = dayDiff(dayText(r.needDate), dayText(r.promisedDate))
+  if (diff > 0) return { text: `预计晚于需求 ${diff} 天`, tone: 'risk' }
+  return { text: r.progressText, tone: r.shortage ? 'risk' : 'pending' }
 })
 const delaySummary = computed(() => {
   const r = props.row
@@ -90,13 +86,13 @@ const isUrgent = computed(() => {
     <div class="pur-eta-slot" :class="{ 'is-late': variance.tone === 'late', 'is-risk': variance.tone === 'risk' }">
       <div class="pur-eta-top">
         <div class="pur-dates">
-          <span class="pur-plan">计划 {{ shortDate(row.needDate) }}</span>
+          <span class="pur-plan">需求 {{ shortDate(row.needDate) }}</span>
           <span class="pur-arrow" aria-hidden="true">→</span>
           <span v-if="row.status === 'ARRIVED' && row.arrivedDate" class="pur-prom done">已入库 {{ shortDate(row.arrivedDate) }}</span>
           <span v-else-if="row.promisedDate" class="pur-prom" :class="{ late: variance.tone === 'late' }">承诺 {{ shortDate(row.promisedDate) }}</span>
           <span v-else class="pur-prom risk">待填承诺日</span>
         </div>
-        <span class="pur-var" :class="variance.tone">{{ variance.text }}</span>
+        <span v-if="variance.text" class="pur-var" :class="variance.tone">{{ variance.text }}</span>
       </div>
       <div v-if="delaySummary || row.note || (variance.tone === 'late' && row.status === 'OPEN')" class="pur-eta-bot">
         <span v-if="delaySummary" class="pur-reason" :title="delaySummary">{{ delaySummary }}</span>
@@ -209,6 +205,7 @@ const isUrgent = computed(() => {
 }
 
 .pur-eta-top {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -240,7 +237,8 @@ const isUrgent = computed(() => {
   white-space: nowrap;
 }
 .pur-var.late { background: var(--ft-card-bg); color: var(--ft-late-text); border: 1px solid color-mix(in srgb, var(--ft-late) 28%, transparent); }
-.pur-var.early, .pur-var.ok { background: var(--ft-done-bg); color: var(--ft-done-text); }
+.pur-var.pending { color: var(--ft-text-2); }
+.pur-var.ok { background: var(--ft-done-bg); color: var(--ft-done-text); }
 .pur-var.risk { background: var(--ft-card-bg); color: var(--ft-risk-text); border: 1px solid color-mix(in srgb, var(--ft-risk) 32%, transparent); }
 
 .pur-eta-bot { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

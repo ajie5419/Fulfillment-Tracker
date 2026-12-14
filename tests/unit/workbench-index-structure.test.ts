@@ -463,3 +463,9 @@ describe('工作台待办动作', () => {
     v.unmount()
   })
 })
+
+it('电脑待办保留动作和正文，只移除与工单链接相同的前缀', () => {
+  expect(workbench.workbenchTitle('签收：WO1 · 图纸', '签收', 'WO1')).toBe('签收：图纸')
+  expect(workbench.workbenchTitle('签收：WO12 · 图纸', '签收', 'WO1')).toBe('签收：WO12 · 图纸')
+  expect(workbench.workbenchTitle('核对 WO1 · 图纸', '签收', 'WO1')).toBe('核对 WO1 · 图纸')
+})

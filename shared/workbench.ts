@@ -7,6 +7,14 @@
 
 import { PURCHASE_PLAN_ISSUED, SIGN_RELEASE } from './todo-actions'
 
+/** 仅移除标题开头的结构化前缀，保留正文中的工单引用。 */
+export function workbenchTitle(title: string, action: string, wo?: string | null, separateAction = false) {
+  const prefix = action && title.startsWith(`${action}：`) ? `${action}：` : ''
+  const body = title.slice(prefix.length)
+  const subject = wo && body.startsWith(`${wo} · `) ? body.slice(wo.length + 3) : body
+  return subject.trim() ? (separateAction ? '' : prefix) + subject : title
+}
+
 /** 异常由详情页改派，设计、签收和采购计划也不走普通待办转交。 */
 export function showTodoTransfer(todo: { refType: string; action: string }) {
   return todo.refType !== 'drawing' && todo.refType !== 'issue'
