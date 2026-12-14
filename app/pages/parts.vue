@@ -170,8 +170,8 @@ const woOptions = computed(() => workOrders.value.map((w) => ({ value: w.workOrd
       <a-segmented v-model:value="layout" :options="[{value:'timeline',label:'排程时间线'},{value:'list',label:'工件清单'}]" />
       <a-segmented v-if="parts.length" v-model:value="routeFilter" class="tabs-seg" :options="filterOptions" />
       <template v-if="canRoute">
-        <a-button :disabled="!workOrderNumber" @click="bomImportOpen = true">从 QMS BOM 导入</a-button>
-        <a-button type="primary" :disabled="!workOrderNumber" @click="openCreate">新建工件</a-button>
+        <a-button :disabled="!workOrderNumber" @click="bomImportOpen = true">BOM 导入</a-button>
+        <a-button type="primary" class="ft-btn-ink" :disabled="!workOrderNumber" @click="openCreate">新建工件</a-button>
       </template>
     </template>
 
@@ -218,10 +218,10 @@ const woOptions = computed(() => workOrders.value.map((w) => ({ value: w.workOrd
             <UiStatusTag :tone="partHeadline(record as PartRow, today).tone">{{ partHeadline(record as PartRow, today).text }}</UiStatusTag>
           </template>
           <template v-else-if="column.key === 'actions'">
-            <a-space>
+            <div class="row-actions">
               <a-button size="small" :type="record.steps.length ? 'default' : 'primary'" @click="editId = record.id">{{ canRoute ? '编排' : '查看工序' }}</a-button>
               <a-button size="small" type="link" @click="openDetail(record.id)">详情</a-button>
-            </a-space>
+            </div>
           </template>
         </template>
       </a-table>
@@ -271,4 +271,5 @@ const woOptions = computed(() => workOrders.value.map((w) => ({ value: w.workOrd
 .c-todo { background: var(--ft-fill); color: var(--ft-text-2); }
 .step-chip.fill { border-color: var(--ft-risk); border-style: dashed; }
 .legend { margin: 12px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.row-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; white-space: nowrap; }
 </style>
