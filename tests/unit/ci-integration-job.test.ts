@@ -13,6 +13,11 @@ afterEach(() => {
 const workflow = readFileSync('.github/workflows/ci.yml', 'utf8')
 const [check, integration = ''] = workflow.split('\n  integration:')
 
+it('主线每次推送独立完成 CI，仅同一 PR 的新提交可取消旧运行', () => {
+  expect(workflow).toContain("group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}")
+  expect(workflow).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}")
+})
+
 it('CI 在独立 MySQL job 构建一次，实际运行该产物的集成测试是必需检查', () => {
   expect(check).toContain('name: Check')
   expect(integration).toContain('name: MySQL integration tests')
