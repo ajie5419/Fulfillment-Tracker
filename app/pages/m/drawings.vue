@@ -77,8 +77,8 @@ async function markDrawn(r: DrawingRow) {
               <span class="wo">{{ r.workOrderNumber }}</span>
             </div>
             <div class="m-title name">{{ r.componentName }}</div>
-        <van-tag v-if="!r.parts.length" plain>文档 / 原理图（无关联零件）</van-tag>
-            <div class="m-desc parts">{{ r.parts.length ? partsText(r.parts.map((p) => p.name)) : '未关联工件' }}</div>
+            <van-tag v-if="!r.parts.length" plain class="doc-tag">文档 / 原理图</van-tag>
+            <div v-else class="m-desc parts">{{ partsText(r.parts.map((p) => p.name)) }}</div>
             <div class="m-meta">
               <span :class="{ 'm-text-late': r.presentation.designOverdue }">计划 {{ dayText(r.planDate) }}</span>
               <span v-if="r.drawnDate" class="m-text-done">设计完成 {{ dayText(r.drawnDate) }}</span>
@@ -110,8 +110,8 @@ async function markDrawn(r: DrawingRow) {
           <span class="wo">{{ r.workOrderNumber }}</span>
         </div>
         <div class="m-title name">{{ r.componentName }}</div>
-        <van-tag v-if="!r.parts.length" plain>文档 / 原理图（无关联零件）</van-tag>
-        <div class="m-desc parts">{{ r.parts.length ? partsText(r.parts.map((p) => p.name)) : '未关联工件' }}</div>
+        <van-tag v-if="!r.parts.length" plain class="doc-tag">文档 / 原理图</van-tag>
+        <div v-else class="m-desc parts">{{ partsText(r.parts.map((p) => p.name)) }}</div>
         <div class="m-meta">
           <span :class="{ 'm-text-late': r.presentation.designOverdue }">计划 {{ dayText(r.planDate) }}</span>
           <span v-if="r.drawnDate" class="m-text-done">设计完成 {{ dayText(r.drawnDate) }}</span>
@@ -132,6 +132,7 @@ async function markDrawn(r: DrawingRow) {
 <style scoped>
 .wo { font-size: 13px; color: var(--ft-text-2); font-weight: 500; }
 .name { margin-top: 6px; }
+.doc-tag { margin-top: 4px; }
 .parts { color: var(--ft-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .small { font-size: 12px; }
 .link { color: var(--ft-primary); }

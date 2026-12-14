@@ -88,20 +88,44 @@ watch(() => route.query, (q) => {
 
 const layout = useListLayout('board', 'drawing-layout')
 const hasFilters = computed(() => !!filter.workOrderNumber || (tab.value === 'list' && (!!filter.ownerId || !!filter.techGroup || filter.typeFilter !== 'ALL' || !!keyword.value || filter.view !== 'open')))
+const extraFilterCount = computed(() =>
+  Number(!!filter.techGroup) + Number(filter.typeFilter !== 'ALL') + Number(!!filter.ownerId),
+)
 const activeViewLabel = computed(() => CARD_VIEWS.includes(filter.view)
   ? filter.view === 'week' ? '本周到期' : '逾期'
   : VIEWS.find(v => v.value === filter.view)?.label)
+function clearExtraFilters() {
+  filter.ownerId = undefined
+  filter.techGroup = ''
+  filter.typeFilter = 'ALL'
+}
 function clearFilters() {
   filter.workOrderNumber = undefined
   if (tab.value !== 'list') return
   clearTimeout(timer)
   keyword.value = ''
   filter.q = ''
-  filter.ownerId = undefined
-  filter.techGroup = ''
-  filter.typeFilter = 'ALL'
+  clearExtraFilters()
   filter.view = 'open'
 }
+const filterChips = computed(() => {
+  const items: { key: string; text: string; clear: () => void }[] = []
+  if (filter.techGroup) {
+    items.push({ key: 'techGroup', text: `分组：${TECH_GROUP_TEXT[filter.techGroup]}`, clear: () => { filter.techGroup = '' } })
+  }
+  if (filter.typeFilter !== 'ALL') {
+    const label = TYPE_FILTER_OPTIONS.find((x) => x.key === filter.typeFilter)?.label ?? filter.typeFilter
+    items.push({ key: 'typeFilter', text: `类型：${label}`, clear: () => { filter.typeFilter = 'ALL' } })
+  }
+  if (filter.ownerId) {
+    const owner = master.value.users.find((u) => u.id === filter.ownerId)?.name ?? '已选负责人'
+    items.push({ key: 'ownerId', text: `负责人：${owner}`, clear: () => { filter.ownerId = undefined } })
+  }
+  if (CARD_VIEWS.includes(filter.view) || (layout.value === 'board' && filter.view !== 'open' && filter.view !== 'all')) {
+    items.push({ key: 'view', text: `范围：${activeViewLabel.value ?? filter.view}`, clear: () => { filter.view = 'open' } })
+  }
+  return items
+})
 function changeLayout(value: unknown) {
   if (value !== 'group' && value !== 'board' && value !== 'table') return
   // The stage board has no cancelled column; do not carry that hidden filter into it.
@@ -402,10 +426,10 @@ const loadColumns = [
   <a-alert v-if="masterError" type="error" message="负责人选项加载失败" :description="apiError(masterError)"><template #action><a-button @click="refreshMaster()">重试</a-button></template></a-alert>
   <a-alert v-if="meError" type="error" message="用户权限加载失败" :description="apiError(meError)"><template #action><a-button @click="refreshMe()">重试</a-button></template></a-alert>
   <div class="ft-stats">
-    <UiStatCard label="未完成" :value="openCount ?? '—'" unit="项" tone="primary" accent icon="dot" clickable :active="filter.view === 'open'" sub="设计中、待发放或待客户确认" @click="applyView('open')" />
-    <UiStatCard label="待发放 / 待确认" :value="drawnCount ?? '—'" unit="项" tone="upstream" accent icon="ring" clickable :active="filter.view === 'drawn'" sub="已出图待发放到车间或待客户确认" @click="applyView('drawn')" />
-    <UiStatCard label="本周到期" :value="stats ? stats.dueThisWeek : '—'" unit="项" tone="risk" accent icon="warn" clickable :active="filter.view === 'week'" sub="设计中且计划完成日在本周" @click="applyView('week')" />
-    <UiStatCard label="逾期" :value="stats ? stats.overdue : '—'" unit="项" tone="late" accent icon="alert" clickable :active="filter.view === 'overdue'" sub="设计中过计划完成日，或客户确认过计划日" @click="applyView('overdue')" />
+    <UiStatCard label="未完成" :value="openCount ?? '—'" unit="项" tone="primary" accent icon="dot" clickable :active="filter.view === 'open'" @click="applyView('open')" />
+    <UiStatCard label="待发放 / 待确认" :value="drawnCount ?? '—'" unit="项" tone="upstream" accent icon="ring" clickable :active="filter.view === 'drawn'" sub="已出图待下游流转" @click="applyView('drawn')" />
+    <UiStatCard label="本周到期" :value="stats ? stats.dueThisWeek : '—'" unit="项" tone="risk" accent icon="warn" clickable :active="filter.view === 'week'" sub="设计中本周计划完成" @click="applyView('week')" />
+    <UiStatCard label="逾期" :value="stats ? stats.overdue : '—'" unit="项" tone="late" accent icon="alert" clickable :active="filter.view === 'overdue'" sub="设计或客户确认超期" @click="applyView('overdue')" />
   </div>
   <UiSectionCard tray>
     <template #title>
@@ -421,22 +445,9 @@ const loadColumns = [
       </a-space>
     </template>
 
-    <div v-if="tab === 'list'" class="tech-category-bar">
-      <a-segmented v-model:value="filter.techGroup" :options="techGroupSegOptions" />
-      <div class="type-chips">
-        <button
-          v-for="opt in TYPE_FILTER_OPTIONS"
-          :key="opt.key"
-          type="button"
-          class="type-chip"
-          :class="{ on: filter.typeFilter === opt.key }"
-          @click="filter.typeFilter = opt.key"
-        >{{ opt.label }}</button>
-      </div>
-    </div>
-
-    <div class="task-filter-bar">
-      <div class="task-filter-fields">
+    <div class="ft-toolbar">
+      <a-segmented v-if="tab === 'list' && layout !== 'board'" v-model:value="filter.view" :options="viewOptions" class="state-tabs" />
+      <div class="ft-toolbar-right">
         <a-select
           v-model:value="filter.workOrderNumber"
           aria-label="筛选工单"
@@ -446,16 +457,25 @@ const loadColumns = [
           :options="workOrders.map(w => ({ value: w.workOrderNumber, label: w.workOrderNumber }))"
         />
         <template v-if="tab === 'list'">
-          <a-select v-model:value="filter.ownerId" aria-label="筛选负责人" :loading="masterPending" :disabled="!!masterError" allow-clear show-search option-filter-prop="label" placeholder="全部负责人" class="owner-filter" :options="ownerOptions" />
           <a-input-search v-model:value="keyword" aria-label="搜索任务" allow-clear placeholder="搜索任务、工单或备注" class="task-search" />
+          <UiFilterButton :count="extraFilterCount" @clear="clearExtraFilters">
+            <div class="ft-filter-row">
+              <span class="ft-filter-label">技术分组</span>
+              <a-select v-model:value="filter.techGroup" aria-label="筛选技术分组" style="width: 100%" :options="techGroupSegOptions" />
+            </div>
+            <div class="ft-filter-row">
+              <span class="ft-filter-label">任务类型</span>
+              <a-select v-model:value="filter.typeFilter" aria-label="筛选任务类型" style="width: 100%" :options="TYPE_FILTER_OPTIONS.map(o => ({ value: o.key, label: o.label }))" />
+            </div>
+            <div class="ft-filter-row">
+              <span class="ft-filter-label">负责人</span>
+              <a-select v-model:value="filter.ownerId" aria-label="筛选负责人" :loading="masterPending" :disabled="!!masterError" allow-clear show-search option-filter-prop="label" placeholder="全部负责人" style="width: 100%" :options="ownerOptions" />
+            </div>
+          </UiFilterButton>
         </template>
-        <a-button v-if="hasFilters" type="link" size="small" @click="clearFilters">清除筛选</a-button>
       </div>
     </div>
-    <div v-if="tab === 'list' && (layout !== 'board' || (filter.view !== 'open' && filter.view !== 'all'))" class="task-state-filters">
-      <a-segmented v-if="layout !== 'board'" v-model:value="filter.view" :options="viewOptions" class="state-tabs" />
-      <a-tag v-if="CARD_VIEWS.includes(filter.view) || (layout === 'board' && filter.view !== 'open' && filter.view !== 'all')" closable @close.prevent="filter.view = 'open'">{{ activeViewLabel }}</a-tag>
-    </div>
+    <UiFilterChips v-if="tab === 'list'" :items="filterChips" @clear-all="clearFilters" />
 
     <!-- 页签栏隐藏，由上方统一单行工具栏切换 -->
     <a-tabs v-model:active-key="tab" class="no-nav">
@@ -558,7 +578,10 @@ const loadColumns = [
         <a-spin v-if="loadPending" />
         <a-result v-else-if="loadError" status="error" title="人员负荷加载失败" :sub-title="apiError(loadError)"><template #extra><a-button @click="refreshLoad()">重试</a-button></template></a-result>
         <template v-else>
-        <p class="muted">按设计负责人统计{{ filter.workOrderNumber ? `（工单 ${filter.workOrderNumber}）` : '' }}。逾期 = 设计中已过计划完成日，或客户确认已过计划日；本周到期 = 设计中且计划完成日在本周（{{ load.week.monday }} ~ {{ load.week.sunday }}）。点数字看明细。</p>
+        <p class="muted load-tip">
+          本周范围 {{ load.week.monday }} ~ {{ load.week.sunday }}{{ filter.workOrderNumber ? ` · 工单 ${filter.workOrderNumber}` : '' }}，点击姓名或逾期数查看明细
+          <UiHelpTip>逾期含设计中过计划完成日及客户确认超期；本周到期指设计中且计划完成日在本周的任务。</UiHelpTip>
+        </p>
         <a-table class="ft-table" :columns="loadColumns" :data-source="load.rows" :loading="loadPending" :row-key="loadKey" size="middle" :pagination="false">
           <template #emptyText><a-empty description="没有未完成的设计任务" /></template>
           <template #bodyCell="{ column, record }">
@@ -603,40 +626,9 @@ const loadColumns = [
 
 <style scoped>
 .no-nav :deep(.ant-tabs-nav) { display: none; }
-.tech-category-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-.type-chips {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.type-chip {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--ft-border);
-  background: var(--ft-card-bg);
-  color: var(--ft-text-2);
-  font-size: 12px;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-.type-chip:hover { border-color: var(--ft-border-hover); color: var(--ft-text); }
-.type-chip.on { background: var(--btn-ink-surface); border-color: var(--btn-ink-surface); color: var(--ft-card-bg); font-weight: 600; }
-.task-filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-.task-filter-fields { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .order-filter { width: 164px; }
-.owner-filter { width: 148px; }
-.task-search { width: 224px; }
-.layout-select { width: 128px; }
-.task-state-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.task-search { width: 208px; }
+.load-tip { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
 .card-head-left { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .risk { color: var(--ft-risk-text); }
 .confirmed { color: var(--ft-done-text); }
@@ -656,10 +648,7 @@ const loadColumns = [
 .task-details > div { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .task-details b { min-width: 84px; font-weight: 500; color: var(--ft-text-2); }
 @media (max-width: 600px) {
-  .task-filter-fields { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .order-filter, .owner-filter, .task-search { width: 100%; min-width: 0; }
-  .task-search { grid-column: 1 / -1; }
-  .task-filter-fields > .ant-btn { justify-self: start; }
+  .order-filter, .task-search { width: 100%; min-width: 0; }
   .state-tabs { min-width: 0; width: 100%; }
   .ft-table :deep(.ant-table-cell-fix-right) { position: static !important; }
   .ft-table :deep(.ant-table-cell-fix-right-first::after) { display: none; }

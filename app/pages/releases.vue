@@ -138,6 +138,23 @@ const progressOptions = [
   { value: 'MINE_PENDING', label: '待我签收' },
   { value: 'VOID', label: '已作废' },
 ]
+const extraFilterCount = computed(() => Number(!!filter.type) + Number(!!filter.progress))
+function clearExtraFilters() {
+  filter.type = undefined
+  filter.progress = undefined
+}
+const filterChips = computed(() => {
+  const items: { key: string; text: string; clear: () => void }[] = []
+  if (filter.type) {
+    const label = typeOptions.find((x) => x.value === filter.type)?.label ?? filter.type
+    items.push({ key: 'type', text: `类型：${label}`, clear: () => { filter.type = undefined } })
+  }
+  if (filter.progress) {
+    const label = progressOptions.find((x) => x.value === filter.progress)?.label ?? filter.progress
+    items.push({ key: 'progress', text: `进度：${label}`, clear: () => { filter.progress = undefined } })
+  }
+  return items
+})
 
 function ratioTone(r: (typeof rows.value)[number]) {
   if (r.status === 'VOID') return 'void'
@@ -151,10 +168,10 @@ function ratioTone(r: (typeof rows.value)[number]) {
   <div>
   <div class="ft-page">
   <div class="ft-stats">
-    <UiStatCard label="发放单" :value="displayStat(stats?.all)" unit="张" tone="primary" accent icon="dot" clickable :active="!filter.progress" sub="当前工单 / 类型 / 范围下全部" @click="filter.progress = undefined" />
-    <UiStatCard label="有人未签收" :value="displayStat(stats?.pending)" unit="张" tone="risk" accent icon="warn" clickable :active="filter.progress === 'PENDING'" sub="超时没签收按 W5 预警" @click="applyProgress('PENDING')" />
-    <UiStatCard label="有拒收" :value="displayStat(stats?.rejected)" unit="张" tone="late" accent icon="alert" clickable :active="filter.progress === 'REJECTED'" sub="接收人拒收，需发放人处理" @click="applyProgress('REJECTED')" />
-    <UiStatCard label="待我签收" :value="displayStat(stats?.minePending)" unit="张" tone="upstream" accent icon="warn" clickable :active="filter.progress === 'MINE_PENDING'" sub="发给我、我还没签收的" @click="applyProgress('MINE_PENDING')" />
+    <UiStatCard label="发放单" :value="displayStat(stats?.all)" unit="张" tone="primary" accent icon="dot" clickable :active="!filter.progress" @click="filter.progress = undefined" />
+    <UiStatCard label="有人未签收" :value="displayStat(stats?.pending)" unit="张" tone="risk" accent icon="warn" clickable :active="filter.progress === 'PENDING'" sub="超时触发预警" @click="applyProgress('PENDING')" />
+    <UiStatCard label="有拒收" :value="displayStat(stats?.rejected)" unit="张" tone="late" accent icon="alert" clickable :active="filter.progress === 'REJECTED'" sub="需发放人处理" @click="applyProgress('REJECTED')" />
+    <UiStatCard label="待我签收" :value="displayStat(stats?.minePending)" unit="张" tone="upstream" accent icon="warn" clickable :active="filter.progress === 'MINE_PENDING'" @click="applyProgress('MINE_PENDING')" />
   </div>
   <a-spin v-if="statsPending" />
   <a-alert v-else-if="statsError" type="error" message="发放统计加载失败" :description="apiError(statsError)"><template #action><a-button @click="refreshStats()">重试</a-button></template></a-alert>
@@ -174,12 +191,21 @@ function ratioTone(r: (typeof rows.value)[number]) {
           style="width: 168px"
           :options="workOrders.map((w) => ({ value: w.workOrderNumber, label: w.workOrderNumber }))"
         />
-        <a-select v-model:value="filter.type" allow-clear placeholder="全部类型" style="width: 116px" :options="typeOptions" />
-        <a-select v-model:value="filter.progress" allow-clear placeholder="全部进度" style="width: 122px" :options="progressOptions" />
+        <UiFilterButton :count="extraFilterCount" @clear="clearExtraFilters">
+          <div class="ft-filter-row">
+            <span class="ft-filter-label">单据类型</span>
+            <a-select v-model:value="filter.type" allow-clear placeholder="全部类型" style="width: 100%" :options="typeOptions" />
+          </div>
+          <div class="ft-filter-row">
+            <span class="ft-filter-label">签收进度</span>
+            <a-select v-model:value="filter.progress" allow-clear placeholder="全部进度" style="width: 100%" :options="progressOptions" />
+          </div>
+        </UiFilterButton>
         <UiRefreshButton @click="refresh()" />
         <a-button v-if="canDo(me, 'release')" type="primary" class="ft-btn-ink" @click="creating = true">新建发放</a-button>
       </div>
     </div>
+    <UiFilterChips :items="filterChips" @clear-all="clearExtraFilters" />
 
     <a-spin v-if="state === 'loading'" />
     <a-result v-else-if="state === 'error'" status="error" title="发放单加载失败" :sub-title="apiError(error)"><template #extra><a-button @click="refreshRows()">重试</a-button></template></a-result>
@@ -258,12 +284,12 @@ function ratioTone(r: (typeof rows.value)[number]) {
             </div>
             <div class="rel-head-actions">
               <a-button v-if="detail.permissions.sign && detail.myReceipt" type="primary" class="ft-btn-ink" :loading="signing" @click="quickSign">确认签收</a-button>
-              <a-button @click="drawerId = detail.id">完整抽屉 ↗</a-button>
+              <a-button @click="drawerId = detail.id">完整抽屉</a-button>
             </div>
           </div>
 
           <a-alert v-if="detail.status === 'VOID'" type="warning" show-icon message="这张发放单已作废" class="rel-alert" />
-          <a-alert v-else-if="detail.permissions.sign" type="info" show-icon message="这份发放单发给了你，核对图纸/文件无误后可直接点击右上角「确认签收」；如需拒收请打开完整抽屉。" class="rel-alert" />
+          <a-alert v-else-if="detail.permissions.sign" type="info" show-icon message="待你签收；如需拒收请打开完整抽屉。" class="rel-alert" />
           <a-alert
             v-else-if="detail.myReceipt && detail.myReceipt.status !== 'PENDING'"
             :type="detail.myReceipt.status === 'SIGNED' ? 'success' : 'warning'"

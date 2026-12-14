@@ -191,13 +191,13 @@ function resetActions(r: ProcessRow): { kind: ProcessKind; label: string }[] {
   <div>
   <div class="ft-page">
   <div class="ft-stats">
-    <UiStatCard label="图纸已发、料单未开始" :value="num(stats?.waiting)" unit="个部件" tone="risk" accent icon="warn" clickable :active="filter.view === 'waiting'" sub="图纸已经发放，料单还没开始编" @click="applyView('waiting')" />
+    <UiStatCard label="待编料单" :value="num(stats?.waiting)" unit="个部件" tone="risk" accent icon="warn" clickable :active="filter.view === 'waiting'" sub="图纸已发，料单未开始" @click="applyView('waiting')" />
     <UiStatCard label="料单编制中" :value="num(stats?.drafting)" unit="个部件" tone="primary" accent icon="dot" clickable :active="filter.view === 'drafting'" @click="applyView('drafting')">
       <template #sub>工艺编制中 {{ num(stats?.processDrafting) }}</template>
     </UiStatCard>
-    <UiStatCard label="料单 / 工艺修改中" :value="num(stats?.revising)" unit="个部件" tone="late" accent icon="alert" clickable :active="filter.view === 'revising'" sub="已下发后要改，含设计变更、发放单作废" @click="applyView('revising')" />
+    <UiStatCard label="修改中" :value="num(stats?.revising)" unit="个部件" tone="late" accent icon="alert" clickable :active="filter.view === 'revising'" sub="含设计变更与发放作废" @click="applyView('revising')" />
     <UiStatCard label="料单已下发" :value="num(stats?.materialIssued)" unit="个部件" tone="done" accent icon="check" clickable :active="filter.view === 'issued'" @click="applyView('issued')">
-      <template #sub>工艺已下发 {{ num(stats?.processIssued) }} · 共 {{ num(stats?.total) }} 个部件</template>
+      <template #sub>工艺已下发 {{ num(stats?.processIssued) }} · 共 {{ num(stats?.total) }}</template>
     </UiStatCard>
   </div>
 
@@ -219,7 +219,7 @@ function resetActions(r: ProcessRow): { kind: ProcessKind; label: string }[] {
     </div>
 
     <div v-if="filter.view === 'waiting'" class="proc-banner">
-      <span class="muted">只看图纸已经发放、料单还没开始的部件。</span>
+      <span class="muted">仅看图纸已发、料单未开始的部件</span>
       <button type="button" class="proc-link-btn" @click="applyView('waiting')">看全部未完成</button>
     </div>
     <p v-if="data.total > rows.length" class="warn proc-tip">共 {{ data.total }} 个部件，只显示前 {{ rows.length }} 个，请按工单筛选</p>
