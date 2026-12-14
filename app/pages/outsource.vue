@@ -144,10 +144,6 @@ const backColumns = [
     <UiStatCard label="超期未回" :value="shownTransit(lateCount)" unit="道" tone="late" clickable @click="selectedDay='';filter.tab='out'" />
     <UiStatCard label="待返厂数量" :value="shownTransit(remaining)" unit="件" />
   </div>
-  <UiSectionCard><template #title>本周承诺返厂</template><template #extra>{{ days[0]?.date }} 至 {{ days[6]?.date }}</template>
-    <a-result v-if="transitError" status="error" title="返厂计划加载失败"><template #extra><a-button @click="refreshTransit()">重试</a-button></template></a-result>
-    <div v-else class="week"><button v-for="day in days" :key="day.date" :class="{today:day.date===today,chosen:day.date===selectedDay}" :aria-pressed="day.date===selectedDay" @click="chooseDay(day.date)"><span>{{ day.date===today ? '今天' : day.weekday }}</span><b>{{ day.date.slice(8) }}</b><small :class="{late:day.quantity && day.date<today}">{{ transitPending ? '…' : day.quantity ? day.quantity+' 件'+(day.date<today ? '逾期' : '应回') : '—' }}</small></button></div>
-  </UiSectionCard>
   <UiSectionCard tray>
     <template #title>
       <span class="ft-title">外协台账 <UiHelpTip>待发出：厂外外协可以开工了，点"发出"登记外协厂、承诺返回日和随件发料。在外：按外协厂分组，超期的在前；QMS 提交外协报检后，按报检数量分批累计已返厂件数。检验状态随 QMS 更新，合格结案后显示「检验合格」。待确认匹配：QMS 报检没自动对上工序的，选一个关联或忽略。</UiHelpTip></span>
@@ -156,6 +152,16 @@ const backColumns = [
       <a-segmented v-model:value="filter.tab" class="tabs-seg" :options="tabOptions" />
       <a-select :value="filter.supplierId || undefined" allow-clear show-search option-filter-prop="label" placeholder="全部外协厂" :options="supplierOptions" class="filter-sup" @change="(v: unknown) => (filter.supplierId = (v as string) ?? '')" />
     </template>
+
+    <div v-if="filter.tab === 'out' && !transitError" class="week-strip" aria-label="本周承诺返厂">
+      <span class="week-label muted">本周返厂</span>
+      <div class="week">
+        <button v-for="day in days" :key="day.date" type="button" :class="{ today: day.date === today, chosen: day.date === selectedDay }" :aria-pressed="day.date === selectedDay" @click="chooseDay(day.date)">
+          <span class="wk-top">{{ day.date === today ? '今' : day.weekday }} <b>{{ day.date.slice(8) }}</b></span>
+          <small :class="{ late: day.quantity && day.date < today }">{{ transitPending ? '…' : day.quantity ? `${day.quantity}件${day.date < today ? '超' : ''}` : '—' }}</small>
+        </button>
+      </div>
+    </div>
 
     <!-- 加载失败：数据是退回的默认空值，不能显示成"没有" -->
     <a-result v-if="(filter.tab === 'send' || filter.tab === 'back') && prodError && !prodPending" status="error" title="外协工序加载失败" :sub-title="apiError(prodError)">
@@ -178,7 +184,7 @@ const backColumns = [
           </template>
           <template v-else-if="column.key === 'action'">
             <a-button v-if="sendAction(record as ProdRow) === 'assign' && canAssign(record as ProdRow)" size="small" @click="host?.run('assign', record as ProdRow)">指定负责人</a-button>
-            <a-button v-else-if="sendAction(record as ProdRow) === 'send' && canStep(record as ProdRow)" size="small" type="primary" @click="host?.run('send', record as ProdRow)">发出</a-button>
+            <a-button v-else-if="sendAction(record as ProdRow) === 'send' && canStep(record as ProdRow)" size="small" @click="host?.run('send', record as ProdRow)">发出</a-button>
           </template>
         </template>
       </a-table>
@@ -235,7 +241,22 @@ const backColumns = [
 </template>
 
 <style scoped>
-.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.week{display:grid;grid-template-columns:repeat(7,minmax(65px,1fr));overflow-x:auto;gap:6px}.week button{font:inherit;display:grid;gap:4px;text-align:left;padding:10px;border:1px solid var(--ft-border);border-radius:var(--card-radius-inner);background:var(--ft-card-bg);cursor:pointer}.week b{font-size:21px;color:var(--ft-text)}.week span,.week small{font-size:12px;color:var(--ft-text-2)}.week .today,.week .chosen{background:var(--ft-primary-bg)}.week .chosen{border-color:var(--ft-primary)}.week .late{color:var(--ft-late-text)}.day-filter{margin:0 0 14px}.group-head{background:var(--ft-fill);padding:10px 12px}@media(max-width:900px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.week-strip { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.week-label { flex: none; white-space: nowrap; }
+.week { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(7, minmax(72px, 1fr)); overflow-x: auto; gap: 6px; }
+.week button { font: inherit; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 10px; border: 1px solid var(--ft-border); border-radius: 8px; background: var(--ft-card-bg); cursor: pointer; font-variant-numeric: tabular-nums; }
+.wk-top { font-size: 12px; color: var(--ft-text-2); white-space: nowrap; }
+.wk-top b { font-size: 13px; color: var(--ft-text); margin-left: 2px; }
+.week small { font-size: 12px; color: var(--ft-text-2); white-space: nowrap; }
+.week .today, .week .chosen { background: var(--ft-primary-bg); }
+.week .chosen { border-color: var(--ft-primary); }
+.week .late { color: var(--ft-late-text); font-weight: 600; }
+.group-head { background: var(--ft-fill); padding: 10px 12px; }
+@media (max-width: 900px) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .week-strip { flex-direction: column; align-items: stretch; gap: 6px; }
+}
 
 .tabs-seg { max-width: 100%; overflow-x: auto; }
 /* 从提醒跳过来的那道工序 */

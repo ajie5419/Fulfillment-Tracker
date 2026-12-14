@@ -388,17 +388,28 @@ async function released() {
 /** Keep desktop actions visible; narrow screens scroll the table without pinning actions. */
 const columns = [
   { title: '工单', key: 'wo', width: 120 },
-  { title: '任务名称', key: 'component', width: 180 },
-  { title: '所属节点', key: 'planNode', width: 210 },
-  { title: '责任人', key: 'owner', width: 110 },
-  { title: '计划起止', key: 'planDate', width: 175 },
-  { title: '设计状态', key: 'status', width: 165 },
-  { title: '操作', key: 'actions', width: 170, align: 'right' as const, fixed: 'right' as const },
+  { title: '任务名称', key: 'component' },
+  { title: '责任人', key: 'owner', width: 112 },
+  { title: '计划起止', key: 'planDate', width: 164 },
+  { title: '设计状态', key: 'status', width: 175 },
+  { title: '操作', key: 'actions', width: 136, align: 'right' as const, fixed: 'right' as const },
 ]
-const sumWidth = (cols: { width: number }[]) => cols.reduce((n, c) => n + c.width, 0)
+const sumWidth = (cols: { width?: number }[]) => cols.reduce((n, c) => n + (c.width ?? 240), 0)
 const groupColumns = columns.filter((c) => c.key !== 'wo')
 const tableWidth = sumWidth(columns)
 const groupWidth = sumWidth(groupColumns)
+function primaryDrawingAction(r: DrawingRow): { kind: 'drawn' | 'release' | 'confirm'; label: string } | null {
+  if (r.permissions.markDrawn) return { kind: 'drawn', label: '登记完成' }
+  if (r.status === 'DRAWN' && canRelease.value) return { kind: 'release', label: '一键发放' }
+  if (r.permissions.confirm && canEditTask.value) return { kind: 'confirm', label: '客户确认' }
+  return null
+}
+function runPrimaryDrawingAction(r: DrawingRow) {
+  const act = primaryDrawingAction(r)
+  if (!act) return
+  if (act.kind === 'release') return void openRelease(r)
+  openAct(r, act.kind)
+}
 const partNames = (r: DrawingRow) => partsText(r.parts.map((p) => p.name))
 const hasTaskDetails = (r: DrawingRow) => Boolean(r.drawnDate || r.customerConfirmedDate || r.releases.length || r.parts.length || r.note)
 function planRangeText(r: DrawingRow): string {
@@ -526,15 +537,19 @@ const loadColumns = [
           <template #emptyText><a-empty v-if="!pending" :description="filter.view === 'open' ? '没有未完成的设计任务' : '没有记录'" /></template>
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'component'">
-              <span class="component-cell">
-                <button v-if="canEditTask" type="button" class="link-btn task-title-btn" @click="openEdit(record as DrawingRow)">{{ record.componentName }}</button>
-                <span v-else class="task-title-text">{{ record.componentName }}</span>
-                <UiAlertMark :level="record.overdue ? 'late' : record.alertLevel === 'YELLOW' ? 'risk' : null" />
-                <span v-if="record.parts.length" class="muted"> · {{ record.parts.length }} 个工件</span>
-              </span>
+              <div class="component-col">
+                <span class="component-cell">
+                  <button v-if="canEditTask" type="button" class="link-btn task-title-btn" @click="openEdit(record as DrawingRow)">{{ record.componentName }}</button>
+                  <span v-else class="task-title-text">{{ record.componentName }}</span>
+                  <UiAlertMark :level="record.overdue ? 'late' : record.alertLevel === 'YELLOW' ? 'risk' : null" />
+                  <span v-if="record.parts.length" class="muted"> · {{ record.parts.length }} 件</span>
+                </span>
+                <div v-if="record.planNode" class="component-sub">
+                  <PlanNodeCell :work-order-number="record.workOrderNumber" :node="record.planNode" />
+                </div>
+              </div>
             </template>
             <template v-else-if="column.key === 'wo'"><WoLink :no="record.workOrderNumber" /></template>
-            <template v-else-if="column.key === 'planNode'"><PlanNodeCell :work-order-number="record.workOrderNumber" :node="record.planNode" /></template>
             <template v-else-if="column.key === 'owner'"><UiUserChip :name="record.ownerText" :muted="!record.ownerId" /></template>
             <template v-else-if="column.key === 'planDate'">
               <span class="plan-range" :class="{ warn: record.overdue && record.status === 'PENDING' }" :title="`开始：${record.startDate ? dayText(record.startDate) : '未填'} / 完成：${dayText(record.planDate)}`">
@@ -550,13 +565,12 @@ const loadColumns = [
             </template>
             <template v-else-if="column.key === 'actions'">
               <div class="row-actions">
-                <a-button v-if="record.permissions.markDrawn" type="primary" size="small" @click="openAct(record as DrawingRow, 'drawn')">登记设计完成</a-button>
-                <a-button v-if="record.status === 'DRAWN' && canRelease" type="primary" size="small" @click="openRelease(record as DrawingRow)">一键发放</a-button>
-                <a-button v-if="record.permissions.confirm && canEditTask" size="small" @click="openAct(record as DrawingRow, 'confirm')">登记客户确认</a-button>
-                <a-dropdown v-if="canEditTask || canRelease || record.permissions.undoDrawn">
-                  <a-button size="small">更多</a-button>
+                <a-button v-if="primaryDrawingAction(record as DrawingRow)" size="small" @click="runPrimaryDrawingAction(record as DrawingRow)">{{ primaryDrawingAction(record as DrawingRow)?.label }}</a-button>
+                <a-dropdown v-if="canEditTask || canRelease || record.permissions.undoDrawn" trigger="click" placement="bottomRight">
+                  <a-button size="small" class="more-btn" aria-label="更多操作">···</a-button>
                   <template #overlay>
                     <a-menu>
+                      <a-menu-item v-if="record.permissions.confirm && canEditTask && primaryDrawingAction(record as DrawingRow)?.kind !== 'confirm'" key="confirm" @click="openAct(record as DrawingRow, 'confirm')">登记客户确认</a-menu-item>
                       <a-menu-item v-if="canEditTask" key="edit" @click="openEdit(record as DrawingRow)">编辑任务</a-menu-item>
                       <a-menu-item v-if="canEditTask" key="cancel" :danger="record.status !== 'CANCELLED'" @click="changeCancellation(record as DrawingRow)">{{ record.status === 'CANCELLED' ? '恢复任务' : '取消任务' }}</a-menu-item>
                       <a-menu-item v-if="record.permissions.release && record.status !== 'DRAWN' && canRelease" key="rel" @click="openRelease(record as DrawingRow)">再发一版</a-menu-item>
@@ -637,7 +651,10 @@ const loadColumns = [
 .link-btn:hover { text-decoration: underline; }
 .link-btn:focus-visible { outline: 2px solid var(--ft-primary); outline-offset: 2px; border-radius: 2px; }
 .task-title-btn, .task-title-text { font-weight: 500; }
+.component-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .component-cell { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.component-sub { font-size: 12px; color: var(--ft-text-2); }
+.more-btn { padding-inline: 6px; letter-spacing: 1px; }
 .warn { color: var(--ft-late-text); }
 .small { font-size: 12px; }
 .state-tabs { max-width: 100%; overflow-x: auto; }

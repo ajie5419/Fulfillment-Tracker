@@ -121,16 +121,14 @@ function showWorkOrder(wo: string, id?: string) {
   focusId.value = id ?? null
 }
 
-/** 列宽按内容收紧（设计规范）：合计约 1100px，1440 宽屏幕不用横向滚动 */
+/** 列宽按内容收紧（设计规范）：6 列紧凑布局，1440 宽屏幕不横向滚动 */
 const crossColumns = [
-  { title: '需求日', key: 'needDate', width: 110 },
-  { title: '工单', key: 'wo', width: 130 },
+  { title: '需求日', key: 'needDate', width: 112 },
+  { title: '工单', key: 'wo', width: 124 },
   { title: '装配节点', key: 'name' },
-  { title: '总计划节点', key: 'planNode', width: 110 },
-  { title: '负责人', key: 'owner', width: 100 },
-  { title: '齐套率', key: 'percent', width: 180 },
-  { title: '缺件', key: 'short', width: 190 },
-  { title: '预警', key: 'alert', width: 64 },
+  { title: '负责人', key: 'owner', width: 108 },
+  { title: '齐套率', key: 'percent', width: 156 },
+  { title: '缺件', key: 'short', width: 200 },
 ]
 </script>
 
@@ -215,7 +213,7 @@ const crossColumns = [
       size="small"
       :pagination="{ pageSize: DEFAULT_TABLE_PAGE_SIZE, hideOnSinglePage: true }"
       :expand-row-by-click="false"
-      :scroll="{ x: 1100 }"
+      :scroll="{ x: 860 }"
     >
       <template #emptyText><a-empty :description="filter.incomplete ? '没有未齐套的装配节点' : '还没有装配节点'" /></template>
       <template #expandedRowRender="{ record }">
@@ -224,32 +222,32 @@ const crossColumns = [
       </template>
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'needDate'">
-          {{ dayText(record.needDate) }}
+          <span class="mono">{{ dayText(record.needDate) }}</span>
           <div :class="record.incomplete && record.daysLeft <= (stats?.windowDays ?? 5) ? 'warn small' : 'muted'">{{ daysLeftText(record.daysLeft) }}</div>
         </template>
         <template v-else-if="column.key === 'name'">
-          <span class="kit-name-cell">
-            <button type="button" class="link-btn" @click="showWorkOrder(record.workOrderNumber, record.id)">{{ record.name }}</button>
-            <UiAlertMark :level="record.alertLevel === 'RED' ? 'late' : record.alertLevel === 'YELLOW' ? 'risk' : null" />
-          </span>
+          <div class="kit-name-col">
+            <span class="kit-name-cell">
+              <button type="button" class="link-btn" @click="showWorkOrder(record.workOrderNumber, record.id)">{{ record.name }}</button>
+              <UiAlertMark :level="record.alertLevel === 'RED' ? 'late' : record.alertLevel === 'YELLOW' ? 'risk' : null" />
+            </span>
+            <div v-if="record.planNode" class="kit-name-sub">
+              <PlanNodeCell :work-order-number="record.workOrderNumber" :node="record.planNode" />
+            </div>
+          </div>
         </template>
         <template v-else-if="column.key === 'wo'"><WoLink :no="record.workOrderNumber" /></template>
-        <template v-else-if="column.key === 'planNode'"><PlanNodeCell :work-order-number="record.workOrderNumber" :node="record.planNode" /></template>
         <template v-else-if="column.key === 'owner'"><UiUserChip :name="record.ownerText" :muted="!record.ownerId" /></template>
         <template v-else-if="column.key === 'percent'">
           <a-progress v-if="record.percent != null" :percent="record.percent" size="small" :status="kitProgressStatus(record as KitNode)" />
           <span v-else class="muted">清单为空</span>
         </template>
         <template v-else-if="column.key === 'short'">
-          <span :class="{ warn: record.shortages.length }">{{ record.shortages.length }}</span>
-          <div v-if="record.shortages.length" class="reasons">
-            <a-tag v-for="r in shortageReasonCounts(record.shortages)" :key="r.reason" :color="BLOCKER_COLOR[r.code] ?? 'default'" class="reason">{{ r.reason }} {{ r.count }}</a-tag>
+          <div v-if="record.shortages.length" class="short-cell">
+            <span class="warn short-num">缺 {{ record.shortages.length }} 项</span>
+            <span class="muted short-reasons">{{ shortageReasonCounts(record.shortages).map((r) => `${r.reason} ${r.count}`).join(' · ') }}</span>
           </div>
-        </template>
-        <template v-else-if="column.key === 'alert'">
-          <a-tag v-if="record.alertLevel === 'RED'" color="red">红</a-tag>
-          <a-tag v-else-if="record.alertLevel === 'YELLOW'" color="orange">黄</a-tag>
-          <span v-else class="muted">—</span>
+          <span v-else class="muted">不缺件</span>
         </template>
       </template>
     </a-table>
@@ -263,10 +261,14 @@ const crossColumns = [
 
 <style scoped>
 .avg { display: inline-flex; align-items: center; gap: 10px; }
+.mono { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kit-name-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .kit-name-cell { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.kit-name-sub { font-size: 12px; color: var(--ft-text-2); }
 .avg :deep(.txt) { font-size: 12px; }
-.reasons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.reason { margin: 0; font-size: 11px; line-height: 18px; }
+.short-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.short-num { font-weight: 600; font-variant-numeric: tabular-nums; }
+.short-reasons { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .muted { color: var(--ft-text-2); font-size: 12px; }
 .link-btn { padding: 0; border: 0; background: none; font: inherit; color: var(--ft-primary); text-align: left; cursor: pointer; }
 .link-btn:hover { text-decoration: underline; }

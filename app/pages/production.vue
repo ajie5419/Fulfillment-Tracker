@@ -164,13 +164,12 @@ function runProgressAction(id: string) {
 }
 function refreshAll() { return Promise.all([refresh(), progressRef.value?.refresh()]) }
 const tableColumns = [
-  { title: '工单', key: 'wo', width: 150 },
+  { title: '工单', key: 'wo', width: 132 },
   { title: '工件 · 工序', key: 'name' },
-  { title: '方式 · 班组 / 外协厂', key: 'mode', width: 190 },
-  { title: '负责人', key: 'owner', width: 110 },
-  { title: '数量', key: 'qty', width: 90 },
-  { title: '日期', key: 'date', width: 160 },
-  { title: '', key: 'action', width: 120, fixed: 'right' as const },
+  { title: '方式 · 班组 / 外协厂', key: 'mode', width: 180 },
+  { title: '负责人', key: 'owner', width: 112 },
+  { title: '日期', key: 'date', width: 156 },
+  { title: '操作', key: 'action', width: 108, align: 'right' as const, fixed: 'right' as const },
 ]
 const EMPTY_TEXT: Record<ProductionTab, string> = { ready: '没有可以开工的工序', active: '没有在做的工序', overdue: '没有超期的工序', stuck: '没有卡住的工序', done: '近 7 天没有完成的工序' }
 </script>
@@ -215,13 +214,14 @@ const EMPTY_TEXT: Record<ProductionTab, string> = { ready: '没有可以开工�
       <a-spin v-else :spinning="pending">
         <template v-if="filter.view === 'list'">
           <a-empty v-if="!listRows.length" :description="EMPTY_TEXT[filter.tab]" />
-          <a-table v-else class="ft-table" :columns="tableColumns" :data-source="listRows" row-key="stepId" :row-class-name="rowClass" size="small" :scroll="{ x: 980 }" :pagination="listRows.length > DEFAULT_TABLE_PAGE_SIZE ? { pageSize: DEFAULT_TABLE_PAGE_SIZE, showSizeChanger: false } : false">
+          <a-table v-else class="ft-table" :columns="tableColumns" :data-source="listRows" row-key="stepId" :row-class-name="rowClass" size="small" :scroll="{ x: 860 }" :pagination="listRows.length > DEFAULT_TABLE_PAGE_SIZE ? { pageSize: DEFAULT_TABLE_PAGE_SIZE, showSizeChanger: false } : false">
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'wo'"><span class="nowrap"><WoLink :no="record.workOrderNumber" /></span></template>
               <template v-else-if="column.key === 'name'">
                 <span class="step-name-line">
                   <button type="button" class="name-btn" @click="openPart(record.partId)">{{ record.partName }}</button>
                   <span class="muted"> · {{ record.seq }}. </span>{{ record.processName }}
+                  <span class="muted num"> · {{ record.doneQty ? `${record.doneQty}/` : '' }}{{ record.quantity }} 件</span>
                   <UiAlertMark :level="dateInfo(record as Row).tone === 'late' ? 'late' : record.stuckText ? 'risk' : null" />
                 </span>
                 <div v-if="record.stuckText" class="stuck">{{ record.stuckText }}
@@ -235,17 +235,18 @@ const EMPTY_TEXT: Record<ProductionTab, string> = { ready: '没有可以开工�
                 <UiUserChip v-else-if="record.leaderName" :name="`班组长 ${record.leaderName}`" muted />
                 <UiStatusTag v-else tone="risk">未指定</UiStatusTag>
               </template>
-              <template v-else-if="column.key === 'qty'"><span class="num">{{ record.doneQty ? `${record.doneQty}/` : '' }}{{ record.quantity }} 件</span></template>
               <template v-else-if="column.key === 'date'">
                 <UiStatusTag v-if="dateInfo(record as Row).tone === 'late'" tone="late">{{ dateInfo(record as Row).text }}</UiStatusTag>
                 <span v-else class="muted">{{ dateInfo(record as Row).text }}</span>
               </template>
               <template v-else-if="column.key === 'action'">
-                <template v-if="actionOf(record as Row)">
-                  <a-button v-if="canAct(record as Row, actionOf(record as Row))" size="small" :type="actionOf(record as Row) === 'assign' ? 'default' : 'primary'" @click="runAction(record as Row)">{{ actionTextOf(record as Row) }}</a-button>
-                  <span v-else class="muted">{{ COLUMN_TEXT[record.column as ProductionColumn] }}</span>
-                </template>
-                <UiStatusTag v-else :tone="COLUMN_TONE[record.column as ProductionColumn]">{{ COLUMN_TEXT[record.column as ProductionColumn] }}</UiStatusTag>
+                <div class="row-actions">
+                  <template v-if="actionOf(record as Row)">
+                    <a-button v-if="canAct(record as Row, actionOf(record as Row))" size="small" @click="runAction(record as Row)">{{ actionTextOf(record as Row) }}</a-button>
+                    <span v-else class="muted">{{ COLUMN_TEXT[record.column as ProductionColumn] }}</span>
+                  </template>
+                  <UiStatusTag v-else :tone="COLUMN_TONE[record.column as ProductionColumn]">{{ COLUMN_TEXT[record.column as ProductionColumn] }}</UiStatusTag>
+                </div>
               </template>
             </template>
           </a-table>
@@ -272,7 +273,7 @@ const EMPTY_TEXT: Record<ProductionTab, string> = { ready: '没有可以开工�
                 </div>
                 <div v-if="c.stuckText" class="stuck">{{ c.stuckText }}</div>
                 <div v-if="actionOf(c) && canAct(c, actionOf(c))" class="card-foot">
-                  <a-button size="small" :type="actionOf(c) === 'assign' ? 'default' : 'primary'" @click="runAction(c)">{{ actionTextOf(c) }}</a-button>
+                  <a-button size="small" @click="runAction(c)">{{ actionTextOf(c) }}</a-button>
                 </div>
               </article>
             </div>
@@ -301,6 +302,7 @@ const EMPTY_TEXT: Record<ProductionTab, string> = { ready: '没有可以开工�
 .muted { color: var(--ft-text-2); font-size: 12px; }
 .num { font-variant-numeric: tabular-nums; }
 .nowrap { white-space: nowrap; }
+.row-actions { display: inline-flex; align-items: center; justify-content: flex-end; white-space: nowrap; }
 /* 从提醒跳过来的那道工序 */
 :deep(.focus-row) > td { background: var(--ft-primary-bg) !important; }
 .card.focus { border-color: var(--ft-primary); box-shadow: 0 0 0 1px var(--ft-primary); }
