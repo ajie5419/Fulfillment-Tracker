@@ -251,7 +251,6 @@ function clearFilters() {
         icon="warn"
         clickable
         :active="tab === 'issues' && filter.status === 'OPEN'"
-        sub="刚上报或预警转入，等待责任人接单"
         @click="toggleFunnelStatus('OPEN')"
       />
       <UiStatCard
@@ -263,7 +262,6 @@ function clearFilters() {
         icon="dot"
         clickable
         :active="tab === 'issues' && filter.status === 'ACCEPTED'"
-        sub="已受理正在整改推进"
         @click="toggleFunnelStatus('ACCEPTED')"
       />
       <UiStatCard
@@ -275,7 +273,7 @@ function clearFilters() {
         icon="alert"
         clickable
         :active="tab === 'issues' && !!filter.overdue"
-        sub="超过要求解决日或待受理超时"
+        sub="超解决日或受理超时"
         @click="toggleFunnelOverdue"
       />
       <UiStatCard
@@ -287,7 +285,7 @@ function clearFilters() {
         icon="check"
         clickable
         :active="tab === 'issues' && filter.status === 'RESOLVED'"
-        sub="已提交处理结果，等确认关闭"
+        sub="待确认关闭"
         @click="toggleFunnelStatus('RESOLVED')"
       />
     </div>
@@ -299,7 +297,6 @@ function clearFilters() {
       <template #extra>
         <UiFilterChips v-if="activeChips.length" class="toolbar-chips" :items="activeChips" @clear-all="clearFilters" />
         <a-select v-model:value="filter.workOrderNumber" allow-clear show-search placeholder="全部工单" style="width: 148px" :options="woOptions" />
-        <a-select v-if="tab === 'issues'" v-model:value="filter.dept" style="width: 142px" :options="[{ value: '0', label: '责任部门：全部' }, { value: '1', label: '责任部门：本部门' }]" />
         <UiFilterButton :count="activeChips.length" @clear="clearFilters">
           <template v-if="tab === 'alerts'">
             <div class="ft-filter-group">预警</div>

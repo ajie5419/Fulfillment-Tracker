@@ -139,7 +139,7 @@ const logText = (l: Detail['logs'][number]) =>
           <van-cell v-if="detail.refText" title="关联" :value="detail.refText" />
           <van-cell title="分类 / 来源" :value="`${detail.categoryText} / ${ISSUE_SOURCE_TEXT[detail.source]}`" />
           <van-cell title="责任" :value="`${detail.responsibleDeptName ?? '—'} / ${detail.responsibleUserName ?? '未指定'}`" :label="detail.responsibleSupplierName ?? ''" />
-          <van-cell title="要求解决日" :value="dayText(detail.dueDate) || '受理时默认 +3 天'" :label="detail.overdue ? (detail.overdueDays ? `已超期 ${detail.overdueDays} 天` : '待受理超时') : ''" />
+          <van-cell title="要求解决日" :value="dayText(detail.dueDate) || '受理后 +3 天'" :label="detail.overdue ? (detail.overdueDays ? `超期 ${detail.overdueDays} 天` : '待受理超时') : ''" />
           <van-cell title="上报" :value="detail.reporterName ?? '系统'" :label="timeText(detail.createdAt)" />
         </van-cell-group>
         <div v-if="detail.photos.length" class="photos">

@@ -45,6 +45,9 @@ const back = computed(() => prod.value.rows.filter((r) => r.recentReturnAt))
 const today = factoryDay(new Date())
 const days = computed(() => returnWeek(transit.value, today))
 const selectedDay = ref('')
+const dayFilterChips = computed(() =>
+  selectedDay.value ? [{ key: 'day', text: `承诺返回：${selectedDay.value}`, clear: () => { selectedDay.value = '' } }] : [],
+)
 const remaining = computed(() => transit.value.reduce((n,r) => n + outstanding(r),0))
 const lateCount = computed(() => transit.value.filter(r => r.overdueDays > 0).length)
 const shownTransit = (value: number) => transitPending.value || transitError.value ? '—' : value
@@ -138,7 +141,7 @@ const backColumns = [
   <div class="metrics">
     <UiStatCard label="待发出" :value="prodPending || prodError ? '—' : toSend.length" unit="道" tone="primary" clickable @click="filter.tab='send'" />
     <UiStatCard label="在外工序" :value="shownTransit(transit.length)" unit="道" tone="primary" clickable @click="selectedDay='';filter.tab='out'" />
-    <UiStatCard label="超期未回" :value="shownTransit(lateCount)" unit="道" tone="late" />
+    <UiStatCard label="超期未回" :value="shownTransit(lateCount)" unit="道" tone="late" clickable @click="selectedDay='';filter.tab='out'" />
     <UiStatCard label="待返厂数量" :value="shownTransit(remaining)" unit="件" />
   </div>
   <UiSectionCard><template #title>本周承诺返厂</template><template #extra>{{ days[0]?.date }} 至 {{ days[6]?.date }}</template>
@@ -182,7 +185,7 @@ const backColumns = [
     </a-spin>
 
     <a-spin v-else-if="filter.tab === 'out'" :spinning="transitPending">
-      <div v-if="selectedDay" class="day-filter">承诺返回 {{ selectedDay }} <a-button size="small" @click="selectedDay=''">显示全部日期</a-button></div>
+      <UiFilterChips :items="dayFilterChips" @clear-all="selectedDay = ''" />
       <a-empty v-if="!outGroups.length" :description="selectedDay ? '当天没有待返厂的工件' : '没有在外的工件'" />
       <section v-for="g in outGroups" :key="g.key" class="group">
         <header class="group-head">

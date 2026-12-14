@@ -46,6 +46,9 @@ function applyCard(kind: 'all' | 'incomplete' | 'dueSoon') {
   filter.incomplete = kind !== 'all'
   filter.dueSoon = kind === 'dueSoon'
 }
+const filterChips = computed(() =>
+  filter.dueSoon ? [{ key: 'dueSoon', text: '需求日临近', clear: () => { filter.dueSoon = false } }] : [],
+)
 
 // ───── ?id= 定位节点（W8 提醒）─────
 const focusId = ref<string | null>(null)
@@ -137,8 +140,8 @@ const crossColumns = [
   <div class="ft-stats">
     <UiStatCard label="装配节点" :value="displayStat(stats?.all)" unit="个" tone="primary" accent icon="dot" clickable :active="!filter.incomplete" :sub="filter.workOrderNumber ? `工单 ${filter.workOrderNumber}` : '全部工单'" @click="applyCard('all')" />
     <UiStatCard label="未齐套" :value="displayStat(stats?.incomplete)" unit="个" tone="risk" accent icon="warn" clickable :active="filter.incomplete && !filter.dueSoon" @click="applyCard('incomplete')" />
-    <UiStatCard label="需求日临近未齐套" :value="displayStat(stats?.dueSoon)" unit="个" tone="late" accent icon="alert" clickable :active="filter.dueSoon" :sub="stats ? `需求日前 ${stats.windowDays} 天内（含已过）` : '需求日临近（含已过）'" @click="applyCard('dueSoon')" />
-    <UiStatCard label="平均齐套率" tone="done" accent icon="check" :sub="pending || error ? '当前列表未加载' : `按当前列表 ${rows.filter((r) => r.percent != null).length} 个节点（清单为空的不算）`">
+    <UiStatCard label="临近未齐套" :value="displayStat(stats?.dueSoon)" unit="个" tone="late" accent icon="alert" clickable :active="filter.dueSoon" :sub="stats ? `前 ${stats.windowDays} 天内（含已过）` : '需求日临近'" @click="applyCard('dueSoon')" />
+    <UiStatCard label="平均齐套率" tone="done" accent icon="check" :sub="pending || error ? '未加载' : `当前 ${rows.filter((r) => r.percent != null).length} 个有效节点`">
       <template #value>
         <span class="avg">
           <UiRing v-if="!pending && !error && avgPercent != null" :value="avgPercent" :total="100" :size="44" :stroke="6" color="var(--ft-done)" label="" />
@@ -167,11 +170,12 @@ const crossColumns = [
           :options="workOrders.map((w) => ({ value: w.workOrderNumber, label: w.workOrderNumber }))"
         />
         <a-checkbox v-model:checked="filter.incomplete">只看未齐套</a-checkbox>
-        <a-tag v-if="filter.dueSoon" color="red" closable @close="filter.dueSoon = false">需求日临近</a-tag>
         <UiRefreshButton @click="refresh()" />
-        <a-button v-if="data.canCreate" type="primary" @click="openEdit(null)">新建装配节点</a-button>
+        <a-button v-if="data.canCreate" type="primary" class="ft-btn-ink" @click="openEdit(null)">新建装配节点</a-button>
       </a-space>
     </template>
+
+    <UiFilterChips :items="filterChips" @clear-all="filter.dueSoon = false" />
 
     <a-spin v-if="nodePending" />
     <a-alert v-else-if="nodeError" type="error" message="提醒节点加载失败" :description="nodeError"><template #action><a-button @click="openFromQuery()">重试</a-button></template></a-alert>

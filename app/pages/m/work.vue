@@ -145,8 +145,8 @@ const EMPTY: Record<Seg, string> = { ready: '没有能开工的工序', working:
       <button v-for="s in SEGS" :key="s" type="button" role="tab" :aria-selected="seg === s" class="seg" :class="{ on: seg === s }" @click="setSeg(s)">{{ segTitle(s) }}</button>
     </div>
     <div v-if="me?.can.mobileSend && seg !== 'working'" class="send-any">
-      <span class="m-muted">上一道还没回来也要先发出？</span>
-      <van-button size="mini" plain type="primary" to="/m/send">手工登记发出</van-button>
+      <span class="m-muted">提前外协发出？</span>
+      <van-button size="mini" plain type="primary" to="/m/send">手工登记</van-button>
     </div>
     <div v-if="wo" class="m-hint">只看工单 {{ wo }} <van-button size="mini" plain @click="router.replace({ query: { ...route.query, wo: undefined } })">看全部工单</van-button></div>
 
@@ -170,8 +170,8 @@ const EMPTY: Record<Seg, string> = { ready: '没有能开工的工序', working:
         <div class="m-meta">
           <span>{{ where(r) }} · {{ r.quantity }} 件</span>
           <span :class="{ 'm-text-late': late(r) }">{{ dateLine(r) }}</span>
+          <span>{{ r.ownerName ?? (r.leaderName ? `班组长 ${r.leaderName}` : '未指定') }}</span>
         </div>
-        <div class="m-meta"><span>负责人 {{ r.ownerName ?? (r.leaderName ? `班组长 ${r.leaderName}` : '未指定') }}</span></div>
         <div v-if="r.doneQty || seg === 'out'" class="m-progress">
           <van-progress :percentage="percent(r)" :show-pivot="false" :class="late(r) ? 'm-progress-late' : 'm-progress-primary'" />
           <span class="m-progress-text">{{ seg === 'out' ? '已返厂' : '已完成' }} {{ r.doneQty }}/{{ r.quantity }}</span>

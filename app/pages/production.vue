@@ -184,11 +184,11 @@ const EMPTY_TEXT: Record<ProductionTab, string> = { ready: '没有可以开工�
     <a-alert v-if="progressView && error" type="warning" message="工序操作加载失败"><template #action><a-button size="small" @click="refresh()">重试</a-button></template></a-alert>
     <DeliveryProgress v-if="progressView" ref="progressRef" :wo="filter.wo" :timeline="filter.view==='timeline'" :actions="actions" @part="openPart" @act="runProgressAction" />
     <template v-else><div class="stats">
-      <UiStatCard label="可以开工" :value="shown(counts.ready)" unit="道" tone="primary" accent icon="dot" clickable :active="filter.view === 'list' && filter.tab === 'ready'" sub="上一道已完成，第一道物料图纸已齐" @click="filter.view = 'list'; filter.tab = 'ready'" />
-      <UiStatCard label="进行中" :value="shown(counts.active)" unit="道" tone="primary" accent icon="ring" clickable :active="filter.view === 'list' && filter.tab === 'active'" sub="加工中 + 在外加工" @click="filter.view = 'list'; filter.tab = 'active'" />
-      <UiStatCard label="已超期" :value="shown(counts.overdue)" unit="道" tone="late" accent icon="alert" clickable :active="filter.view === 'list' && filter.tab === 'overdue'" sub="要求完成 / 承诺返回 / 应开工日已过" @click="filter.view = 'list'; filter.tab = 'overdue'" />
-      <UiStatCard label="卡住" :value="shown(counts.stuck)" unit="道" tone="upstream" accent icon="warn" clickable :active="filter.view === 'list' && filter.tab === 'stuck'" sub="有异常、等变更、缺料缺图" @click="filter.view = 'list'; filter.tab = 'stuck'" />
-      <UiStatCard label="没排工序的工件" :value="shown(data.unroutedParts)" unit="个" tone="risk" accent icon="warn" :to="{ path: '/parts', query: { wo: filter.wo || undefined, noRoute: '1' } }" sub="点开到工序编排" />
+      <UiStatCard label="可以开工" :value="shown(counts.ready)" unit="道" tone="primary" accent icon="dot" clickable :active="filter.view === 'list' && filter.tab === 'ready'" sub="前置与齐套就绪" @click="filter.view = 'list'; filter.tab = 'ready'" />
+      <UiStatCard label="进行中" :value="shown(counts.active)" unit="道" tone="primary" accent icon="ring" clickable :active="filter.view === 'list' && filter.tab === 'active'" sub="自制与外协" @click="filter.view = 'list'; filter.tab = 'active'" />
+      <UiStatCard label="已超期" :value="shown(counts.overdue)" unit="道" tone="late" accent icon="alert" clickable :active="filter.view === 'list' && filter.tab === 'overdue'" sub="超计划或承诺日" @click="filter.view = 'list'; filter.tab = 'overdue'" />
+      <UiStatCard label="卡住" :value="shown(counts.stuck)" unit="道" tone="upstream" accent icon="warn" clickable :active="filter.view === 'list' && filter.tab === 'stuck'" sub="异常、变更或缺件" @click="filter.view = 'list'; filter.tab = 'stuck'" />
+      <UiStatCard label="未排工序" :value="shown(data.unroutedParts)" unit="个" tone="risk" accent icon="warn" :to="{ path: '/parts', query: { wo: filter.wo || undefined, noRoute: '1' } }" sub="前往工序编排" />
     </div>
 
     <UiSectionCard tray>

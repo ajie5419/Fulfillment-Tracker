@@ -140,7 +140,7 @@ const focus = computed(() => {
       v-if="data?.summary.missingQuantity"
       type="warning"
       show-icon
-      :message="`这个月有 ${data.summary.missingQuantity} 个工单在 QMS 里数量为 0，台数没算进去（显示为 ?），请在 QMS 补上数量`"
+      :message="`本月有 ${data.summary.missingQuantity} 个工单在 QMS 中数量为 0（显示为 ?），请在 QMS 补全`"
     />
 
     <a-spin :spinning="pending">

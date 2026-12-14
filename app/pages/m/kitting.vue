@@ -52,9 +52,9 @@ const toggle = (id: string) => (opened.value = opened.value.includes(id) ? opene
       </template>
     </template>
     <van-tabs v-model:active="tab">
-      <van-tab title="全部节点（只读）" name="nodes" />
+      <van-tab title="全部节点" name="nodes" />
       <van-tab title="我负责的" name="mine" />
-      <van-tab :title="`全部未齐套${data.stats?.incomplete ? `（${data.stats.incomplete}）` : ''}`" name="all" />
+      <van-tab :title="`未齐套${data.stats?.incomplete ? `（${data.stats.incomplete}）` : ''}`" name="all" />
     </van-tabs>
     <van-loading v-if="pending" class="m-center" />
     <van-empty v-else-if="error" image="error" description="列表加载失败"><van-button size="small" @click="refresh()">重试</van-button></van-empty>
