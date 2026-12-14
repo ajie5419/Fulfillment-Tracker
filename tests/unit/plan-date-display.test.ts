@@ -27,6 +27,32 @@ describe('日期冲突双端展示与权限契约', () => {
     wrapper.unmount()
   })
 
+  it('按节点汇总日期问题，保留多条原因并区分草稿和已发布计划', async () => {
+    const component = loadComponent('app/components/PlanDateConflicts.vue', { '#shared/plan-schedule': schedule })
+    const conflicts: schedule.PlanDateConflict[] = Array.from({ length: 7 }, (_, i) => ({
+      code: 'MISSING_START', nodeId: String(i), nodeName: '节点' + i, message: '缺少开始日期', blocksPublish: false,
+    }))
+    const props = reactive({ published: false, conflicts })
+    const locate = vi.fn()
+    const wrapper = mount({ render: () => h(component, { ...props, onLocate: locate }) })
+    expect(wrapper.get('details').attributes('open')).toBeUndefined()
+    expect(wrapper.get('summary').text()).toContain('7 个节点缺少开始日期')
+    props.conflicts.push({ code: 'FS_ORDER', nodeId: '0', nodeName: '节点0', message: '早于前置完成', blocksPublish: true })
+    await nextTick()
+    expect(wrapper.get('summary').text()).toContain('7 个节点存在日期问题')
+    expect(wrapper.get('summary').text()).toContain('1 项阻止发布')
+    await wrapper.get('summary').trigger('click')
+    expect(wrapper.findAll('button')).toHaveLength(7)
+    expect(wrapper.get('li').text()).toContain('早于前置完成')
+    await wrapper.get('button').trigger('click')
+    expect(locate).toHaveBeenCalledWith('0')
+    props.published = true
+    await nextTick()
+    expect(wrapper.get('summary').text()).toContain('交期待核实')
+    expect(wrapper.text()).not.toMatch(/草稿|阻止发布/)
+    wrapper.unmount()
+  })
+
   it('PC 与手机共用明确冲突提示，手机保留错误态与参考日期标记', () => {
     for (const path of ['app/components/PlanSummaryPanel.vue', 'app/pages/m/plan.vue', 'app/pages/m/dept-plan.vue']) {
       expect(source(path)).toContain('<PlanDateConflicts')
@@ -57,7 +83,7 @@ describe('日期冲突双端展示与权限契约', () => {
       dateConflicts: conflicts,
       expectedDelivery: status === 'PUBLISHED' && !conflict ? '2026-12-10' : null,
       nodes: status ? [{
-        id: 'drawing', code: '2.1', name: '图纸', dateConflict: conflict,
+        id: 'drawing', tasks: [], code: '2.1', name: '图纸', dateConflict: conflict,
         startDate: '2026-11-02', planDate: '2026-11-10',
         expectedStartDate: '2026-11-03', expectedDate: '2026-11-11', actualDate: null, slackDays: null,
       }] : [],
@@ -86,8 +112,12 @@ describe('日期冲突双端展示与权限契约', () => {
       expect(wrapper.text()).toContain(`预计交期 ${expectedDelivery}`)
       expect(wrapper.text().includes('（参考）')).toBe(reference)
       expect(wrapper.find('[role="alert"]').exists()).toBe(conflict)
-      if (conflict) expect(wrapper.get('[role="alert"]').text()).toContain('图纸开始早于开工通知完成')
-      else expect(wrapper.text()).not.toContain('待核实')
+      if (conflict) {
+        expect(wrapper.get('[role="alert"]').text()).toContain('图纸开始早于开工通知完成')
+        await wrapper.get('summary').trigger('click')
+        await wrapper.get('.date-conflicts button').trigger('click')
+        expect(wrapper.get('#plan-node-drawing').classes()).toContain('focused')
+      } else expect(wrapper.text()).not.toContain('待核实')
       if (status) expect(wrapper.text()).toContain('计划开始 2026-11-02 · 完成 2026-11-10')
       if (reference) expect(wrapper.text()).toContain('预计开始 2026-11-03 · 完成 2026-11-11（参考）')
     } finally { wrapper.unmount() }

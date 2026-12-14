@@ -1,6 +1,7 @@
 import { DAY_MS, shanghaiDayStart } from './dates'
 import type { DeptPlanTab } from './plan-view'
 
+export const DEPT_TASK_DUE_DAYS = 7
 export const SPLIT_WINDOW_DAYS = 3
 export const SPLIT_REASON_LIMIT = 300
 

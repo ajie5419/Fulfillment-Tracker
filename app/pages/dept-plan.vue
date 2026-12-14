@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { NODE_STATE_TEXT } from '#shared/status'
 import { showNodeDelay } from '#shared/plan'
-import { isUnsplitDeptNode, splitTimeText } from '#shared/plan-split'
+import { DEPT_TASK_DUE_DAYS, isUnsplitDeptNode, splitTimeText } from '#shared/plan-split'
 import { CONFIRM_TONE } from '~/utils/plan-status'
 
 /**
@@ -28,14 +29,14 @@ const { data, pending, error, refresh } = await useApiFetch<DeptPlanView>('/api/
   default: emptyDeptPlan,
 })
 
-const { tab, groups, emptyText, toggleUnsplit, justAccepted } = useDeptPlanFilter(data)
+const { tab, groups, conflicts, nodeLabels, locate, highlighted, emptyText, toggleUnsplit, justAccepted } = useDeptPlanFilter(data)
 const count = (key: keyof DeptPlanView['summary']) => pending.value || error.value ? '—' : data.value.summary[key]
 const tabOptions = computed(() => [
   { value: 'pending', label: `待接收 ${count('pending')}` },
   { value: 'returned', label: `已退回 ${count('returned')}` },
   { value: 'active', label: `执行中 ${count('active')}` },
-  { value: 'unsplit', label: `其中未分解 ${count('unsplit')}` },
-  { value: 'done', label: '已完成' },
+  { value: 'unsplit', label: '未分解' },
+  { value: 'done', label: `已完成 ${count('done')}` },
 ])
 
 const send = clientRequest
@@ -110,12 +111,10 @@ function canSplitNode(n: DeptPlanNode, c: CanCreate): boolean {
     </a-result>
     <a-result v-else-if="!pending && !data.deptOptions.length" status="info" title="你还没有对应的业务部门" sub-title="部门计划按业务部门显示。请管理员在“设置 → 部门对照”里把你的 QMS 部门对应到业务部门。" />
     <template v-else>
-      <div class="ft-stats">
-        <UiStatCard label="已退回" :value="count('returned')" unit="个节点" tone="late" clickable :active="tab === 'returned'" @click="tab = 'returned'" />
-        <UiStatCard label="待接收" :value="count('pending')" unit="个节点" tone="risk" accent icon="warn" clickable :active="tab === 'pending'" sub="项目计划已发布，等本部门接收" @click="tab = 'pending'" />
-        <UiStatCard label="已接收未分解" :value="count('unsplit')" unit="个节点" tone="primary" accent icon="dot" clickable :active="tab === 'unsplit'" sub="执行中尚无有效任务的节点" @click="toggleUnsplit" />
-        <UiStatCard label="任务逾期" :value="count('overdueTasks')" unit="项" tone="late" accent icon="alert" sub="分解的任务过了计划完成日" />
-        <UiStatCard label="本周到期" :value="count('dueSoonTasks')" unit="项" tone="upstream" accent icon="ring" sub="7 天内到期、还没完成的任务" />
+      <div class="ft-stats cols-3">
+        <UiStatCard label="已接收未分解" :value="count('unsplit')" unit="个节点" tone="primary" clickable :active="tab === 'unsplit'" @click="toggleUnsplit" />
+        <UiStatCard label="任务逾期" :value="count('overdueTasks')" unit="项" tone="late" icon="alert" />
+        <UiStatCard :label="`${DEPT_TASK_DUE_DAYS} 天内到期`" :value="count('dueSoonTasks')" unit="项" tone="upstream" icon="ring" />
       </div>
 
       <UiSectionCard tray padding="none">
@@ -134,6 +133,7 @@ function canSplitNode(n: DeptPlanNode, c: CanCreate): boolean {
         </template>
 
         <a-spin :spinning="pending">
+          <PlanDateConflicts v-if="!pending" :key="tab" :conflicts="conflicts" :node-labels="nodeLabels" published @locate="locate" />
           <a-empty v-if="!pending && !groups.length" class="empty" :description="emptyText" />
           <div v-for="g in groups" :key="g.workOrder.workOrderNumber" class="group">
             <div class="group-head">
@@ -146,7 +146,7 @@ function canSplitNode(n: DeptPlanNode, c: CanCreate): boolean {
               </span>
             </div>
 
-            <div v-for="n in g.shown" :id="`node-${n.id}`" :key="n.id" class="node" :class="{ focus: n.id === data.focusNodeId }">
+            <div v-for="n in g.shown" :id="`node-${n.id}`" :key="n.id" class="node" :class="{ focus: n.id === highlighted }">
               <div class="node-code-col">
                 <span class="code-badge">{{ n.code }}</span>
               </div>
@@ -155,6 +155,7 @@ function canSplitNode(n: DeptPlanNode, c: CanCreate): boolean {
                   <div class="node-main">
                     <div class="node-title">
                       <span>{{ n.name }}</span>
+                      <UiStatusTag v-if="n.dateConflict" tone="risk">{{ NODE_STATE_TEXT.REVIEW }}</UiStatusTag>
                       <UiAlertMark :level="showNodeDelay(n) ? 'late' : n.confirmAlertLevel && n.confirmStatus === 'PENDING' ? 'risk' : null" />
                       <span v-if="n.parentName" class="parent-tag">{{ n.parentName }}</span>
                       <span class="ft-muted small meta">

@@ -54,9 +54,20 @@ export function useDeptPlanFilter(data: Ref<DeptPlanView>, mobile = false) {
   const groups = computed(() => data.value.groups
     .map(group => ({ ...group, shown: group.nodes.filter(matches) }))
     .filter(group => group.shown.length))
+  // 只汇总当前页签中可见的部门节点，避免带入同一工单其他部门的问题。
+  const conflicts = computed(() => groups.value.flatMap(g => g.shown.flatMap(n => n.dateConflicts ?? [])))
+  const nodeLabels = computed(() => new Map(groups.value.flatMap(g => g.shown.map(n =>
+    [n.id, `${g.workOrder.workOrderNumber} · ${n.code} ${n.name}`] as const))))
+  const located = ref('')
+  watch([tab, data], () => { located.value = '' })
+  function locate(id: string) {
+    located.value = id
+    document.getElementById(`${mobile ? 'm-' : ''}node-${id}`)?.scrollIntoView({ block: 'center' })
+  }
+  const highlighted = computed(() => located.value || data.value.focusNodeId)
   const emptyText = computed(() => EMPTY_TEXT[tab.value])
   function toggleUnsplit() {
     tab.value = tab.value === 'unsplit' ? 'active' : 'unsplit'
   }
-  return { tab, groups, emptyText, toggleUnsplit, justAccepted }
+  return { tab, groups, emptyText, toggleUnsplit, justAccepted, conflicts, nodeLabels, locate, highlighted }
 }

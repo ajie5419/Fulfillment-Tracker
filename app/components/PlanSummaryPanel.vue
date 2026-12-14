@@ -8,6 +8,7 @@ const props = withDefaults(
   defineProps<{ data: PlanData; published: boolean; mode?: 'all' | 'alerts' | 'meta'; embedded?: boolean }>(),
   { mode: 'all', embedded: false },
 )
+const emit = defineEmits<{ locate: [id: string] }>()
 const showAlerts = computed(() => props.mode === 'all' || props.mode === 'alerts')
 const showMeta = computed(() => props.mode === 'all' || props.mode === 'meta')
 const displayState = computed(() => planDisplayState(props.data.plan?.status, props.data.nodes.length))
@@ -29,7 +30,7 @@ const subLineParts = computed(() => {
 </script>
 
 <template>
-  <PlanDateConflicts v-if="showAlerts" :conflicts="data.dateConflicts" />
+  <PlanDateConflicts v-if="showAlerts" :conflicts="data.dateConflicts" :published="published" @locate="emit('locate', $event)" />
 
   <div v-if="showMeta" class="plan-meta-strip" :class="{ embedded }">
     <div class="identity">
@@ -58,12 +59,11 @@ const subLineParts = computed(() => {
         <span v-else-if="hasDateConflicts" class="metric-val risk">待核实</span>
         <span v-else class="metric-val muted">—</span>
       </div>
-      <div class="metric-cell">
+      <div v-if="!hasDateConflicts" class="metric-cell">
         <span class="metric-label">拖期结论</span>
         <span class="metric-val">
           <UiStatusTag v-if="isDeliveryLate(data.deliveryDelayDays)" tone="late">预计拖期 {{ data.deliveryDelayDays }} 天</UiStatusTag>
           <span v-else-if="data.deliveryDelayDays != null && data.deliveryDelayDays <= 0" class="ok">按期</span>
-          <span v-else-if="hasDateConflicts" class="risk">待核实</span>
           <span v-else class="muted">—</span>
         </span>
       </div>

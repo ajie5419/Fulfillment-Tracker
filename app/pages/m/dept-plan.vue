@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NODE_STATE_TEXT } from '#shared/status'
 import { showNodeDelay } from '#shared/plan'
 import { isUnsplitDeptNode, splitTimeText, SPLIT_REASON_LIMIT } from '#shared/plan-split'
 import { CONFIRM_TONE } from '~/utils/plan-status'
@@ -23,7 +24,7 @@ const { data, pending, error, refresh } = await useApiFetch<DeptPlanView>('/api/
   default: emptyDeptPlan,
 })
 
-const { tab, groups, emptyText, toggleUnsplit } = useDeptPlanFilter(data, true)
+const { tab, groups, conflicts, nodeLabels, locate, highlighted, emptyText, toggleUnsplit } = useDeptPlanFilter(data, true)
 const mobileTab = computed({
   get: () => tab.value === 'unsplit' ? 'active' : tab.value,
   set: (value: DeptPlanNode['tab']) => { tab.value = value },
@@ -149,14 +150,15 @@ const md = (d: string | null) => (d ? d.slice(5) : '')
     <van-empty v-else-if="!data.deptOptions.length" description="你还没有对应的业务部门，请管理员在设置里配置部门对照" image-size="80" />
     <van-empty v-else-if="!cards.length" :description="emptyText" image-size="80" />
     <div v-else class="m-list">
-      <MCard v-for="c in cards" :id="`m-node-${c.node.id}`" :key="c.node.id" :tone="toneOf(c.node)" :class="{ focus: c.node.id === data.focusNodeId }">
+      <PlanDateConflicts :key="tab" :conflicts="conflicts" :node-labels="nodeLabels" published @locate="locate" />
+      <MCard v-for="c in cards" :id="`m-node-${c.node.id}`" :key="c.node.id" :tone="toneOf(c.node)" :class="{ focus: c.node.id === highlighted }">
+        <div class="m-title name">{{ c.node.code }} {{ c.node.name }}</div>
         <div class="m-row">
+          <van-tag v-if="c.node.dateConflict" type="warning">{{ NODE_STATE_TEXT.REVIEW }}</van-tag>
           <van-tag v-if="c.node.done" type="success">已完成</van-tag>
           <van-tag v-else-if="c.node.confirmStatus" :type="CONFIRM_TYPE[c.node.confirmStatus]">{{ c.node.confirmText }}</van-tag>
           <span class="wo">{{ c.wo }} {{ c.project ?? '' }}</span>
         </div>
-        <PlanDateConflicts :conflicts="c.node.dateConflicts" />
-        <div class="m-title name">{{ c.node.code }} {{ c.node.name }}</div>
         <div v-if="c.node.splitDeadline" class="m-muted small">分解截止 {{ splitTimeText(c.node.splitDeadline) }}</div>
         <div v-if="c.node.parentName" class="m-desc">{{ c.node.parentName }} 下</div>
         <div class="m-meta">
@@ -224,7 +226,7 @@ const md = (d: string | null) => (d ? d.slice(5) : '')
 
 <style scoped>
 .wo { font-size: 13px; color: var(--ft-text-2); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.name { margin-top: 6px; }
+.name { margin-bottom: 6px; overflow-wrap: anywhere; }
 .split-filter { align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .small { font-size: 12px; }
 .link { color: var(--ft-primary); }

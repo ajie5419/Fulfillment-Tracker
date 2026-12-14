@@ -9,7 +9,7 @@
  *   每个节点的字段和项目计划页 getPlan 完全一致（同一份现算结果），另加上级节点名。
  */
 import type { BusinessDept } from '@prisma/client'
-import { isUnsplitDeptNode } from '../../../shared/plan-split'
+import { DEPT_TASK_DUE_DAYS, isUnsplitDeptNode } from '../../../shared/plan-split'
 import { prisma } from '../../utils/prisma'
 import { shanghaiDay } from '../alerts/rules'
 import { BUSINESS_DEPT_NAME, BUSINESS_DEPTS } from '../auth/departments'
@@ -57,7 +57,7 @@ export async function deptPlan(ctx: RoleContext, visible: string[] | undefined, 
   const shown = opts.wo ? workOrders.filter((w) => w.workOrderNumber === opts.wo) : workOrders
 
   const today = shanghaiDay(now)
-  const weekEnd = addDays(today, 7)
+  const weekEnd = addDays(today, DEPT_TASK_DUE_DAYS)
   const plans = await Promise.all(shown.map((w) => getPlan(w.workOrderNumber, ctx, now)))
   const groups = plans
     .map((p) => {
