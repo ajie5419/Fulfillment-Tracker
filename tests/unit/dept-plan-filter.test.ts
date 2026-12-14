@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
+import * as schedule from '../../shared/plan-schedule'
+import * as status from '../../shared/status'
 import * as plan from '../../shared/plan'
 import * as Vue from 'vue'
 import * as deptFilter from '../../app/composables/useDeptPlanFilter'
@@ -12,6 +14,7 @@ afterEach(() => vi.unstubAllGlobals())
 function departmentPlan(assigned = false) {
   const node = (id: string, tab: string, unsplit: boolean) => ({
     id, name: id, code: id, tab, unsplit, done: tab === 'done', tasks: [], taskCount: unsplit ? 0 : 1,
+    dateConflicts: [{ nodeId: id, nodeName: id, code: 'MISSING_START', message: '缺少开始日期', blocksPublish: false }],
     preds: [], affects: [], canSplit: true, planDate: '2026-12-10',
   })
   const cancelled = { id: 'old', kind: 'drawing', excluded: true, statusText: '已取消' }
@@ -40,7 +43,7 @@ async function renderPage(mobile: boolean) {
   vi.stubGlobal('useMaster', async () => ({ data: Vue.ref({ users: [] }) }))
   const page = loadComponent(mobile ? 'app/pages/m/dept-plan.vue' : 'app/pages/dept-plan.vue', {
     '#shared/plan-split': split, '#shared/mobile-todo': { factoryDay: () => '2026-12-01' },
-    '#shared/plan': plan, '~/utils/plan-status': { CONFIRM_TONE: {} }, '~/composables/useDeptPlanFilter': deptFilter,
+    '#shared/plan': plan, '#shared/status': status, '~/utils/plan-status': { CONFIRM_TONE: {} }, '~/composables/useDeptPlanFilter': deptFilter,
   })
   const container = { props: ['title', 'description'], template: '<div>{{ title }}{{ description }}<slot name="extra" /><slot /></div>' }
   const button = { template: '<button><slot /></button>' }
@@ -48,7 +51,7 @@ async function renderPage(mobile: boolean) {
     global: { mocks: { apiError: (e: Error) => e.message }, stubs: {
       UiStatCard: loadComponent('app/components/ui/StatCard.vue', { '#components': {} }),
       UiSectionCard: container, UiHelpTip: true, UiRefreshButton: true, UiAlertMark: true, UiStatusTag: true,
-      NuxtLink: container, PlanNodeWork: true, PlanDateConflicts: true, MCard: container,
+      NuxtLink: container, PlanNodeWork: true, PlanDateConflicts: loadComponent('app/components/PlanDateConflicts.vue', { '#shared/plan-schedule': schedule }), MCard: container,
       ASpin: container, AEmpty: container, AResult: container, ASpace: container, ASelect: true, AButton: button,
       ASegmented: { props: ['options'], template: '<div><button v-for="item in options" @click="$emit(\'update:value\', item.value)">{{ item.label }}</button></div>' },
       AModal: true, ATextarea: true, AForm: true, AFormItem: true, ADatePicker: true, ATag: true,
@@ -66,6 +69,22 @@ async function renderPage(mobile: boolean) {
   const visibleIds = () => wrapper.findAll('[id*="node-"]').map(el => el.attributes('id')?.split('node-')[1])
   return { data, wrapper, click, visibleIds, error, refresh }
 }
+
+it.each([false, true])('日期问题仅汇总可见节点，切换筛选后仍能定位，手机端 %s', async mobile => {
+  const { wrapper, click, visibleIds } = await renderPage(mobile)
+  expect(wrapper.get('summary').text()).toContain('1 个节点')
+  if (!mobile) expect(wrapper.findAll('.ft-stat')).toHaveLength(3)
+  await click('执行中')
+  expect(wrapper.findAll('.date-conflicts')).toHaveLength(1)
+  expect(wrapper.get('summary').text()).toContain('3 个节点')
+  await click(mobile ? '只看未分解' : '已接收未分解')
+  expect(visibleIds()).toEqual(['A'])
+  expect(wrapper.get('summary').text()).toContain('1 个节点')
+  await wrapper.get('summary').trigger('click')
+  await click('WO-A · A')
+  expect(wrapper.get(mobile ? '#m-node-A' : '#node-A').classes()).toContain('focus')
+  wrapper.unmount()
+})
 
 it.each([false, true])('已接收未分解可独立筛选、刷新、清空并返回全部执行中，手机端 %s', async mobile => {
   const { wrapper, click, data, visibleIds } = await renderPage(mobile)

@@ -8,7 +8,7 @@
  * 地址 #node-<id> 定位并展开该节点（列表"总计划节点"列点过来）。日期全部用服务端给的 'YYYY-MM-DD'。
  * 总计划的编制、发布、调整、确认、分解在"项目计划"页 /plan?wo=（zhao 10-22 测试后定：工单详情只放概览，项目计划单独成菜单页）；
  *   旧地址 /wo/:no?tab=plan&node= 跳到 /plan?wo=&node=。
- * 编辑 / 取消工单（履约新建工单 10-27，写入 QMS 工单库）：项目部、项目部负责人、管理员（me.can.workOrder）在顶栏看到"编辑工单""取消工单"；
+ * 编辑 / 取消工单（履约新建工单 10-27，写入 QMS 工单库）：项目部、项目部负责人、管理员（me.can.workOrder）在顶栏编辑工单或通过“更多”取消工单；
  *   取消要二次确认，只取消不删除；已取消的工单不再显示这两个按钮。手机端不加入口。
  */
 import type { ClientResponse } from '../../utils/transport'
@@ -55,9 +55,8 @@ const pill = computed(() => {
     case 'LATE':
       return { tone: 'late', icon: 'alert' as const, text: `预计拖期 ${x.delayDays} 天` }
     case 'RISK': {
-      const conflicts = x.dateConflicts?.length ?? 0
-      const text = conflicts
-        ? `有风险 · 日期冲突待核实 ${conflicts} 项`
+      const text = x.dateConflicts?.length
+        ? '计划风险'
         : x.progress.source
           ? `计划风险 · ${NODE_STATE_TEXT.SOURCE} ${x.progress.source} 个`
           : x.progress.upstream
@@ -211,13 +210,21 @@ function confirmCancel() {
   <div class="page">
     <div class="topbar">
       <div class="crumbs">
-        <NuxtLink to="/board">项目总览</NuxtLink><span class="sep">/</span><span>{{ no }}</span>
+        <NuxtLink to="/board">项目总览</NuxtLink><span class="sep">/</span><span>工单详情</span>
       </div>
       <div class="top-actions">
         <template v-if="canManage">
           <a-button size="small" @click="editOpen = true">编辑工单</a-button>
-          <a-button size="small" danger :loading="cancelling" @click="confirmCancel">取消工单</a-button>
+          <a-dropdown trigger="click" placement="bottomRight">
+            <a-button size="small" :loading="cancelling" aria-label="更多工单操作">更多</a-button>
+            <template #overlay>
+              <a-menu>
+                <a-menu-item key="cancel" danger :disabled="cancelling" @click="confirmCancel">取消工单</a-menu-item>
+              </a-menu>
+            </template>
+          </a-dropdown>
         </template>
+        <UiRefreshButton @click="refresh()" />
         <NuxtLink :to="planLink()">项目计划 ›</NuxtLink>
       </div>
     </div>
@@ -246,22 +253,18 @@ function confirmCancel() {
                   <UiHelpTip label="节点进度说明">每个末级节点计一次。父节点直接挂有有效任务时也计一次。时间线保留全部节点。</UiHelpTip>
                 </span>
                 <span v-else>还没有总计划</span>
-                <span><NuxtLink :to="planLink()">编辑总计划</NuxtLink></span>
-                <span><a @click="refresh()">刷新</a></span>
               </div>
               <div class="dates">
                 <span>合同交期 <b>{{ d.workOrder.deliveryDate }}</b></span>
                 <span>预计交期 <b :class="{ 'ft-text-late': isDeliveryLate(d.delayDays) }">{{ d.dateConflicts.length ? '待核实' : d.plan && !d.published ? '发布后计算' : d.expectedDelivery ?? '—' }}</b></span>
-                <span v-if="d.delayDays != null"><b :class="isDeliveryLate(d.delayDays) ? 'ft-text-late' : 'ft-text-done'">{{ isDeliveryLate(d.delayDays) ? `预计拖期 ${d.delayDays} 天` : d.delayDays < 0 ? `预计提前 ${-d.delayDays} 天` : '预计按期' }}</b></span>
+                <span v-if="d.delayDays != null && !isDeliveryLate(d.delayDays)"><b class="ft-text-done">{{ d.delayDays < 0 ? `预计提前 ${-d.delayDays} 天` : '预计按期' }}</b></span>
                 <span v-if="d.stuck">卡在 <b class="ft-text-late">{{ d.stuck.name }}（{{ d.stuck.deptText }}）</b></span>
               </div>
-              <div v-if="d.dateConflicts?.length" class="conflicts">
-                <span class="conflict-label">复核原因：</span>
-                <span v-for="(c, idx) in d.dateConflicts" :key="`${c.nodeId}:${c.code}:${idx}`" class="conflict-item">
-                  <NuxtLink :to="planLink(c.nodeId)" class="conflict-node">{{ c.nodeName }}</NuxtLink>
-                  <span class="conflict-msg">{{ c.message }}</span>
-                </span>
-              </div>
+              <PlanDateConflicts :key="no" :conflicts="d.dateConflicts" :published="d.published" class="conflicts">
+                <template #node="{ id, label }">
+                  <NuxtLink :to="planLink(id)">{{ label }} ›</NuxtLink>
+                </template>
+              </PlanDateConflicts>
             </div>
             <div v-if="bar" class="dbar">
               <div class="dbar-labels">
@@ -449,11 +452,7 @@ function confirmCancel() {
 .dates b { color: var(--ft-text); font-weight: 600; }
 .dates b.ft-text-late { color: var(--ft-late); }
 .dates b.ft-text-done { color: var(--ft-done); }
-.conflicts { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; align-items: baseline; }
-.conflict-label { color: var(--ft-risk-text); font-weight: 600; flex: none; }
-.conflict-item { display: inline-flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
-.conflict-node { font-weight: 500; }
-.conflict-msg { color: var(--ft-text-2); }
+.conflicts { margin-top: 10px; }
 .dbar { flex: 1 1 420px; max-width: 600px; min-width: 0; }
 .dbar-labels { display: flex; justify-content: space-between; font-size: 12px; color: var(--ft-text-2); gap: 8px; }
 .dbar-track { position: relative; height: 14px; margin: 8px 0; border-radius: 7px; background: var(--ft-fill); }

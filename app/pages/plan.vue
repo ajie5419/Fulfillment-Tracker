@@ -48,13 +48,15 @@ const rows = computed(() => {
 })
 
 const count = (key: keyof typeof data.value.summary) => pending.value || error.value ? '—' : data.value.summary[key]
-const filterOptions = computed(() => [
+const riskOptions = computed(() => [
   { value: 'all', label: `全部 ${count('total')}` },
+  { value: 'risk', label: `计划风险 ${count('risk')}` },
+  { value: 'late', label: `预计拖期 ${count('late')}` },
+])
+const statusOptions = computed(() => [
   { value: 'PUBLISHED', label: `${STATUS_TEXT.PUBLISHED} ${count('published')}` },
   { value: 'DRAFT', label: `${STATUS_TEXT.DRAFT} ${count('draft')}` },
   { value: 'NONE', label: `${STATUS_TEXT.NONE} ${count('none')}` },
-  { value: 'risk', label: `计划风险 ${count('risk')}` },
-  { value: 'late', label: `预计拖期 ${count('late')}` },
 ])
 
 const STATUS_TONE: Record<PlanListStatus, 'done' | 'primary' | 'none'> = { PUBLISHED: 'done', DRAFT: 'primary', NONE: 'none' }
@@ -82,7 +84,11 @@ const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.c
       <div v-else class="plan-tray">
         <div class="tray-head">
           <div class="tray-left">
-            <a-segmented v-model:value="filter" :options="filterOptions" aria-label="筛选项目计划" />
+            <a-radio-group v-model:value="filter" aria-label="筛选项目计划" class="plan-filters">
+              <span v-for="options in [riskOptions, statusOptions]" :key="options[0]?.value" class="filter-group">
+                <a-radio-button v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</a-radio-button>
+              </span>
+            </a-radio-group>
             <UiHelpTip label="项目计划说明">数字按在做工单统计。已发布计划有节点延误、日期冲突或预计拖期，均列入计划风险，每单只计一次。预计拖期只看预计交期晚于合同交期的工单。点卡片查看节点明细。</UiHelpTip>
           </div>
           <div class="tools">
@@ -137,7 +143,7 @@ const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.c
               <div class="col-prog">
                 <div class="prog-head">
                   <span>节点进度 <b>{{ r.nodeCount ? `${r.doneNodes} / ${r.nodeCount}` : '—' }}</b></span>
-                  <span class="pct">{{ donePct(r) }}%</span>
+                  <span v-if="r.nodeCount" class="pct">{{ donePct(r) }}%</span>
                 </div>
                 <div class="prog-track">
                   <i class="prog-fill" :class="{ late: r.late, done: r.nodeCount > 0 && r.doneNodes === r.nodeCount }" :style="{ width: `${donePct(r)}%` }" />
@@ -170,6 +176,8 @@ const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.c
 <style scoped>
 .plan-tray { background: var(--card-tray-bg); border: 1px solid var(--card-border); border-radius: var(--card-radius-outer); padding: 8px 6px 6px; }
 .tray-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 2px 6px 8px; }
+.plan-filters { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.filter-group { display: flex; flex-wrap: wrap; }
 .tray-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
 .wo-search { width: 220px; }

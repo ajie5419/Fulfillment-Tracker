@@ -61,7 +61,7 @@ const { reasonOpen, reasonText, reasonFor, askDelete, submitReason } = usePlanNo
     <a-result v-if="loadError" status="error" :title="loadError" />
     <a-spin v-else-if="!data" />
     <template v-else>
-      <PlanSummaryPanel :data="data" :published="published" mode="alerts" />
+      <PlanSummaryPanel :data="data" :published="published" mode="alerts" @locate="selectFromGantt" />
 
       <template v-if="view === 'gantt'">
         <PlanSummaryPanel :data="data" :published="published" mode="meta" />
