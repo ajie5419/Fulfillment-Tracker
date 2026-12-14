@@ -172,9 +172,9 @@ export type IncomingKey = Pick<QmsInspection, 'workOrderNumber' | 'partName' | '
  *   时间：报检提交日不早于采购行登记日（工厂时区），登记前的历史报检不算。
  * 恰好一条才自动确认到货，零条或多条留给手工确认。
  */
-export function findPurchaseCandidates<T extends MatchableLine>(ins: IncomingKey, lines: T[]): T[] {
+export function findPurchaseCandidates<T extends MatchableLine>(ins: IncomingKey, lines: T[], manual = false): T[] {
   const name = normalizeName(ins.partName)
-  if (!name) return []
+  if (!manual && !name) return []
   const wos = inspectionWorkOrders(ins)
   const submitted = shanghaiDay(ins.submittedAt)
   return lines.filter(
@@ -182,7 +182,7 @@ export function findPurchaseCandidates<T extends MatchableLine>(ins: IncomingKey
       l.status === 'OPEN' &&
       !l.qmsInspectionId &&
       wos.includes(l.workOrderNumber) &&
-      normalizeName(l.materialName) === name &&
+      (manual || normalizeName(l.materialName) === name) &&
       !(l.supplierId && ins.supplierId && l.supplierId !== ins.supplierId) &&
       shanghaiDay(l.createdAt) <= submitted,
   )

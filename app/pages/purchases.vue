@@ -11,6 +11,7 @@ const router = useRouter()
 const { data: workOrders } = await useWorkOrders()
 const { data: master } = await useMaster()
 const { data: me } = await useMe()
+const incoming = ref<{ reload: () => Promise<void> }>()
 const canEdit = (r: { workOrderNumber: string }) => canDo(me.value, 'purchase', { workOrderNumber: r.workOrderNumber })
 const canSelectForPay = (r: PurchaseRow) => r.status !== 'CANCELLED' && canDo(me.value, 'payment', { workOrderNumber: r.workOrderNumber })
 const canTechConfirm = (r: PurchaseRow) =>
@@ -311,7 +312,8 @@ async function paid() {
           :options="workOrders.map((w) => ({ value: w.workOrderNumber, label: w.workOrderNumber }))"
         />
         <a-input-search v-model:value="keyword" allow-clear placeholder="物料 / 规格 / 供应商" style="width: 176px" />
-        <UiRefreshButton @click="refresh()" />
+        <UiRefreshButton @click="refresh(); incoming?.reload()" />
+        <IncomingReview v-if="canDoAny(me, 'purchase')" ref="incoming" :work-order-number="filter.workOrderNumber" @changed="refresh(); refreshNuxtData(['todos', 'reminders'])" />
         <a-button v-if="canDoAny(me, 'purchase')" @click="importing = true">导入</a-button>
         <a-button v-if="canDoAny(me, 'purchase')" type="primary" class="ft-btn-ink" @click="openEdit(null)">登记物料</a-button>
       </div>

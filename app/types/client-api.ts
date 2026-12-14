@@ -7,6 +7,9 @@ type Endpoint<H extends EventHandler, B = never, Q = never> = { response: ApiPay
 
 /** 仅类型：响应取自端点，输入取自端点原有 schema；不引入服务端运行时代码。 */
 export interface ClientApi {
+  '/api/purchases/incoming': { GET: Endpoint<typeof import('../../server/api/purchases/incoming/index.get').default, never, z.input<typeof import('../../server/schemas/incoming').incomingQuery>> }
+  '/api/purchases/incoming/:id': { GET: Endpoint<typeof import('../../server/api/purchases/incoming/[id].get').default>; POST: Endpoint<typeof import('../../server/api/purchases/incoming/[id].post').default, import('../../server/schemas/incoming').IncomingAction> }
+  '/api/todos/:id/targets': { GET: Endpoint<typeof import('../../server/api/todos/[id]/targets.get').default> }
   '/api/steps/:id': { PATCH: Endpoint<typeof import('../../server/api/steps/[id].patch').default, import('../../server/api/steps/[id].patch').RequestBody> }
   '/api/parts': { GET: Endpoint<typeof import('../../server/api/parts/index.get').default, never, import('../../server/api/parts/index.get').RequestQuery>; POST: Endpoint<typeof import('../../server/api/parts/index.post').default, import('../../server/api/parts/index.post').RequestBody> }
   '/api/transit': { GET: Endpoint<typeof import('../../server/api/transit.get').default, never, import('../../server/api/transit.get').RequestQuery> }

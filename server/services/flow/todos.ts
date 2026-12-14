@@ -1,3 +1,4 @@
+import { stepRecipients } from './transfer-targets'
 /** 我的待办：附上工单、工件、工序（或发放单）和下一步建议，页面拿到就能展示。 */
 import { describeReadyTodos } from '../purchases/purchases'
 import { describePurchaseTechTodos, lockTechAgreementLine, openTechTodo, PURCHASE_TECH_REF } from '../purchases/stage'
@@ -25,10 +26,10 @@ import { ARRANGE_SEND, CONFIRM_TECH_AGREEMENT, PURCHASE_PLAN_ISSUED, SIGN_RELEAS
  * "确认总计划节点"（R14，refType = planNode）发给部门负责人本人，不受可见范围限制；附上总计划页的跳转地址（plan.link）。
  * "完成部门任务"（部门计划二次分解，refType = planTask）发给任务负责人本人，不受可见范围限制；附上任务（planTask，可直接标完成）。
  */
-export async function listMyTodos(userId: string, visibleWorkOrders?: string[], now = new Date()) {
+export async function listMyTodos(userId: string, visibleWorkOrders?: string[], now = new Date(), admins: string[] = []) {
   const [designWork, issueWork, rawTodos] = await Promise.all([
     myDesignWork(userId, now),
-    myIssueWork(userId, now),
+    myIssueWork(userId, now, admins),
     prisma.todo.findMany({ where: { ownerId: userId, status: 'OPEN' }, orderBy: { createdAt: 'asc' } }),
   ])
   let todos = rawTodos
@@ -253,6 +254,11 @@ export async function transferTodo(todoId: string, toUserId: string, actor: Acto
     }
     if (!canSee(await resolveScope(toUserId, recipientIsAdmin, tx), workOrderNumber)) {
       throw new FlowForbidden('转交对象无权查看该工单的数据')
+    }
+    if (todo.refType === 'step' || todo.refType === 'part') {
+      const eligible = await stepRecipients(tx, todo, recipientIsAdmin ? [toUserId] : [], toUserId)
+      if (!eligible.length) throw new FlowForbidden('转交对象没有该工序的执行权限，请重新选择')
+      await recordAudit(tx, { action: 'todo.transfer', entityType: 'Todo', entityId: todo.id, actorId: actor.userId, metadata: { toUserId } })
     }
     if (techLine && (techLine.status !== 'OPEN' || techLine.stage !== 'TECH_ALIGNMENT')) throw new FlowError('采购行已离开技术对接阶段，不能转交')
     await tx.todo.update({ where: { id: todoId }, data: { status: 'TRANSFERRED', doneAt: new Date() } })

@@ -1,3 +1,4 @@
+import type { Prisma, QmsInspection, PurchaseLine } from '@prisma/client'
 /**
  * QMS 进货检验（INCOMING）→ 采购行自动确认到货（R10）。同步任务每轮报检同步成功后调用，演示工具也调用。
  *
@@ -21,7 +22,8 @@ export interface IncomingResult {
   purchaseLineId?: string
 }
 
-const TRACKING = 'TRACKING'
+export const TRACKING = 'TRACKING'
+export const MANUAL_TRACKING = 'MANUAL_TRACKING'
 const isUniqueViolation = (err: unknown) => (err as { code?: string })?.code === 'P2002'
 
 /** 处理一条进货检验（自带事务）。已处理过、不是进货检验、已撤销的返回 SKIPPED */
@@ -33,7 +35,7 @@ export async function matchIncoming(inspectionId: string, lease?: LeaseGuard): P
       await tx.$queryRaw`SELECT id FROM qms_inspection WHERE id = ${inspectionId} FOR UPDATE`
       const where = { qmsInspectionId: inspectionId }
       const check = await tx.incomingCheck.findUnique({ where })
-      if (check && (check.result !== TRACKING || !check.purchaseLineId)) return { inspectionId, result: 'SKIPPED' }
+      if (check && (![TRACKING, MANUAL_TRACKING].includes(check.result) || !check.purchaseLineId)) return { inspectionId, result: 'SKIPPED' }
       const ins = await tx.qmsInspection.findUnique({ where: { id: inspectionId } })
       if (!ins || ins.isDeleted || ins.status === 'CANCELLED' || !isIncomingInspection(ins)) return { inspectionId, result: 'SKIPPED' }
 
@@ -51,30 +53,12 @@ export async function matchIncoming(inspectionId: string, lease?: LeaseGuard): P
         await tx.incomingCheck.create({ data: { ...where, result: TRACKING, purchaseLineId: lineId } })
       }
       const line = await lockExistingLine(tx, lineId)
-      if (!line || !findPurchaseCandidates(ins, [line]).length) {
+      if (!line || !findPurchaseCandidates(ins, [line], check?.result === MANUAL_TRACKING).length) {
         const result = check ? 'SKIPPED' : 'NO_CANDIDATE'
         await tx.incomingCheck.update({ where, data: { result } })
         return { inspectionId, result }
       }
-      // 按 QMS 进货检验结论驱动采购阶段：检验中 → 到货已报检；不合格 → 不合格返修；结案合格 → 合格入库（确认到货）
-      const failed = ins.inspectionResult === 'FAIL' || Boolean(ins.linkedIssueId || ins.linkedIssueNo)
-      const passed = !failed && ins.status === 'CLOSED' && ins.inspectionResult === 'PASS'
-      if (!passed) {
-        const stage = failed ? 'UNQUALIFIED_REWORK' : 'ARRIVED_INSPECTING'
-        if (line.stage !== stage) await tx.purchaseLine.update({ where: { id: line.id }, data: { stage } })
-        return { inspectionId, result: 'MATCHED', purchaseLineId: line.id }
-      }
-      // 检验合格结案：到货日 = 结案日（无则取报检提交日）
-      const arrivedDate = todayDate(ins.closedAt ?? ins.submittedAt)
-      await tx.incomingCheck.update({ where, data: { result: 'MATCHED' } })
-      try {
-        await applyArrival(tx, line, { arrivedDate, source: 'QMS_INSPECTION', qmsInspectionId: ins.id }, null)
-      } catch (err) {
-        // 报检日期在"今天"之后（服务器时钟偏差）等：不自动确认
-        if (err instanceof FlowError) throw new SkipMatch()
-        throw err
-      }
-      return { inspectionId, result: 'MATCHED', purchaseLineId: line.id }
+      return applyInspection(tx, ins, line, null)
     })
   } catch (err) {
     if (err instanceof SkipMatch || isUniqueViolation(err)) return { inspectionId, result: 'SKIPPED' }
@@ -83,6 +67,29 @@ export async function matchIncoming(inspectionId: string, lease?: LeaseGuard): P
 }
 
 class SkipMatch extends Error {}
+
+/** 自动匹配与人工确认共用同一套质检、入库、齐套和待办联动。 */
+export async function applyInspection(tx: Prisma.TransactionClient, ins: QmsInspection, line: PurchaseLine, actorId: string | null): Promise<IncomingResult> {
+  // 按 QMS 进货检验结论驱动采购阶段：检验中 → 到货已报检；不合格 → 不合格返修；结案合格 → 合格入库（确认到货）
+  const failed = ins.inspectionResult === 'FAIL' || Boolean(ins.linkedIssueId || ins.linkedIssueNo)
+  const passed = !failed && ins.status === 'CLOSED' && ins.inspectionResult === 'PASS'
+  if (!passed) {
+    const stage = failed ? 'UNQUALIFIED_REWORK' : 'ARRIVED_INSPECTING'
+    if (line.stage !== stage) await tx.purchaseLine.update({ where: { id: line.id }, data: { stage } })
+    return { inspectionId: ins.id, result: 'MATCHED', purchaseLineId: line.id }
+  }
+  // 检验合格结案：到货日 = 结案日（无则取报检提交日）
+  const arrivedDate = todayDate(ins.closedAt ?? ins.submittedAt)
+  await tx.incomingCheck.update({ where: { qmsInspectionId: ins.id }, data: { result: 'MATCHED' } })
+  try {
+    await applyArrival(tx, line, { arrivedDate, source: 'QMS_INSPECTION', qmsInspectionId: ins.id }, actorId)
+  } catch (err) {
+    // 报检日期在"今天"之后（服务器时钟偏差）等：不自动确认
+    if (!actorId && err instanceof FlowError) throw new SkipMatch()
+    throw err
+  }
+  return { inspectionId: ins.id, result: 'MATCHED', purchaseLineId: line.id }
+}
 
 /**
  * 处理已有固定采购行、仍需跟进的报检，以及主工单或关联工单有采购行的新报检。
@@ -96,7 +103,7 @@ export async function matchIncomingInspections(lease?: LeaseGuard): Promise<Inco
       AND i.status <> 'CANCELLED'
       AND (UPPER(TRIM(COALESCE(i.category, ''))) = 'INCOMING' OR (TRIM(COALESCE(i.category, '')) = '' AND TRIM(i.processName) = '进货检验'))
       AND (
-        c.result = ${TRACKING}
+        c.result IN (${TRACKING}, ${MANUAL_TRACKING})
         OR (c.qmsInspectionId IS NULL AND EXISTS (
           SELECT 1 FROM purchase_line p
           WHERE p.workOrderNumber = i.workOrderNumber

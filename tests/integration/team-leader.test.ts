@@ -228,6 +228,14 @@ describe.skipIf(!DB)('班组长（生产管理重设计第二批）', () => {
     await finish(cut.id)
     const [t] = await db.todo.findMany({ where: { refId: weld.id, status: 'OPEN' } })
     expect(t!.ownerId).toBe('tl-a') // 兜底
+    const { transferTargets } = await import('../../server/services/flow/transfer-targets')
+    const eligible = () => transferTargets(t!.id, 'tl-a', [])
+    expect(await eligible()).not.toContain('tl-b')
+    expect(await eligible()).toContain('tl-head')
+    await expect(s.todos.transferTodo(t!.id, 'tl-b', { userId: 'tl-a', isAdmin: false })).rejects.toThrow('执行权限')
+    expect(await openTodos(weld.id)).toEqual([{ ownerId: 'tl-a', action: 'ARRANGE_START' }])
+    await db.notifyRole.create({ data: { userId: 'tl-b', role: 'OUTSOURCE_COORDINATOR' } })
+    expect(await eligible()).toContain('tl-b')
     await s.todos.transferTodo(t!.id, 'tl-b', { userId: 'tl-a', isAdmin: false })
     expect(await openTodos(weld.id)).toEqual([{ ownerId: 'tl-b', action: 'ARRANGE_START' }])
 
@@ -382,6 +390,7 @@ describe.skipIf(!DB)('班组长（生产管理重设计第二批）', () => {
     const { weld, cut } = await chain('改方式件', null, 'tl-b')
     await finish(cut.id)
     const [t] = await db.todo.findMany({ where: { refId: weld.id, status: 'OPEN' } })
+    await db.notifyRole.create({ data: { userId: 'tl-lead2', role: 'OUTSOURCE_COORDINATOR' } })
     await s.todos.transferTodo(t!.id, 'tl-lead2', { userId: 'tl-b', isAdmin: false })
     await s.steps.updateStep(weld.id, { mode: 'EXTERNAL_OUTSOURCE', supplierId: 'TL-OUT' })
     expect(await openTodos(weld.id)).toEqual([{ ownerId: 'tl-lead2', action: 'ARRANGE_SEND' }])

@@ -3,7 +3,7 @@
  * 日期一律用 'YYYY-MM-DD' 字符串比较；"今天"按工厂时区 Asia/Shanghai 算，不用浏览器本地时区。
  */
 
-import { RESOLVE_ISSUE, TODO_ACTION_TEXT } from './todo-actions'
+import { ACCEPT_ISSUE, VERIFY_ISSUE, RESOLVE_ISSUE, TODO_ACTION_TEXT } from './todo-actions'
 import { workBucket } from './workbench'
 
 import { factoryDay } from './dates'
@@ -71,7 +71,7 @@ export function todoPrimaryLabel(t: {
   release?: unknown
   step?: { status: string; mode: string } | null
 }): string | null {
-  if (t.action === RESOLVE_ISSUE) return TODO_ACTION_TEXT[RESOLVE_ISSUE]
+  if (t.action === RESOLVE_ISSUE || t.action === VERIFY_ISSUE || t.action === ACCEPT_ISSUE) return TODO_ACTION_TEXT[t.action]
   if (t.action === 'PURCHASE_PLAN_ISSUED') return '查看采购计划'
   if (t.plan) return '去接收'
   if (t.planTask) return '完成'

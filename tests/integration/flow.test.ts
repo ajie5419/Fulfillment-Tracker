@@ -422,6 +422,8 @@ describe.skipIf(!DB)('外协主链路', () => {
     await s.match.matchInspection(await inspect({ partId: part.qmsPartId }))
     const [todo] = await todosOf(steps[1]!.id)
     const actor = { userId: todo!.ownerId, isAdmin: false }
+    await db.notifyRole.deleteMany({ where: { userId: 'u-out', role: 'OUTSOURCE_COORDINATOR' } })
+    await db.notifyRole.create({ data: { userId: 'u-out', role: 'OUTSOURCE_COORDINATOR' } })
     const moved = await s.todos.transferTodo(todo!.id, 'u-out', actor)
     expect(moved).toMatchObject({ ownerId: 'u-out', action: 'ARRANGE_SEND', refId: steps[1]!.id, status: 'OPEN' })
     expect((await db.todo.findUniqueOrThrow({ where: { id: todo!.id } })).status).toBe('TRANSFERRED')

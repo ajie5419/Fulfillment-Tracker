@@ -9,6 +9,8 @@ export const DO_PLAN_TASK = 'DO_PLAN_TASK'
 export const PURCHASE_PLAN_ISSUED = 'PURCHASE_PLAN_ISSUED'
 export const DO_DESIGN_TASK = 'DO_DESIGN_TASK'
 export const CONFIRM_TECH_AGREEMENT = 'CONFIRM_TECH_AGREEMENT'
+export const VERIFY_ISSUE = 'VERIFY_ISSUE'
+export const ACCEPT_ISSUE = 'ACCEPT_ISSUE'
 export const RESOLVE_ISSUE = 'RESOLVE_ISSUE'
 
 export const TODO_ACTION_TEXT = {
@@ -22,6 +24,8 @@ export const TODO_ACTION_TEXT = {
   [PURCHASE_PLAN_ISSUED]: '执行采购计划',
   [DO_DESIGN_TASK]: '完成设计任务',
   [CONFIRM_TECH_AGREEMENT]: '确认技术协议',
+  [VERIFY_ISSUE]: '确认异常',
+  [ACCEPT_ISSUE]: '受理异常',
   [RESOLVE_ISSUE]: '处理异常',
 } as const
 export type TodoAction = keyof typeof TODO_ACTION_TEXT

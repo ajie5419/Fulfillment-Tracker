@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { showTodoTransfer, WORK_BUCKET_TEXT, factoryTimeText } from '#shared/workbench'
 import { ALERT_LEVEL_TEXT } from '#shared/alert-rules'
-import { todoLink, hasTodoMenu, toneIcon, type Card, type WorkbenchFilter } from '../composables/useWorkbenchFeed'
+import { todoLink, hasTodoMenu, toneIcon, type WorkbenchTodo, type Card, type WorkbenchFilter } from '../composables/useWorkbenchFeed'
 import { buildNotificationGroups, type NotificationGroup } from '../utils/notification-inbox'
 
 const { data, pending, error: remindersError } = await useReminders()
@@ -15,6 +15,22 @@ async function afterTodo() {
   await Promise.all([refreshTodos(), refreshReminders()])
 }
 const { sending, openSend, start, finishing, finish, finishPlanTask, confirmPurchaseTech, releaseId, transferring, transferTo, transfer } = useWorkbenchTodoActions({ afterTodo })
+const transferIds = ref<string[]>([])
+const loadingTargets = ref(false)
+async function chooseTransfer(todo: WorkbenchTodo) {
+  if (loadingTargets.value) return
+  loadingTargets.value = true
+  try {
+    transferIds.value = await todoTransferIds(todo, master.value.users, me.value?.id)
+    if (!transferIds.value.length) return message.warning('没有可转交的人员')
+    transferTo.value = undefined
+    transferring.value = todo
+  } catch (error) {
+    message.warning(apiError(error))
+  } finally {
+    loadingTargets.value = false
+  }
+}
 const todosAvailable = computed(() => !todosError.value && !todosPending.value)
 const { allCards, active, counts, cards, groups, filterTo, isNotifications, notificationFilter, selectedWo, selectedAction, workOrders, actionOptions, updateFilter } = useWorkbenchFeed({ todos, reminders: data, todosAvailable })
 const loadError = computed(() => isNotifications.value ? remindersError.value : todosError.value)
@@ -179,7 +195,7 @@ async function openGroup(g: NotificationGroup) {
                           <a-menu>
                             <a-menu-item v-if="todoLink(c.todo)" key="view" @click="navigateTo(todoLink(c.todo) ?? '/')">查看详情</a-menu-item>
                             <a-menu-item v-if="c.todo.step && (c.todo.action === 'ARRANGE_START' || (c.todo.action === 'READY_TO_START' && c.todo.step.status === 'PENDING' && c.todo.step.mode !== 'EXTERNAL_OUTSOURCE'))" key="finish" @click="finish(c.todo)">登记完工</a-menu-item>
-                            <a-menu-item v-if="showTodoTransfer(c.todo)" key="transfer" @click="transferring = c.todo">转交</a-menu-item>
+                            <a-menu-item v-if="showTodoTransfer(c.todo)" key="transfer" @click="chooseTransfer(c.todo)">转交</a-menu-item>
                           </a-menu>
                         </template>
                       </a-dropdown>
@@ -199,7 +215,7 @@ async function openGroup(g: NotificationGroup) {
     <ReleaseDrawer :id="releaseId" @close="releaseId = null" @changed="afterTodo()" />
     <a-modal :open="!!transferring" title="转交待办" ok-text="转交" @ok="transfer" @cancel="transferring = null">
       <p>{{ transferring?.title }}</p>
-      <a-select v-model:value="transferTo" style="width: 100%" placeholder="选择转交给谁" show-search option-filter-prop="label" :options="master.users.filter((u) => u.id !== me?.id).map((u) => ({ value: u.id, label: `${u.name}（${u.department}）` }))" />
+      <a-select v-model:value="transferTo" style="width: 100%" placeholder="选择转交给谁" show-search option-filter-prop="label" :options="master.users.filter((u) => transferIds.includes(u.id)).map((u) => ({ value: u.id, label: `${u.name}（${u.department}）` }))" />
     </a-modal>
   </div>
 </template>

@@ -70,8 +70,23 @@ async function open(t: Todo) {
 }
 
 const transferring = ref<Todo | null>(null)
+const transferIds = ref<string[]>([])
+const loadingTargets = ref(false)
+async function chooseTransfer(todo: Todo) {
+  if (loadingTargets.value) return
+  loadingTargets.value = true
+  try {
+    transferIds.value = await todoTransferIds(todo, master.value.users, me.value?.id)
+    if (!transferIds.value.length) return showFailToast('没有可转交的人员')
+    transferring.value = todo
+  } catch (error) {
+    showFailToast(apiError(error))
+  } finally {
+    loadingTargets.value = false
+  }
+}
 const transferActions = computed(() =>
-  master.value.users.filter((u) => u.id !== me.value?.id).map((u) => ({ name: u.name, subname: u.department, id: u.id })),
+  master.value.users.filter((u) => transferIds.value.includes(u.id)).map((u) => ({ name: u.name, subname: u.department, id: u.id })),
 )
 async function transfer(action: { id: string }) {
   const t = transferring.value
@@ -215,7 +230,7 @@ function scrollToReminders() {
               <span :class="['due', `m-text-${DUE_GROUP_TONE[g.group]}`]">{{ dueText(t, g.group) }}</span>
               <van-tag v-if="t.step?.held" type="warning" class="held">等变更</van-tag>
               <span class="m-spacer" />
-              <van-button v-if="showTodoTransfer(t)" size="small" plain @click.stop="transferring = t">转交</van-button>
+              <van-button v-if="showTodoTransfer(t)" size="small" plain @click.stop="chooseTransfer(t)">转交</van-button>
               <van-button v-if="todoPrimaryLabel(t)" size="small" type="primary" @click.stop="open(t)">{{ todoPrimaryLabel(t) }}</van-button>
             </div>
           </MCard>

@@ -8,10 +8,12 @@ const db = vi.hoisted(() => ({
   todo: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), create: vi.fn() },
   purchaseLine: { findUnique: vi.fn(), update: vi.fn() },
   auditLog: { create: vi.fn() },
-  qmsUser: { findFirst: vi.fn() },
-  notifyRole: { findFirst: vi.fn() },
+  qmsUser: { findFirst: vi.fn(), findMany: vi.fn() },
+  qmsDepartment: { findMany: vi.fn() },
+  deptMapping: { findMany: vi.fn() },
+  notifyRole: { findFirst: vi.fn(), findMany: vi.fn() },
   workOrderExt: { findMany: vi.fn() },
-  routeStep: { findUnique: vi.fn() },
+  routeStep: { findUnique: vi.fn(), findFirst: vi.fn() },
   part: { findUnique: vi.fn() },
   release: { findUnique: vi.fn() },
   planNode: { findUnique: vi.fn() },
@@ -54,6 +56,11 @@ beforeEach(() => {
     if (where.status && recipient.status !== where.status) return null
     return { id: recipient.id }
   })
+  db.qmsUser.findMany.mockResolvedValue([{ id: 'recipient', departmentId: null }])
+  db.qmsDepartment.findMany.mockResolvedValue([])
+  db.deptMapping.findMany.mockResolvedValue([])
+  db.notifyRole.findMany.mockResolvedValue([])
+  db.routeStep.findFirst.mockResolvedValue({ status: 'PENDING', mode: 'SELF', ownerId: 'recipient', part: { workOrderNumber: 'WO' } })
   db.notifyRole.findFirst.mockResolvedValue(null)
   db.workOrderExt.findMany.mockImplementation(async ({ where }) => (managed[where.projectManagerId] ?? []).map((workOrderNumber) => ({ workOrderNumber })))
   db.routeStep.findUnique.mockResolvedValue({ part: { workOrderNumber: 'WO' } })
@@ -61,6 +68,13 @@ beforeEach(() => {
 })
 
 describe('todo transfer authorization', () => {
+  it.each(['step', 'part'])('rejects visible but non-executable %s handoffs', async refType => {
+    todo.refType = refType
+    db.routeStep.findFirst.mockResolvedValue({ status: 'PENDING', mode: 'SELF', ownerId: 'owner', part: { workOrderNumber: 'WO' } })
+    await expect(transferTodo(todo.id, 'recipient', owner)).rejects.toThrow('执行权限')
+    noWrites()
+  })
+
   it.each(references)('allows the owner to delegate %s within the recipient scope', async (refType, action) => {
     Object.assign(todo, { refType, action })
     const moved = await transferTodo(todo.id, 'recipient', owner)
