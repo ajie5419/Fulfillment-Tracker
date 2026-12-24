@@ -1,0 +1,47 @@
+# 阿里云 2C2G 同机精简部署：直接拉取预构建 linux/amd64 镜像，不在本机构建、不启同机监测栈。
+# 加入 QMS 现有 qms-network（内网直连 QMS 后端和阿里云 RDS），限制内存防止挤占同机 QMS。
+services:
+  fulfillment:
+    image: ${FT_IMAGE:-ghcr.io/ajie5419/fulfillment-tracker:latest}
+    container_name: fulfillment
+    restart: unless-stopped
+    mem_limit: 512m
+    labels:
+      com.ft.log-source: fulfillment
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+        mode: non-blocking
+        max-buffer-size: "4m"
+        labels: com.ft.log-source
+    environment:
+      FT_DEPLOYMENT_MODE: production
+      FT_ALLOW_INSECURE_HTTP: ${FT_ALLOW_INSECURE_HTTP:-0}
+      NODE_OPTIONS: --max-old-space-size=384
+      DATABASE_URL: ${DATABASE_URL:?Set the production database URL}
+      NUXT_DEV_TOOLS: ${NUXT_DEV_TOOLS:-0}
+      NUXT_ISOLATED_DEMO: ${NUXT_ISOLATED_DEMO:-0}
+      NUXT_SANDBOX: ${NUXT_SANDBOX:-0}
+      NUXT_QMS_SYNC_ENABLED: ${NUXT_QMS_SYNC_ENABLED:-1}
+      NUXT_QMS_API_BASE: ${NUXT_QMS_API_BASE:-http://qms-backend:3000}
+      NUXT_QMS_AUTHORIZE_URL: ${NUXT_QMS_AUTHORIZE_URL:?Set the QMS authorization URL}
+      NUXT_QMS_CALLBACK_URL: ${NUXT_QMS_CALLBACK_URL:?Set the callback URL}
+      NUXT_QMS_CLIENT_ID: ${NUXT_QMS_CLIENT_ID:-fulfillment}
+      NUXT_QMS_CLIENT_SECRET: ${NUXT_QMS_CLIENT_SECRET:?Set the QMS client secret}
+      NUXT_ADMIN_USER_IDS: ${NUXT_ADMIN_USER_IDS:?Set at least one QMS administrator ID}
+      NUXT_UPLOAD_DIR: ${NUXT_UPLOAD_DIR:-/app/data/uploads}
+    volumes:
+      - uploads:/app/data/uploads
+    ports:
+      - "${FT_BIND_ADDR:-0.0.0.0}:${FT_PUBLIC_PORT:-3100}:3100"
+    networks:
+      - qms-network
+
+volumes:
+  uploads:
+
+networks:
+  qms-network:
+    external: true

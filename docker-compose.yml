@@ -19,6 +19,7 @@ services:
     environment:
       # Pass only app settings; SMTP and Grafana credentials belong to monitoring services.
       FT_DEPLOYMENT_MODE: production
+      FT_ALLOW_INSECURE_HTTP: ${FT_ALLOW_INSECURE_HTTP:-0}
       DATABASE_URL: ${DATABASE_URL:?Set the production database URL}
       NUXT_DEV_TOOLS: ${NUXT_DEV_TOOLS:-0}
       NUXT_ISOLATED_DEMO: ${NUXT_ISOLATED_DEMO:-0}

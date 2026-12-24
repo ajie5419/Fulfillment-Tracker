@@ -10,6 +10,7 @@ import { FlowError, FlowForbidden } from '../services/flow/errors'
 import { inspectionWorkOrders } from '../services/flow/inspection'
 import { CONFIRM_PLAN_NODE, PLAN_REF } from '../services/plan/constants'
 import { prisma } from './prisma'
+import { allowsInsecureHttp } from '../../shared/production-config.mjs'
 import { resolveRiskScope, canReadRiskIssue } from '../services/auth/risk-scope'
 
 export interface AuthUser {
@@ -36,10 +37,20 @@ export function identityConfig(event: H3Event): IdentityBridgeConfig {
   }
 }
 
+/** 默认强制 Secure Cookie；仅当显式启用 FT_ALLOW_INSECURE_HTTP=1 且回调地址为 http:// 时降级。 */
+export function shouldUseSecureCookie(event: H3Event): boolean {
+  if (!allowsInsecureHttp(process.env)) return true
+  try {
+    return new URL(identityConfig(event).callbackUrl).protocol !== 'http:'
+  } catch {
+    return true
+  }
+}
+
 export function setSessionCookie(event: H3Event, token: string, expiresAt: Date) {
   setCookie(event, SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: true,
+    secure: shouldUseSecureCookie(event),
     sameSite: 'lax',
     path: '/',
     expires: expiresAt,

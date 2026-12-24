@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
-import { describe, expect, it } from 'vitest'
-import { productionConfigErrors } from '../../shared/production-config.mjs'
+import { describe, expect, it, vi } from 'vitest'
+import { allowsInsecureHttp, productionConfigErrors } from '../../shared/production-config.mjs'
 import { healthy, validateDeployment } from '../../scripts/production.mjs'
 
 const env = {
@@ -64,5 +64,63 @@ describe('first production deployment policy', () => {
     expect(await healthy('https://fixture.invalid', async () => new Response('<html>Error</html>'))).toBe(false)
     expect(await healthy('https://fixture.invalid', async () => Response.json({ code: 'FAILED', data: { ok: true } }))).toBe(false)
     expect(await healthy('https://fixture.invalid', async () => Response.json({ code: 0, data: { ok: true } }))).toBe(true)
+  })
+  it('allows HTTP IP+port identity URLs only when FT_ALLOW_INSECURE_HTTP is explicitly enabled', () => {
+    const httpEnv = {
+      ...env,
+      NUXT_QMS_AUTHORIZE_URL: 'http://8.141.123.254/#/identity/authorize',
+      NUXT_QMS_CALLBACK_URL: 'http://8.141.123.254:3100/auth/callback',
+    }
+    expect(allowsInsecureHttp(httpEnv)).toBe(false)
+    expect(productionConfigErrors(httpEnv)).toEqual(expect.arrayContaining(['NUXT_QMS_AUTHORIZE_URL', 'NUXT_QMS_CALLBACK_URL']))
+
+    const allowed = { ...httpEnv, FT_ALLOW_INSECURE_HTTP: '1' }
+    expect(allowsInsecureHttp(allowed)).toBe(true)
+    expect(productionConfigErrors(allowed)).toEqual([])
+    expect(productionConfigErrors({ ...allowed, NUXT_QMS_CALLBACK_URL: 'http://127.0.0.1:3100/auth/callback' })).toContain('NUXT_QMS_CALLBACK_URL')
+    expect(productionConfigErrors({ ...allowed, NUXT_QMS_CALLBACK_URL: 'http://8.141.123.254:3100/wrong' })).toContain('NUXT_QMS_CALLBACK_URL')
+  })
+  it('provides an ECS lite compose file without local build and with memory cap', () => {
+    const lite = readFileSync(new URL('../../docker-compose.ecs-lite.yml', import.meta.url), 'utf8')
+    expect(lite).not.toContain('build:')
+    expect(lite).toContain('mem_limit: 512m')
+    expect(lite).toContain('FT_ALLOW_INSECURE_HTTP')
+  })
+  it('enforces the same FT_ALLOW_INSECURE_HTTP rule inside the Nitro startup plugin', async () => {
+    const saved = { ...process.env }
+    vi.stubGlobal('defineNitroPlugin', (fn: () => void) => fn)
+    vi.stubGlobal('useRuntimeConfig', () => ({
+      devTools: false,
+      isolatedDemo: false,
+      adminUserIds: 'admin-1',
+      uploadDir: '/app/data/uploads',
+      qms: {
+        apiBase: 'http://qms-backend:3000',
+        authorizeUrl: 'http://8.141.123.254/#/identity/authorize',
+        clientId: 'fulfillment',
+        clientSecret: 'synthetic-credential-for-tests-only',
+        callbackUrl: 'http://8.141.123.254:3100/auth/callback',
+        syncEnabled: true,
+      },
+    }))
+    try {
+      const { assertValidStartupConfig } = await import('../../server/plugins/check-config')
+      Object.assign(process.env, {
+        FT_DEPLOYMENT_MODE: 'production',
+        FT_ALLOW_INSECURE_HTTP: '0',
+        DATABASE_URL: 'mysql://app:synthetic@db:3306/fulfillment',
+        NUXT_SANDBOX: '0',
+      })
+      expect(() => assertValidStartupConfig()).toThrow('NUXT_QMS_CALLBACK_URL')
+
+      process.env.FT_ALLOW_INSECURE_HTTP = '1'
+      expect(() => assertValidStartupConfig()).not.toThrow()
+    } finally {
+      for (const k of Object.keys(process.env)) {
+        if (!(k in saved)) delete process.env[k]
+      }
+      Object.assign(process.env, saved)
+      vi.unstubAllGlobals()
+    }
   })
 })
