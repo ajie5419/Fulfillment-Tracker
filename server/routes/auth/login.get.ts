@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
   const { state, codeChallenge } = await startLogin(prisma, redirect)
   setCookie(event, LOGIN_STATE_COOKIE, state, {
     httpOnly: true,
-    secure: true,
+    secure: shouldUseSecureCookie(event),
     sameSite: 'lax',
     path: '/auth/',
     maxAge: LOGIN_TTL_MS / 1000,

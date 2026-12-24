@@ -1,4 +1,8 @@
 /** Shared by the startup guard and deployment preflight; diagnostics never contain values. */
+export function allowsInsecureHttp(env) {
+  return ['1', 'true'].includes(String(env.FT_ALLOW_INSECURE_HTTP ?? '').toLowerCase())
+}
+
 export function productionConfigErrors(env) {
   const errors = []
   const required = key => {
@@ -24,8 +28,9 @@ export function productionConfigErrors(env) {
   if (required('NUXT_QMS_CLIENT_SECRET').length < 32) errors.push('NUXT_QMS_CLIENT_SECRET')
   const api = url('NUXT_QMS_API_BASE', ['http:', 'https:'])
   if (api && (api.username || api.password || api.search || api.hash)) errors.push('NUXT_QMS_API_BASE')
+  const authProtocols = allowsInsecureHttp(env) ? ['http:', 'https:'] : ['https:']
   for (const key of ['NUXT_QMS_AUTHORIZE_URL', 'NUXT_QMS_CALLBACK_URL']) {
-    const target = url(key, ['https:'])
+    const target = url(key, authProtocols)
     if (target && (target.username || target.password || target.hostname === 'localhost' || target.hostname === '127.0.0.1' || (key.endsWith('CALLBACK_URL') && (target.search || target.hash || target.pathname !== '/auth/callback')))) errors.push(key)
   }
   if (!required('NUXT_ADMIN_USER_IDS').split(',').every(id => id.trim())) errors.push('NUXT_ADMIN_USER_IDS')

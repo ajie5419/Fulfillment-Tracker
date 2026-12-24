@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import { describe, expect, it } from 'vitest'
-import { productionConfigErrors } from '../../shared/production-config.mjs'
+import { allowsInsecureHttp, productionConfigErrors } from '../../shared/production-config.mjs'
 import { healthy, validateDeployment } from '../../scripts/production.mjs'
 
 const env = {
@@ -64,5 +64,26 @@ describe('first production deployment policy', () => {
     expect(await healthy('https://fixture.invalid', async () => new Response('<html>Error</html>'))).toBe(false)
     expect(await healthy('https://fixture.invalid', async () => Response.json({ code: 'FAILED', data: { ok: true } }))).toBe(false)
     expect(await healthy('https://fixture.invalid', async () => Response.json({ code: 0, data: { ok: true } }))).toBe(true)
+  })
+  it('allows HTTP IP+port identity URLs only when FT_ALLOW_INSECURE_HTTP is explicitly enabled', () => {
+    const httpEnv = {
+      ...env,
+      NUXT_QMS_AUTHORIZE_URL: 'http://8.141.123.254/#/identity/authorize',
+      NUXT_QMS_CALLBACK_URL: 'http://8.141.123.254:3100/auth/callback',
+    }
+    expect(allowsInsecureHttp(httpEnv)).toBe(false)
+    expect(productionConfigErrors(httpEnv)).toEqual(expect.arrayContaining(['NUXT_QMS_AUTHORIZE_URL', 'NUXT_QMS_CALLBACK_URL']))
+
+    const allowed = { ...httpEnv, FT_ALLOW_INSECURE_HTTP: '1' }
+    expect(allowsInsecureHttp(allowed)).toBe(true)
+    expect(productionConfigErrors(allowed)).toEqual([])
+    expect(productionConfigErrors({ ...allowed, NUXT_QMS_CALLBACK_URL: 'http://127.0.0.1:3100/auth/callback' })).toContain('NUXT_QMS_CALLBACK_URL')
+    expect(productionConfigErrors({ ...allowed, NUXT_QMS_CALLBACK_URL: 'http://8.141.123.254:3100/wrong' })).toContain('NUXT_QMS_CALLBACK_URL')
+  })
+  it('provides an ECS lite compose file without local build and with memory cap', () => {
+    const lite = readFileSync(new URL('../../docker-compose.ecs-lite.yml', import.meta.url), 'utf8')
+    expect(lite).not.toContain('build:')
+    expect(lite).toContain('mem_limit: 512m')
+    expect(lite).toContain('FT_ALLOW_INSECURE_HTTP')
   })
 })
