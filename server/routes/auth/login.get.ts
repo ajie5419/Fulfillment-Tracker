@@ -1,6 +1,7 @@
 import { buildAuthorizeUrl } from '../../services/auth/identity-bridge'
 import { LOGIN_STATE_COOKIE, LOGIN_TTL_MS, startLogin } from '../../services/auth/login-attempt'
 import { safeRedirectPath } from '../../services/auth/redirect'
+import { shouldUseSecureCookie } from '../../utils/auth'
 
 /**
  * 跳转 QMS 授权页。state 同时写入本浏览器 Cookie，回调时比对，防止登录 CSRF。
