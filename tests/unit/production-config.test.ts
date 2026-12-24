@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { allowsInsecureHttp, productionConfigErrors } from '../../shared/production-config.mjs'
 import { healthy, validateDeployment } from '../../scripts/production.mjs'
 
@@ -85,5 +85,42 @@ describe('first production deployment policy', () => {
     expect(lite).not.toContain('build:')
     expect(lite).toContain('mem_limit: 512m')
     expect(lite).toContain('FT_ALLOW_INSECURE_HTTP')
+  })
+  it('enforces the same FT_ALLOW_INSECURE_HTTP rule inside the Nitro startup plugin', async () => {
+    const saved = { ...process.env }
+    vi.stubGlobal('defineNitroPlugin', (fn: () => void) => fn)
+    vi.stubGlobal('useRuntimeConfig', () => ({
+      devTools: false,
+      isolatedDemo: false,
+      adminUserIds: 'admin-1',
+      uploadDir: '/app/data/uploads',
+      qms: {
+        apiBase: 'http://qms-backend:3000',
+        authorizeUrl: 'http://8.141.123.254/#/identity/authorize',
+        clientId: 'fulfillment',
+        clientSecret: 'synthetic-credential-for-tests-only',
+        callbackUrl: 'http://8.141.123.254:3100/auth/callback',
+        syncEnabled: true,
+      },
+    }))
+    try {
+      const { assertValidStartupConfig } = await import('../../server/plugins/check-config')
+      Object.assign(process.env, {
+        FT_DEPLOYMENT_MODE: 'production',
+        FT_ALLOW_INSECURE_HTTP: '0',
+        DATABASE_URL: 'mysql://app:synthetic@db:3306/fulfillment',
+        NUXT_SANDBOX: '0',
+      })
+      expect(() => assertValidStartupConfig()).toThrow('NUXT_QMS_CALLBACK_URL')
+
+      process.env.FT_ALLOW_INSECURE_HTTP = '1'
+      expect(() => assertValidStartupConfig()).not.toThrow()
+    } finally {
+      for (const k of Object.keys(process.env)) {
+        if (!(k in saved)) delete process.env[k]
+      }
+      Object.assign(process.env, saved)
+      vi.unstubAllGlobals()
+    }
   })
 })
