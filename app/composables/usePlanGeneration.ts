@@ -18,12 +18,12 @@ export function usePlanGeneration(options: { wo: Ref<string>; data: Ref<PlanData
 
   function publish() {
     Modal.confirm({
-      title: '发布总计划？',
-      content: '发布后当前计划日记为基线，各责任部门负责人在“部门计划”里接收本部门的节点、分解任务；之后改日期、加删节点都要写原因。已发布工单新建部门记录必须选所属节点。',
+      title: '提交总计划审批？',
+      content: '领导批准后自动发布，当前计划日记为基线，各责任部门负责人在“部门计划”里接收本部门的节点、分解任务；之后改日期、加删节点都要写原因。已发布工单新建部门记录必须选所属节点。',
       onOk: () =>
         act(
           () => clientRequest('/api/plan/publish', { method: 'POST', body: { workOrderNumber: wo.value } }),
-          (r) => `已发布，发出 ${r.todos} 条接收待办${r.deptsWithoutHead.length ? `（${r.deptsWithoutHead.join('、')}没有负责人，没人收到）` : ''}`,
+          '已提交，请在项目中心查看审批进度',
         ),
     })
   }

@@ -184,7 +184,11 @@ export async function loadRoleContext(userId: string, admin: boolean): Promise<R
 export async function getRoleContext(event: H3Event): Promise<RoleContext> {
   if (event.context.roleContext) return event.context.roleContext
   const user = requireUser(event)
-  const ctx = await loadRoleContext(user.qmsUserId, isAdmin(event, user))
+  const [ctx, signers] = await Promise.all([
+    loadRoleContext(user.qmsUserId, isAdmin(event, user)),
+    prisma.projectSigners.findUnique({ where: { id: 1 } }),
+  ])
+  ctx.signers = signers
   event.context.roleContext = ctx
   return ctx
 }

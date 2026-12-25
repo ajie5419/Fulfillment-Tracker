@@ -5,7 +5,7 @@ import type { Alert, PlanChangeLog, QmsWorkOrder, WorkOrderExt, WorkOrderPlan } 
 import { dateFieldDay } from '../alerts/rules'
 import { shanghaiDay } from '../alerts/rules'
 import { BUSINESS_DEPT_NAME } from '../auth/departments'
-import { type RoleContext, canOperate, isDeptHead } from '../auth/permissions'
+import { type RoleContext, canCompilePlan, canOperate, isDeptHead } from '../auth/permissions'
 import { DRAWING_STATUS_TEXT, drawingLink } from '../drawings/constants'
 import { MODE_TEXT, type NameMaps } from '../flow/names'
 import { kittingLink } from '../kitting/constants'
@@ -142,7 +142,7 @@ export function projectPlan({ wo, data, plan, ext, logs, unlinked, names, mine, 
     lastNodeId: lastId,
     /** 阶段下拉（已用过的阶段名，按出现顺序） */
     phases: [...new Set(data.nodes.map((n) => n.phase).filter((x): x is string => !!x))],
-    canEdit: canOperate(ctx, 'plan', { workOrderNumber }),
+    canEdit: canCompilePlan(ctx),
     /** 节点"分解"菜单里能新建哪几类部门记录（只决定显示，后端各自再校验） */
     canCreate: {
       drawing: canOperate(ctx, 'drawing', { workOrderNumber }),

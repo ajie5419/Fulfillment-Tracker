@@ -9,6 +9,7 @@ const PATHS: Record<string, string[]> = {
   '/': ['M3 10.5 12 3l9 7.5', 'M5 9v11h14V9', 'M10 20v-6h4v6'],
   '/calendar': ['M4 5h16v15H4z', 'M4 9h16', 'M8 3v4', 'M16 3v4', 'M8 13h.01', 'M12 13h.01', 'M16 13h.01', 'M8 17h.01', 'M12 17h.01'],
   '/risks': ['M12 3 2 20h20L12 3Z', 'M12 10v4', 'M12 17h.01'],
+  '/projects': ['M3 6h7l2 2h9v12H3Z','M7 12h10','M7 16h6'],
   '/board': ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
   '/plan': ['M4 4v16h16', 'M8 8h6', 'M10 12h7', 'M8 16h4'],
   '/dept-plan': ['M10 6h10', 'M10 12h10', 'M10 18h10', 'M4 6l1.5 1.5L8 5', 'M4 12l1.5 1.5L8 11', 'M4 18h4'],

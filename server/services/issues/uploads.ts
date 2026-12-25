@@ -118,7 +118,9 @@ export async function readUpload(dir: string, id: string, userId: string, canSee
   if (!ID_RE.test(id)) return null
   const file = await prisma.uploadFile.findUnique({ where: { id } })
   if (!file) return null
-  if (file.issueId) {
+  if (file.acceptanceOrder) {
+    if (!canSeeWorkOrder(file.acceptanceOrder)) return null
+  } else if (file.issueId) {
     const issue = await prisma.issue.findUnique({ where: { id: file.issueId }, select: { workOrderNumber: true, responsibleUserId: true, responsibleDeptId: true, reporterId: true } })
     if (!issue || !canReadRiskIssue(await resolveRiskScope({ userId, isAdmin }), issue)) return null
   } else if (file.releaseId) {

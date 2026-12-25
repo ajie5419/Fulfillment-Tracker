@@ -25,7 +25,7 @@ export function usePlanNodeDelete(options: { published: Ref<boolean>; act: PlanA
     const n = reasonFor.value
     if (!n) return
     if (!reasonText.value.trim()) return message.warning('请写删除原因')
-    const ok = await act(() => clientRequest(`/api/plan/nodes/${n.id}`, { method: 'DELETE', body: { reason: reasonText.value } }), '已删除')
+    const ok = await act(() => clientRequest(`/api/plan/nodes/${n.id}`, { method: 'DELETE', body: { reason: reasonText.value } }), '已提交删除审批')
     if (ok) reasonOpen.value = false
   }
 

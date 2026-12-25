@@ -1,0 +1,103 @@
+import { z } from 'zod'
+import { addDays, parseDay } from './dates'
+
+export const REVIEW_LABEL = {
+  PUBLISH: '总计划发布',
+  ADD: '新增节点',
+  EDIT: '调整节点',
+  DELETE: '删除节点',
+  SCHEDULE: '设备排产与交付',
+}
+export const REVIEW_STATE = { PENDING: '待审批', APPROVED: '已批准', RETURNED: '已退回' }
+export const EVENT_TEXT = {
+  assembled: '组装完成',
+  tested: '调试完成',
+  departed: '装车离厂',
+  siteNote: '现场跟进',
+  accepted: '取得客户验收单',
+}
+export const DEFAULT_CAPACITY = 10
+export const ROLLING_MONTHS = 6
+export const MAX_BATCH = 200
+export const TEXT_LIMIT = 191
+export const SITE_LIMIT = TEXT_LIMIT - 'YYYY-MM-DD '.length
+export const CODE_LIMIT = 100
+const id = z.string().trim().min(1).max(TEXT_LIMIT)
+export const signerBody = z.object({ plannerId: id, leaderId: id }).refine((v) => v.plannerId !== v.leaderId, '编制人与审批人必须不同')
+const note = z.string().trim().max(TEXT_LIMIT)
+const code = z.string().trim().min(1).max(CODE_LIMIT)
+export const calendarDay = z.string().date()
+const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+const units = z
+  .array(z.number().int().positive())
+  .min(1)
+  .max(MAX_BATCH)
+  .refine((v) => new Set(v).size === v.length, '设备重复')
+export const schedule = z.object({
+  type: z.literal('SCHEDULE'),
+  units,
+  assemblyMonth: month.nullable(),
+  shipmentPlan: calendarDay.nullable(),
+  acceptancePlan: calendarDay.nullable(),
+  reason: id,
+})
+export const projectAction = z.discriminatedUnion('type', [
+  schedule,
+  z.object({ type: z.literal('PROFILE'), contract: code.nullable(), sales: note, focus: note, nextAction: note }),
+  z.object({ type: z.literal('SERIAL'), ordinal: z.number().int().positive(), serial: code }),
+  z.object({
+    type: z.literal('EVENT'),
+    units,
+    event: z.enum(Object.keys(EVENT_TEXT) as [keyof typeof EVENT_TEXT, ...(keyof typeof EVENT_TEXT)[]]),
+    date: calendarDay,
+    note,
+    receipt: id.optional(),
+  }),
+  z.object({ type: z.literal('REVIEW'), id, approve: z.boolean(), comment: note }),
+])
+export const capacityBody = z.object({
+  month,
+  units: z.number().int().nonnegative().max(99999),
+  previous: z.number().int().nonnegative().nullable(),
+})
+export const projectBody = z.object({
+  workOrderNumber: z.string().trim().min(1).max(64),
+  version: z.number().int().nonnegative(),
+  action: projectAction,
+})
+export type ProjectAction = z.infer<typeof projectAction>
+export type Schedule = z.infer<typeof schedule>
+export type Progress = {
+  serial: string | null
+  assembled: string | null
+  tested: string | null
+  departed: string | null
+  accepted: string | null
+}
+
+/** Unknown upstream dates are allowed for legacy shipments. Known milestones must stay ordered. */
+export function eventError(unit: Progress, action: Extract<ProjectAction, { type: 'EVENT' }>, today: string) {
+  const { event, date, note, receipt } = action
+  if (date > today) return '实际日期不能晚于今天'
+  if (event === 'siteNote' && note.length > SITE_LIMIT) return '现场进展最多 ' + SITE_LIMIT + ' 字'
+  if (event === 'siteNote') return !unit.departed || date < unit.departed || !note ? '请在离厂后填写现场进展' : ''
+  if (unit[event]) return '所选设备已登记该节点'
+  if (event === 'departed' && (!unit.serial || !note)) return '离厂前请补齐出厂编号和发货批次'
+  if (event === 'accepted' && (!unit.departed || !receipt)) return '验收需要离厂记录和客户验收单'
+  const next = { ...unit, [event]: date }
+  const dates = [next.assembled, next.tested, next.departed, next.accepted].filter((v): v is string => !!v)
+  return dates.some((d, i) => i && d < (dates[i - 1] ?? '')) ? '日期应按组装、调试、离厂、验收排序' : ''
+}
+export function reportRange(day: string, mode: 'week' | 'month') {
+  const d = parseDay(day)
+  const start = mode === 'week' ? addDays(day, -((d.getUTCDay() + 6) % 7)) : day.slice(0, 7) + '-01'
+  const end =
+    mode === 'week' ? addDays(start, 6) : new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10)
+  return { start, end }
+}
+export function rollingMonths(month: string) {
+  const start = parseDay(month + '-01')
+  return Array.from({ length: ROLLING_MONTHS }, (_, i) =>
+    new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + i, 1)).toISOString().slice(0, 7),
+  )
+}

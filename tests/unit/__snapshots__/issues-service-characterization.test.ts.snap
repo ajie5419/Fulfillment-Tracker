@@ -1685,6 +1685,7 @@ exports[`issues service 搬移前特征 > 图片绑定数量不足，回滚且�
         "issueId": "issue",
       },
       "where": {
+        "acceptanceOrder": null,
         "id": {
           "in": [
             "photo",
@@ -1807,6 +1808,7 @@ exports[`issues service 搬移前特征 > 手工上报：先读默认责任，�
           "issueId": "issue",
         },
         "where": {
+          "acceptanceOrder": null,
           "id": {
             "in": [
               "photo",

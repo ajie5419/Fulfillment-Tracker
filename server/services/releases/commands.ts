@@ -162,14 +162,14 @@ export async function createRelease(input: NewReleaseInput, issuerId: string) {
     if (attachmentIds.length) {
       const bound = await tx.uploadFile.updateMany({
         // BOM 表（.xlsx）只能走 bomFileId，不能当普通附件
-        where: { id: { in: attachmentIds }, uploaderId: issuerId, issueId: null, releaseId: null, mime: { not: XLSX_MIME } },
+        where: { id: { in: attachmentIds }, uploaderId: issuerId, issueId: null, releaseId: null, acceptanceOrder: null, mime: { not: XLSX_MIME } },
         data: { releaseId: release.id },
       })
       if (bound.count !== attachmentIds.length) throw new FlowError('附件无效或已被使用，请重新上传')
     }
     if (bomInput) {
       const bound = await tx.uploadFile.updateMany({
-        where: { id: bomInput.fileId, uploaderId: issuerId, issueId: null, releaseId: null, mime: XLSX_MIME },
+        where: { id: bomInput.fileId, uploaderId: issuerId, issueId: null, releaseId: null, acceptanceOrder: null, mime: XLSX_MIME },
         data: { releaseId: release.id },
       })
       if (bound.count !== 1) throw new FlowError('BOM 表无效或已被使用，请重新选择')

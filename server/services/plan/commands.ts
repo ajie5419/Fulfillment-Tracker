@@ -22,6 +22,11 @@ import { scheduleSnapshot, schedulePreview, SchedulePreviewRollback, type Schedu
 
 type Tx = Prisma.TransactionClient
 type Db = Tx | typeof prisma
+
+/** Approval replay must share the review transaction, including reminders and audit records. */
+function commandTx<T>(outer: Tx | undefined, run: (tx: Tx) => Promise<T>, options?: {isolationLevel:'ReadCommitted'}) {
+  return outer ? run(outer) : prisma.$transaction(run, options)
+}
 const day = (d: Date) => dateFieldDay(d)
 
 /** 锁住工单的总计划行（没有时建一行草稿），同一工单的总计划操作串行 */
@@ -223,8 +228,8 @@ export async function generateFromTemplate(workOrderNumber: string, templateId: 
 export type NodeInput = Omit<z.output<typeof newNodeBody>, 'workOrderNumber'>
 
 /** 加节点。发布后加的节点没有基线，要写原因（记调整记录），并请责任部门确认 */
-export async function createNode(workOrderNumber: string, input: NodeInput, actorId: string) {
-  return prisma.$transaction(async (tx) => {
+export async function createNode(workOrderNumber: string, input: NodeInput, actorId: string, outer?: Tx) {
+  return commandTx(outer, async (tx) => {
     await assertWorkOrder(tx, workOrderNumber)
     const plan = await lockPlan(tx, workOrderNumber, actorId)
     const published = plan.status === 'PUBLISHED'
@@ -262,8 +267,8 @@ export async function createNode(workOrderNumber: string, input: NodeInput, acto
 /** Published date changes require a reason and department reconfirmation.
  * Linked-date previews run the same validations as saves and roll back atomically.
  */
-export async function updateNode(id: string, input: Partial<NodeInput> & { linkedDates?: boolean; preview?: boolean; previewToken?: string }, actorId: string): Promise<{ id: string; reconfirm: boolean; preview?: SchedulePreview; dateConflicts?: PlanDateConflict[] }> {
-  return prisma.$transaction(async (tx) => {
+export async function updateNode(id: string, input: Partial<NodeInput> & { linkedDates?: boolean; preview?: boolean; previewToken?: string }, actorId: string, outer?: Tx): Promise<{ id: string; reconfirm: boolean; preview?: SchedulePreview; dateConflicts?: PlanDateConflict[] }> {
+  return commandTx(outer, async (tx) => {
     const cur = await tx.planNode.findUnique({ where: { id }, select: { workOrderNumber: true } })
     if (!cur) throw new FlowError('总计划节点不存在')
     const plan = await lockPlan(tx, cur.workOrderNumber, actorId)
@@ -358,8 +363,8 @@ export async function updateNode(id: string, input: Partial<NodeInput> & { linke
 }
 
 /** 删节点：挂在上面的部门记录变成未挂（外键置空），其他任务一起删。发布后删要写原因（记调整记录） */
-export async function deleteNode(id: string, reason: string | null | undefined, actorId: string) {
-  return prisma.$transaction(async (tx) => {
+export async function deleteNode(id: string, reason: string | null | undefined, actorId: string, outer?: Tx) {
+  return commandTx(outer, async (tx) => {
     const cur = await tx.planNode.findUnique({ where: { id }, select: { workOrderNumber: true } })
     if (!cur) throw new FlowError('总计划节点不存在')
     const plan = await lockPlan(tx, cur.workOrderNumber, actorId)
@@ -392,8 +397,8 @@ export async function deleteNode(id: string, reason: string | null | undefined, 
  * 发布：当时的计划日记为基线；每个节点请责任部门负责人确认（发"确认总计划节点"待办）。发布立即生效，不等确认。
  * 返回没有负责人的部门（这些节点没人收到确认待办，设置页"人员与角色"里补上部门负责人后改一下节点即可重新发出）。
  */
-export async function publishPlan(workOrderNumber: string, actorId: string) {
-  return prisma.$transaction(async (tx) => {
+export async function publishPlan(workOrderNumber: string, actorId: string, outer?: Tx) {
+  return commandTx(outer, async (tx) => {
     await assertWorkOrder(tx, workOrderNumber)
     const plan = await lockPlan(tx, workOrderNumber, actorId)
     if (plan.status === 'PUBLISHED') throw new FlowError('总计划已经发布过了')
