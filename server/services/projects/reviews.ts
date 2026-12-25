@@ -150,8 +150,11 @@ export function reviewText(row: ProjectReview) {
       '组装 ' + (change.assemblyMonth || '未排'),
       '离厂 ' + (change.shipmentPlan || '未排'),
       '验收 ' + (change.acceptancePlan || '未排'),
+      change.syncPlan ? '联动调整生产总计划' : null,
       change.reason,
-    ].join(' · ')
+    ]
+      .filter(Boolean)
+      .join(' · ')
   const { nodes } = savedPlan.parse(row.baseline)
   const lines = nodes
     .filter((n) => !('id' in change) || n.id === change.id)

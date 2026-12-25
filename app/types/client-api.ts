@@ -7,6 +7,17 @@ type Endpoint<H extends EventHandler, B = never, Q = never> = { response: ApiPay
 
 /** 仅类型：响应取自端点，输入取自端点原有 schema；不引入服务端运行时代码。 */
 export interface ClientApi {
+  '/api/projects/history': {
+    GET: Endpoint<typeof import('../../server/api/projects/history.get').default, never, z.input<typeof import('../../shared/project-history').historyQuery>>
+    POST: Endpoint<typeof import('../../server/api/projects/history.post').default, z.input<typeof import('../../shared/project-history').historyBatch>>
+  }
+  '/api/projects/coordination': {
+    GET: Endpoint<typeof import('../../server/api/projects/coordination.get').default>
+    POST: Endpoint<typeof import('../../server/api/projects/coordination.post').default, z.input<typeof import('../../shared/coordination').coordinationBody>>
+  }
+  '/api/projects/cockpit': {
+    GET: Endpoint<typeof import('../../server/api/projects/cockpit.get').default>
+  }
   '/api/purchases/incoming': { GET: Endpoint<typeof import('../../server/api/purchases/incoming/index.get').default, never, z.input<typeof import('../../server/schemas/incoming').incomingQuery>> }
   '/api/purchases/incoming/:id': { GET: Endpoint<typeof import('../../server/api/purchases/incoming/[id].get').default>; POST: Endpoint<typeof import('../../server/api/purchases/incoming/[id].post').default, import('../../server/schemas/incoming').IncomingAction> }
   '/api/todos/:id/targets': { GET: Endpoint<typeof import('../../server/api/todos/[id]/targets.get').default> }
@@ -17,7 +28,11 @@ export interface ClientApi {
   '/api/projects/capacity': { POST: Endpoint<typeof import('../../server/api/projects/capacity.post').default,z.input<typeof import('../../shared/project-center').capacityBody>> }
   '/api/settings/project-signers': { GET: Endpoint<typeof import('../../server/api/settings/project-signers.get').default>; POST: Endpoint<typeof import('../../server/api/settings/project-signers.post').default,z.input<typeof import('../../shared/project-center').signerBody>> }
   '/api/projects': { GET: Endpoint<typeof import('../../server/api/projects/index.get').default>; POST: Endpoint<typeof import('../../server/api/projects/index.post').default,z.input<typeof import('../../shared/project-center').projectBody>> }
-  '/api/projects/reports': { GET: Endpoint<typeof import('../../server/api/projects/reports.get').default,never,z.input<typeof import('../../server/services/projects/reports').reportQuery>>; POST: Endpoint<typeof import('../../server/api/projects/reports.post').default,z.input<typeof import('../../server/services/projects/reports').archiveBody>> }
+  '/api/projects/reports': {
+    GET: Endpoint<typeof import('../../server/api/projects/reports.get').default, never, z.input<typeof import('../../shared/project-center').reportQuery>>
+    POST: Endpoint<typeof import('../../server/api/projects/reports.post').default, z.input<typeof import('../../shared/project-center').archiveBody>>
+    PATCH: Endpoint<typeof import('../../server/api/projects/reports.patch').default, z.input<typeof import('../../shared/project-center').reportCommentBody>>
+  }
   '/api/board-directory': { GET: Endpoint<typeof import('../../server/api/board-directory.get').default, never, import('../../server/api/board-directory.get').RequestQuery> }
   '/api/board-follow': { GET: Endpoint<typeof import('../../server/api/board-follow.get').default, never, import('../../server/api/board-follow.get').RequestQuery> }
   '/api/board-weekly': { GET: Endpoint<typeof import('../../server/api/board-weekly.get').default, never, import('../../server/api/board-weekly.get').RequestQuery> }

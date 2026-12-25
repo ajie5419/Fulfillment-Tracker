@@ -660,7 +660,58 @@ model ProjectSigners {
   @@map("project_signers")
 }
 
+model ProjectCoordination {
+  id String @id @default(cuid())
+  category String @db.VarChar(32)
+  title String @db.VarChar(160)
+  ownerId String @db.VarChar(64)
+  departmentId String @db.VarChar(64)
+  authorId String @db.VarChar(64)
+  impacts Json
+  deadline DateTime @db.Date
+  state String @default("OPEN") @db.VarChar(16)
+  version Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  closedAt DateTime?
+  history CoordinationEntry[]
+
+  @@index([state, deadline])
+  @@map("project_coordination")
+}
+
+model CoordinationEntry {
+  id String @id @default(cuid())
+  caseId String
+  item ProjectCoordination @relation(fields: [caseId], references: [id])
+  actorId String @db.VarChar(64)
+  action String @db.VarChar(20)
+  note String @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([caseId, createdAt])
+  @@map("coordination_entry")
+}
+
+model ProjectDeviceRecord {
+  id String @id @default(cuid())
+  workOrderNumber String @db.VarChar(64)
+  ordinal Int
+  kind String @db.VarChar(32)
+  detail String @db.Text
+  fileId String? @unique @db.VarChar(64)
+  authorId String @db.VarChar(64)
+  createdAt DateTime @default(now())
+  @@index([workOrderNumber, ordinal, createdAt])
+  @@map("project_device_record")
+}
+
 model ProjectProfile {
+  focusLevel String? @db.VarChar(24)
+  focusKind String? @db.VarChar(24)
+  nextFollow String? @db.VarChar(10)
+  decision String?
+  coordinatedAt DateTime?
   workOrderNumber String @id @db.VarChar(64)
   contract String? @unique @db.VarChar(100)
   sales String?
@@ -1473,4 +1524,18 @@ model BoardFollowEntry {
 
   @@unique([followId, version])
   @@map("board_follow_entry")
+}
+
+model ProjectHistorySnapshot {
+  id              String   @id @db.Char(64)
+  workOrderNumber String   @db.VarChar(64)
+  kind            String   @db.VarChar(24)
+  sheet           String   @db.VarChar(31)
+  row             Int
+  description     String   @db.Text
+  actorId         String   @db.VarChar(64)
+  createdAt       DateTime @default(now())
+
+  @@index([workOrderNumber, createdAt])
+  @@map("project_history_snapshot")
 }

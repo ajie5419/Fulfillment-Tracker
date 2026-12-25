@@ -10,8 +10,9 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
   let db: typeof import('../../server/utils/prisma').prisma
   let command: typeof import('../../server/services/projects/commands').projectCommand
   let plan: typeof import('../../server/services/projects/reviews').proposePlan
-  const wo = 'PC-TEST-2701',
-    key = { workOrderNumber: wo }
+  const wo = 'PC-TEST-2701'
+  const wo2 = 'PC-TEST-2702'
+  const key = { workOrderNumber: wo }
   const author: RoleContext = {
     userId: 'pc-author',
     roles: [],
@@ -21,19 +22,48 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
     isAdmin: false,
   }
   const leader: RoleContext = { ...author, userId: 'pc-leader', roles: ['LEADER'], businessDept: null }
+  const ownerCtx: RoleContext = { ...author, userId: 'pc-owner', roles: [], businessDept: 'PURCHASE' }
   const day = todayDay()
+
   async function cleanup() {
-    await db.auditLog.deleteMany({ where: { entityType: 'ProjectProfile', entityId: wo } })
+    const coordIds = (
+      await db.projectCoordination.findMany({
+        where: { OR: [{ authorId: author.userId }, { ownerId: ownerCtx.userId }] },
+        select: { id: true },
+      })
+    ).map((c) => c.id)
+    if (coordIds.length) {
+      await db.coordinationEntry.deleteMany({ where: { caseId: { in: coordIds } } })
+      await db.projectCoordination.deleteMany({ where: { id: { in: coordIds } } })
+    }
+    await db.reminder.deleteMany({ where: { userId: { in: [author.userId, leader.userId, ownerCtx.userId] } } })
+    await db.auditLog.deleteMany({
+      where: {
+        OR: [
+          { entityType: 'ProjectProfile', entityId: { in: [wo, wo2] } },
+          { entityType: 'ProjectCoordination', entityId: { in: coordIds } },
+          { entityType: 'ProjectHistorySnapshot', actorId: author.userId },
+          { entityType: 'ProjectReport', actorId: { in: [author.userId, leader.userId] } },
+        ],
+      },
+    })
+    await db.projectHistorySnapshot.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
+    await db.projectDeviceRecord.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
     await db.projectReport.deleteMany({ where: { owner: author.userId } })
-    await db.projectReview.deleteMany({ where: key })
-    await db.projectProfile.deleteMany({ where: key })
-    await db.projectUnit.deleteMany({ where: key })
-    await db.uploadFile.deleteMany({ where: { id: 'pc-test-file' } })
-    await db.planChangeLog.deleteMany({ where: key })
-    await db.planNode.deleteMany({ where: key })
-    await db.workOrderPlan.deleteMany({ where: key })
-    await db.qmsWorkOrder.deleteMany({ where: key })
+    await db.projectReview.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
+    await db.projectProfile.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
+    await db.projectUnit.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
+    await db.uploadFile.deleteMany({ where: { id: { in: ['pc-test-file', 'pc-record-file'] } } })
+    await db.assemblyNodePurchase.deleteMany({ where: { node: { workOrderNumber: wo2 } } })
+    await db.assemblyNode.deleteMany({ where: { workOrderNumber: wo2 } })
+    await db.purchaseLine.deleteMany({ where: { workOrderNumber: wo2 } })
+    await db.planChangeLog.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
+    await db.planNode.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
+    await db.workOrderPlan.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
+    await db.qmsWorkOrder.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
+    await db.qmsUser.deleteMany({ where: { id: { in: [author.userId, leader.userId, ownerCtx.userId] } } })
   }
+
   beforeAll(async () => {
     execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: DB }, stdio: 'ignore' })
     process.env.DATABASE_URL = DB
@@ -41,29 +71,55 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
     command = (await import('../../server/services/projects/commands')).projectCommand
     plan = (await import('../../server/services/projects/reviews')).proposePlan
     await cleanup()
-    await db.qmsWorkOrder.create({
-      data: {
-        ...key,
-        customerName: 'Test',
-        quantity: 4,
-        deliveryDate: parseDay('2030-12-01'),
-        effectiveTime: parseDay(day),
-        updatedAt: new Date(),
-        status: 'OPEN',
-      },
+    await db.qmsUser.createMany({
+      data: [
+        { id: author.userId, username: author.userId, realName: '计划编制人', status: 'ACTIVE', updatedAt: new Date() },
+        { id: leader.userId, username: leader.userId, realName: '审批领导', status: 'ACTIVE', updatedAt: new Date() },
+        { id: ownerCtx.userId, username: ownerCtx.userId, realName: '采购责任人', status: 'ACTIVE', updatedAt: new Date() },
+      ],
+      skipDuplicates: true,
+    })
+    await db.qmsWorkOrder.createMany({
+      data: [
+        {
+          workOrderNumber: wo,
+          customerName: 'Test',
+          projectName: '测试搬梁机',
+          division: '车辆OBU',
+          quantity: 4,
+          deliveryDate: parseDay('2030-12-01'),
+          effectiveTime: parseDay(day),
+          updatedAt: new Date(),
+          status: 'OPEN',
+        },
+        {
+          workOrderNumber: wo2,
+          customerName: 'Test-2',
+          projectName: '测试制氧机',
+          division: '路桥OBU',
+          quantity: 2,
+          deliveryDate: parseDay('2030-12-15'),
+          effectiveTime: parseDay(day),
+          updatedAt: new Date(),
+          status: 'OPEN',
+        },
+      ],
     })
   })
+
   afterAll(async () => {
     if (db) await cleanup()
   })
-  async function act(action: ProjectAction, ctx = author) {
-    const version = (await db.projectProfile.findUnique({ where: key }))?.version ?? 0
-    return command(ctx, { ...key, version, action })
+
+  async function act(action: ProjectAction, ctx = author, targetWo = wo) {
+    const version = (await db.projectProfile.findUnique({ where: { workOrderNumber: targetWo } }))?.version ?? 0
+    return command(ctx, { workOrderNumber: targetWo, version, action })
   }
-  async function decide(approve = true, ctx = leader) {
-    const { id } = await db.projectReview.findFirstOrThrow({ where: { ...key, state: 'PENDING' } })
-    return act({ type: 'REVIEW', id, approve, comment: 'test' }, ctx)
+  async function decide(approve = true, ctx = leader, targetWo = wo) {
+    const { id } = await db.projectReview.findFirstOrThrow({ where: { workOrderNumber: targetWo, state: 'PENDING' } })
+    return act({ type: 'REVIEW', id, approve, comment: 'test' }, ctx, targetWo)
   }
+
   it('keeps the published version active until a different leader approves changes', async () => {
     await plan(author, { type: 'ADD', input: { name: 'Assembly', dept: 'PRODUCTION', planDate: parseDay('2030-11-01') } }, wo)
     await plan(author, { type: 'PUBLISH' }, wo)
@@ -88,12 +144,17 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
     })
     const { ledger } = await import('../../server/services/projects/ledger')
     expect((await ledger(author, [wo])).rows[0]?.status).toBe('ACTIVE')
-    await plan(author, { type: 'ADD', input: { name: 'Test', dept: 'PRODUCTION', startDate: parseDay('2030-11-03'), planDate: parseDay('2030-11-09'), reason: 'overlap' } }, wo)
+    await plan(
+      author,
+      { type: 'ADD', input: { name: 'Test', dept: 'PRODUCTION', startDate: parseDay('2030-11-03'), planDate: parseDay('2030-11-09'), reason: 'overlap' } },
+      wo,
+    )
     await decide()
     const conflict = (await ledger(author, [wo])).rows[0]
     expect(conflict).toMatchObject({ status: 'RISK', risk: true, expected: null, missing: [], blockers: [] })
-    await db.planNode.deleteMany({where:{...key,name:'Test'}})
+    await db.planNode.deleteMany({ where: { ...key, name: 'Test' } })
   })
+
   it('restricts compilation and approval to named signers even for other leaders', async () => {
     const signers = { plannerId: 'pc-assigned', leaderId: 'pc-boss' }
     const { planner, approver } = await import('../../server/services/projects/reviews')
@@ -102,7 +163,8 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
     expect(planner({ ...author, signers, userId: signers.plannerId })).toBe(true)
     expect(approver({ ...leader, signers, userId: signers.leaderId })).toBe(true)
   })
-  it('rejects stale schedules and binds a signed receipt only after departure', async () => {
+
+  it('rejects stale schedules, binds receipts/records, supports revocation, syncPlan, reports & leader directives', async () => {
     const schedule = {
       type: 'SCHEDULE' as const,
       units: [1, 2],
@@ -110,6 +172,7 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
       shipmentPlan: day,
       acceptancePlan: day,
       reason: 'initial',
+      syncPlan: true,
     }
     await act(schedule)
     expect(await db.projectUnit.count({ where: key })).toBe(0)
@@ -118,8 +181,15 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
     await decide(false)
     await act(schedule)
     await decide()
-    await db.uploadFile.create({
-      data: { id: 'pc-test-file', storedName: 'test.pdf', uploaderId: author.userId, mime: 'application/pdf', size: 10 },
+    // syncPlan aligned the published production plan node to shipmentPlan
+    const syncedNode = await db.planNode.findFirstOrThrow({ where: { ...key, dept: 'PRODUCTION' } })
+    expect(syncedNode.planDate.toISOString().slice(0, 10)).toBe(day)
+
+    await db.uploadFile.createMany({
+      data: [
+        { id: 'pc-test-file', storedName: 'test.pdf', uploaderId: author.userId, mime: 'application/pdf', size: 10 },
+        { id: 'pc-record-file', storedName: 'rec.pdf', uploaderId: author.userId, mime: 'application/pdf', size: 12 },
+      ],
     })
     const receipt = { type: 'EVENT' as const, event: 'accepted' as const, date: day, units: [1], note: '', receipt: 'pc-test-file' }
     await expect(act(receipt)).rejects.toThrow('离厂')
@@ -129,20 +199,40 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
     await act(departure)
     await act({ ...departure, event: 'siteNote', note: 'private site note' })
     await act({ type: 'PROFILE', contract: null, sales: '', focus: 'private focus', nextAction: 'private action' })
+    await act({ type: 'DEVICE_RECORD', ordinal: 1, kind: 'QUALITY', detail: '出厂终检合格', fileId: 'pc-record-file' })
+
     const audits = await db.auditLog.findMany({ where: { entityType: 'ProjectProfile', entityId: wo } })
     const metadata = (action: string) => audits.filter((r) => r.action === action).map((r) => r.metadata)
     expect(metadata('project.profile')).toEqual([{ version: expect.any(Number) }])
     expect(metadata('project.event')).toContainEqual({ version: expect.any(Number), units: [1], event: 'siteNote' })
     expect(metadata('project.review')).toContainEqual({
-      version: expect.any(Number), reviewId: expect.any(String), fromState: 'PENDING', toState: 'RETURNED',
+      version: expect.any(Number),
+      reviewId: expect.any(String),
+      fromState: 'PENDING',
+      toState: 'RETURNED',
+    })
+    expect(metadata('project.device_record')).toContainEqual({
+      version: expect.any(Number),
+      ordinal: 1,
+      kind: 'QUALITY',
+      hasFile: true,
     })
     expect((await db.projectProfile.findUniqueOrThrow({ where: key })).nextAction).toBe('private action')
     expect((await db.projectUnit.findFirstOrThrow({ where: { ...key, ordinal: 1 } })).siteNote).toContain('private site note')
     await expect(act(departure)).rejects.toThrow('已登记')
     await act(receipt)
+
+    // Verify revocation blocks revoking departed while accepted exists, then allows revoking accepted
+    await expect(act({ type: 'REVOKE_EVENT', units: [1], event: 'departed', reason: 'mistake' })).rejects.toThrow('验收')
+    await act({ type: 'REVOKE_EVENT', units: [1], event: 'accepted', reason: 'upload wrong file' })
+    expect((await db.projectUnit.findFirstOrThrow({ where: { ...key, ordinal: 1 } })).accepted).toBeNull()
+    // Re-bind fresh acceptance for downstream checks
+    await db.uploadFile.update({ where: { id: 'pc-test-file' }, data: { acceptanceOrder: null } })
+    await act(receipt)
+
     const { ledger } = await import('../../server/services/projects/ledger')
     const data = await ledger(author, [wo])
-    expect(data.rows[0]).toMatchObject({ accepted: 1, shipped: 1, quantity: 4, completed: null })
+    expect(data.rows[0]).toMatchObject({ accepted: 1, shipped: 1, quantity: 4, completed: null, qualityCount: 1 })
     const { projectWorkbook } = await import('../../app/utils/projectWorkbook')
     const ExcelJS = (await import('exceljs')).default
     const book = new ExcelJS.Workbook()
@@ -150,9 +240,116 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
     expect(book.getWorksheet('履约台账')?.getCell('J2').value).toBe('部分发货')
     expect(book.getWorksheet('组装排产')?.getCell('D3').value).toBe(2)
     expect(book.getWorksheet('发货验收')?.getCell('K2').value).toBe(day)
-    const { reports } = await import('../../server/services/projects/reports')
+
+    const { reports, commentReport, projectCockpit } = await import('../../server/services/projects/reports')
     const report = await reports(author, [wo], { day, mode: 'week' }, 'original')
     expect(report.history[0]?.text).toContain('original')
+    expect(report.analysis.cards.length).toBeGreaterThanOrEqual(4)
     expect((await reports(author, [], { day, mode: 'week' })).history).toEqual([])
+
+    const archivedId = report.history[0]?.id
+    expect(archivedId).toBeTruthy()
+    await commentReport(leader, { id: archivedId ?? '', comment: '请加快剩余3台组装' })
+    const refreshedReport = await reports(leader, [wo], { day, mode: 'week' })
+    expect(refreshedReport.history[0]?.leaderComment).toBe('请加快剩余3台组装')
+
+    const cockpit = await projectCockpit(leader, [wo])
+    expect(cockpit.activeProjects).toBe(1)
+    expect(cockpit.cards.length).toBeGreaterThanOrEqual(4)
+  })
+
+  it('supports multi-project coordination closed loop, leader directives, history import and kitting-ready linkage', async () => {
+    const { changeCoordination, coordinationBoard, scanCoordinationReminders } = await import(
+      '../../server/services/projects/coordination'
+    )
+    const created = await changeCoordination(author, {
+      action: 'CREATE',
+      category: 'PURCHASE',
+      title: '液压泵站跨项目缺料',
+      ownerId: ownerCtx.userId,
+      deadline: day,
+      impacts: [
+        { wo, units: [2, 3], days: 5 },
+        { wo: wo2, units: [], days: 3 },
+      ],
+      note: '请采购部落实交期',
+    })
+    expect(created.state).toBe('OPEN')
+
+    await changeCoordination(ownerCtx, {
+      action: 'SUBMIT',
+      id: created.id,
+      version: created.version,
+      note: '供应商已发货',
+    })
+    // Owner cannot self-close
+    await expect(
+      changeCoordination(ownerCtx, { action: 'CLOSE', id: created.id, version: created.version + 1, note: '自关' }),
+    ).rejects.toThrow('无权')
+
+    // Leader directive returns VERIFY back to OPEN and emits RED reminder
+    const directed = await changeCoordination(leader, {
+      action: 'DIRECT',
+      id: created.id,
+      version: created.version + 1,
+      note: '务必今日盯紧物流单号',
+    })
+    expect(directed.state).toBe('OPEN')
+    const redRem = await db.reminder.findFirst({ where: { userId: ownerCtx.userId, level: 'RED', kind: 'COORDINATION' } })
+    expect(redRem).not.toBeNull()
+
+    const escalated = await scanCoordinationReminders()
+    expect(escalated).toBeGreaterThanOrEqual(0)
+
+    await changeCoordination(ownerCtx, { action: 'SUBMIT', id: created.id, version: directed.version, note: '已到货入库' })
+    const closed = await changeCoordination(author, {
+      action: 'CLOSE',
+      id: created.id,
+      version: directed.version + 1,
+      note: '核实已到货，关闭',
+    })
+    expect(closed.state).toBe('CLOSED')
+
+    const board = await coordinationBoard(author, [wo, wo2])
+    expect(board.summary.closed).toBeGreaterThanOrEqual(1)
+
+    // Historical Excel import idempotency
+    const { saveHistory } = await import('../../server/services/projects/history')
+    const firstImport = await saveHistory(author, [
+      { workOrderNumber: wo2, kind: 'LEDGER', sheet: '台账', row: 2, description: '历史记录A' },
+    ])
+    expect(firstImport).toEqual({ added: 1, skipped: 0 })
+    const secondImport = await saveHistory(author, [
+      { workOrderNumber: wo2, kind: 'LEDGER', sheet: '台账', row: 5, description: '历史记录A' },
+    ])
+    expect(secondImport).toEqual({ added: 0, skipped: 1 })
+
+    // Purchase arrival -> kitting ready notification
+    const line = await db.purchaseLine.create({
+      data: {
+        workOrderNumber: wo2,
+        materialName: '液压阀组',
+        quantity: 1,
+        unit: '套',
+        needDate: parseDay('2030-12-10'),
+        status: 'OPEN',
+        stage: 'PRODUCTION',
+      },
+    })
+    const kitNode = await db.assemblyNode.create({
+      data: {
+        workOrderNumber: wo2,
+        name: '总装齐套节点',
+        needDate: parseDay('2030-12-12'),
+        ownerId: ownerCtx.userId,
+        purchases: { create: [{ purchaseLineId: line.id }] },
+      },
+    })
+    const { confirmArrival } = await import('../../server/services/purchases/purchases')
+    await confirmArrival(line.id, { source: 'PC' }, author.userId)
+    const kitRem = await db.reminder.findFirst({
+      where: { userId: ownerCtx.userId, kind: 'PROJECT_READY', dedupeKey: { contains: kitNode.id } },
+    })
+    expect(kitRem).not.toBeNull()
   })
 })

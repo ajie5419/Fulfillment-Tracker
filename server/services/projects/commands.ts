@@ -2,35 +2,54 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Prisma } from '@prisma/client'
 import type { z } from 'zod'
 import { prisma } from '../../utils/prisma'
-import { recordAudit } from '../audit/record'
+import { recordAudit, recordPlanChange } from '../audit/record'
 import { FlowError, FlowForbidden } from '../flow/errors'
 import { inDept, type RoleContext } from '../auth/permissions'
 import { approver, planner, replayPlan, requirePlanner, submit, json } from './reviews'
-import { todayDay } from '../../../shared/dates'
-import { eventError, projectAction, type projectBody, type Schedule } from '../../../shared/project-center'
+import { parseDay, todayDay } from '../../../shared/dates'
+import {
+  eventError,
+  projectAction,
+  reportRange,
+  revokeEventError,
+  type projectBody,
+  type Schedule,
+} from '../../../shared/project-center'
 
 type Tx = Prisma.TransactionClient
+
 /** Keep free text in business records even when new fields are added to an action. */
 function auditMetadata(a: z.infer<typeof projectAction>, version: number): Prisma.InputJsonObject {
   switch (a.type) {
     case 'PROFILE':
-      return { version }
+      return {
+        version,
+        ...(a.focusLevel !== undefined ? { focusLevel: a.focusLevel } : {}),
+        ...(a.focusKind !== undefined ? { focusKind: a.focusKind } : {}),
+      }
     case 'SERIAL':
       return { version, ordinal: a.ordinal }
     case 'SCHEDULE':
-      return { version, units: a.units, toState: 'PENDING' }
+      return { version, units: a.units, toState: 'PENDING', syncPlan: !!a.syncPlan }
     case 'REVIEW':
       return { version, reviewId: a.id, fromState: 'PENDING', toState: a.approve ? 'APPROVED' : 'RETURNED' }
     case 'EVENT':
       return { version, units: a.units, event: a.event }
+    case 'REVOKE_EVENT':
+      return { version, units: a.units, event: a.event }
+    case 'DEVICE_RECORD':
+      return { version, ordinal: a.ordinal, kind: a.kind, hasFile: !!a.fileId }
   }
 }
 
 export function rights(ctx: RoleContext, wo: string) {
   const manage = planner(ctx) || ctx.pmOf.has(wo)
   const production = ctx.isAdmin || inDept(ctx, 'PRODUCTION')
-  return { manage, production, ship: production || manage }
+  const archive = manage || production || inDept(ctx, 'QUALITY')
+  const revoke = ctx.isAdmin || planner(ctx)
+  return { manage, production, ship: production || manage, archive, revoke }
 }
+
 async function scheduleBase(tx: Tx, workOrderNumber: string, quantity: number, s: Schedule) {
   if (s.units.some((n) => n > quantity)) throw new FlowError('设备序号超过合同数量')
   if (
@@ -50,6 +69,38 @@ async function scheduleBase(tx: Tx, workOrderNumber: string, quantity: number, s
     throw new FlowError('已完成节点的计划不得改写')
   return { quantity, rows }
 }
+
+/** When schedule approval opts into plan sync, align the latest unfinished production leaf node cleanly. */
+async function syncScheduleToPlan(tx: Tx, wo: string, proposal: Schedule, actorId: string) {
+  const targetDay = proposal.shipmentPlan ?? (proposal.assemblyMonth ? reportRange(proposal.assemblyMonth + '-01', 'month').end : null)
+  if (!targetDay) return
+  const plan = await tx.workOrderPlan.findUnique({ where: { workOrderNumber: wo } })
+  if (!plan || plan.status !== 'PUBLISHED') return
+  const nodes = await tx.planNode.findMany({
+    where: { workOrderNumber: wo },
+    orderBy: [{ seq: 'desc' }, { planDate: 'desc' }],
+  })
+  const parentIds = new Set(nodes.map((n) => n.parentId).filter((id): id is string => !!id))
+  const candidate = nodes.find((n) => !parentIds.has(n.id) && n.dept === 'PRODUCTION' && !n.actualDate)
+  if (!candidate) return
+  const nextDate = parseDay(targetDay)
+  if (candidate.startDate && candidate.startDate > nextDate) return
+  if (candidate.planDate.toISOString().slice(0, 10) === targetDay) return
+  await tx.planNode.update({ where: { id: candidate.id }, data: { planDate: nextDate } })
+  await recordPlanChange(tx, {
+    data: {
+      workOrderNumber: wo,
+      nodeId: candidate.id,
+      nodeName: candidate.name,
+      kind: 'DATE',
+      oldDate: candidate.planDate,
+      newDate: nextDate,
+      reason: `排产审批联动：${proposal.reason}`.slice(0, 500),
+      actorId,
+    },
+  })
+}
+
 export async function projectCommand(ctx: RoleContext, { workOrderNumber: wo, version, action: a }: z.infer<typeof projectBody>) {
   const actorId = ctx.userId
   const access = rights(ctx, wo)
@@ -62,6 +113,7 @@ export async function projectCommand(ctx: RoleContext, { workOrderNumber: wo, ve
       await tx.projectProfile.upsert({ where: key, create: key, update: {} })
       const lock = await tx.projectProfile.updateMany({ where: { ...key, version }, data: { version: { increment: 1 } } })
       if (!lock.count) throw new FlowError('记录已更新，请刷新后再操作')
+
       async function save(
         ordinal: number,
         data: Partial<Omit<Prisma.ProjectUnitUncheckedCreateInput, 'workOrderNumber' | 'ordinal'>>,
@@ -70,10 +122,27 @@ export async function projectCommand(ctx: RoleContext, { workOrderNumber: wo, ve
         const identity = { ...key, ordinal }
         await tx.projectUnit.upsert({ where: { workOrderNumber_ordinal: identity }, create: { ...identity, ...data }, update: data })
       }
+
       if (a.type === 'PROFILE') {
         requirePlanner(ctx)
-        const { contract, sales, focus, nextAction } = a
-        await tx.projectProfile.update({ where: key, data: { contract, sales, focus, nextAction } })
+        const existing = await tx.projectProfile.findUnique({ where: key })
+        const { contract, sales, focus, nextAction, focusLevel, focusKind, nextFollow, decision } = a
+        const coordinated =
+          nextAction !== (existing?.nextAction ?? '') || (decision !== undefined && decision !== (existing?.decision ?? null))
+        await tx.projectProfile.update({
+          where: key,
+          data: {
+            contract,
+            sales,
+            focus,
+            nextAction,
+            ...(focusLevel !== undefined ? { focusLevel: focus ? focusLevel : null } : {}),
+            ...(focusKind !== undefined ? { focusKind: focus ? focusKind : null } : {}),
+            ...(nextFollow !== undefined ? { nextFollow: focus ? nextFollow : null } : {}),
+            ...(decision !== undefined ? { decision: focus ? decision : null } : {}),
+            ...(coordinated ? { coordinatedAt: new Date() } : {}),
+          },
+        })
       } else if (a.type === 'SERIAL') {
         if (!access.ship) throw new FlowForbidden('无设备维护权限')
         const old = await tx.projectUnit.findUnique({ where: { workOrderNumber_ordinal: { ...key, ordinal: a.ordinal } } })
@@ -95,10 +164,58 @@ export async function projectCommand(ctx: RoleContext, { workOrderNumber: wo, ve
           if (!isDeepStrictEqual(review.baseline, json(base))) throw new FlowError('设备已变化，请退回重提')
           const { assemblyMonth, shipmentPlan, acceptancePlan } = proposal
           for (const n of proposal.units) await save(n, { assemblyMonth, shipmentPlan, acceptancePlan })
-        } else if (a.approve) await replayPlan(tx, review, actorId)
+          if (proposal.syncPlan) await syncScheduleToPlan(tx, wo, proposal, actorId)
+        } else if (a.approve) {
+          await replayPlan(tx, review, actorId)
+        }
         await tx.projectReview.update({
           where: { id: a.id },
           data: { state: a.approve ? 'APPROVED' : 'RETURNED', decidedBy: actorId, decidedAt: new Date(), comment: a.comment },
+        })
+      } else if (a.type === 'REVOKE_EVENT') {
+        if (!access.revoke) throw new FlowForbidden('仅计划编制人或管理员可撤销错误登记')
+        const rows = await tx.projectUnit.findMany({ where: { ...key, ordinal: { in: a.units } } })
+        for (const n of a.units) {
+          const u = rows.find((r) => r.ordinal === n) ?? {
+            serial: null,
+            assembled: null,
+            tested: null,
+            departed: null,
+            accepted: null,
+          }
+          const error = revokeEventError(u, a.event)
+          if (error) throw new FlowError(error)
+          await save(n, {
+            [a.event]: null,
+            ...(a.event === 'departed' ? { batch: null } : a.event === 'accepted' ? { receipt: null } : {}),
+          })
+        }
+      } else if (a.type === 'DEVICE_RECORD') {
+        if (!access.archive) throw new FlowForbidden('无单台设备档案维护权限')
+        if (a.ordinal > quantity) throw new FlowError('设备序号超过合同数量')
+        if (a.fileId) {
+          const bound = await tx.uploadFile.updateMany({
+            where: {
+              id: a.fileId,
+              uploaderId: actorId,
+              issueId: null,
+              releaseId: null,
+              acceptanceOrder: null,
+              mime: { in: ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'] },
+            },
+            data: { acceptanceOrder: wo },
+          })
+          if (!bound.count) throw new FlowError('附件无效或已绑定')
+        }
+        await tx.projectDeviceRecord.create({
+          data: {
+            workOrderNumber: wo,
+            ordinal: a.ordinal,
+            kind: a.kind,
+            detail: a.detail,
+            fileId: a.fileId ?? null,
+            authorId: actorId,
+          },
         })
       } else {
         const allowed =

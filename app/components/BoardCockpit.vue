@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { cockpitMetrics, mergeCockpitItems, OVERDUE_ISSUES_LINK } from '#shared/board-cockpit'
 import type { MonitoredEntity } from '#shared/monitoring'
+import type { ClientResponse } from '../utils/transport'
+
+type ProjectCockpitData = ClientResponse<'/api/projects/cockpit', 'GET'>
 
 async function fetchAllRedEntities(): Promise<MonitoredEntity[]> {
   // SSR 时 apiFetch 不会自动带上浏览器的会话 cookie，必须显式透传，否则接口会判未登录
@@ -23,12 +26,13 @@ async function fetchAllRedEntities(): Promise<MonitoredEntity[]> {
   return all
 }
 
-const [overview, monitoring, releases, issues, stagnationEntities] = await Promise.all([
+const [overview, monitoring, releases, issues, stagnationEntities, projectCockpit] = await Promise.all([
   useApiFetch('/api/overview', { key: 'overview' }),
   useApiFetch('/api/monitoring/status', { key: 'status-monitoring' }),
   useApiFetch('/api/releases/stats', { key: 'cockpit-releases' }),
   useApiFetch('/api/issues', { key: 'cockpit-issues', query: { overdue: '1', dept: '0', status: 'UNCLOSED' } }),
   useAsyncData('cockpit-stagnation-entities', fetchAllRedEntities),
+  useApiFetch<ProjectCockpitData>('/api/projects/cockpit', { key: 'project-cockpit' }),
 ])
 const sources = [
   { name: '工单与异常统计', ...overview },
@@ -36,6 +40,7 @@ const sources = [
   { name: '停滞红线', ...stagnationEntities },
   { name: '发放统计', ...releases },
   { name: '超期异常清单', ...issues },
+  { name: '项目履约指标', ...projectCockpit },
 ]
 const failures = computed(() => sources.filter((s) => s.error.value))
 const loading = computed(() => sources.some((s) => s.pending.value))
@@ -131,6 +136,37 @@ defineExpose({ refresh })
       <UiSectionCard v-if="overview.data.value && !overview.error.value" tray title="卡点分布" padding="tight">
         <div class="ft-well compact-stage"><UiColumnChart :items="stageBars" highlight="late" :height="140" /></div>
       </UiSectionCard>
+      <UiSectionCard
+        v-if="projectCockpit.data.value && !projectCockpit.error.value"
+        tray
+        title="项目履约与交付达成"
+        padding="tight"
+        class="project-kpi-card"
+      >
+        <template #extra>
+          <NuxtLink to="/projects">项目中心</NuxtLink>
+          <NuxtLink to="/projects?view=coordination">项目卡滞 ({{ projectCockpit.data.value.openCoordination }})</NuxtLink>
+          <NuxtLink to="/projects?view=reports">周报月报</NuxtLink>
+        </template>
+        <p class="week-summary">
+          在手项目 <b>{{ projectCockpit.data.value.activeProjects }}</b> 项 ·
+          交付延期 <b class="ft-text-late">{{ projectCockpit.data.value.delayedProjects }}</b> 项 ·
+          活跃卡滞 <b>{{ projectCockpit.data.value.openCoordination }}</b> 项（超期 {{ projectCockpit.data.value.overdueCoordination }}） ·
+          已离厂待验收 <b>{{ projectCockpit.data.value.pendingAcceptanceUnits }}</b> 台
+        </p>
+        <div class="project-kpi-grid">
+          <UiStatCard
+            v-for="card in projectCockpit.data.value.cards"
+            :key="card.label"
+            :label="card.label"
+            :value="card.value"
+            :sub="card.sub"
+          />
+        </div>
+        <div v-if="projectCockpit.data.value.trend.length" class="ft-well compact-stage">
+          <UiColumnChart :items="projectCockpit.data.value.trend" highlight="risk" :height="140" />
+        </div>
+      </UiSectionCard>
     </div>
   </div>
 </template>
@@ -138,6 +174,8 @@ defineExpose({ refresh })
 <style scoped>
 .cockpit-primary { min-height: calc(100dvh - 128px); display: flex; flex-direction: column; gap: 16px; padding-bottom: 16px; }
 .cockpit-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+.project-kpi-card { margin-top: 14px; }
+.project-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
 .red-stages { display: flex; flex-wrap: wrap; gap: 4px; }
 .cockpit-list { overflow-wrap: anywhere; }
 .cockpit-list :deep(.ft-li) { padding: 10px 0; }
@@ -150,7 +188,10 @@ defineExpose({ refresh })
 .source-error { margin-bottom: 8px; color: var(--ft-late-text); }
 .week-summary { margin: 0 0 12px; color: var(--ft-text-2); }
 .compact-stage { height: 180px; }
-@media (max-width: 991px) { .cockpit-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 991px) {
+  .cockpit-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .project-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 575px) {
   .cockpit-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .cockpit-list :deep(.ft-li) { flex-wrap: wrap; }
