@@ -7,7 +7,7 @@ import type { ClientResponse } from '../utils/transport'
 type Row = ClientResponse<'/api/board-tasks', 'GET'>['rows'][number]
 const props = defineProps<{
   kind: BoardDetailKind
-  filters: { q: string; delivery: DeliveryFilter; mine: '0' | '1' }
+  filters: { life?: import('#shared/lifecycle').LifeFilter; q: string; delivery: DeliveryFilter; mine: '0' | '1' }
   mobile?: boolean
 }>()
 const route = useRoute()
@@ -20,7 +20,7 @@ const fixed = computed(() => props.kind === 'UNFINISHED')
 const query = computed(() => {
   const page = Number(param('taskPage'))
   return {
-    q: props.filters.q, mine: props.filters.mine, delivery: props.filters.delivery,
+    ...(props.filters.life ? { life: props.filters.life } : {}), q: props.filters.q, mine: props.filters.mine, delivery: props.filters.delivery,
     kind: props.kind, project: param('taskWo'), dept: param('taskDept'), owner: param('taskOwner'),
     sort: param('taskSort') === 'asc' ? 'asc' : 'desc',
     page: page > 0 && Number.isSafeInteger(page * DIRECTORY_PAGE_SIZE) && Number.isInteger(page) ? page : 1,

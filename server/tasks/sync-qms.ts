@@ -1,3 +1,5 @@
+import { retryLifecycle } from '../services/workorder/lifecycle-sync'
+import { syncConfigured } from '../services/sync/client'
 import { observeTask } from '../observability/task'
 import { logEvent } from '../observability/logger'
 import { runSyncJob } from '../services/sync/job'
@@ -11,7 +13,9 @@ export default defineTask({
   meta: { name: 'sync-qms', description: '增量同步 QMS 数据；返厂匹配；进货检验确认到货；QMS 不合格转异常' },
   async run() {
     return observeTask('sync-qms', async () => {
-      const result = await runSyncJob({ config: qmsSyncConfig(), adminIds: adminIds() })
+      const config = qmsSyncConfig()
+      const result = await runSyncJob({ config, adminIds: adminIds() })
+      if (syncConfigured(config)) await retryLifecycle(qmsWorkOrderApi())
       const incomplete = result.sync?.resources.some(x => x.status !== 'ok') || [result.match, result.incoming, result.nonconforming].some(x => x && 'error' in x)
       logEvent(incomplete ? 'warn' : 'info', 'sync.result', { resultCode: result.skipped ?? (incomplete ? 'partial-failure' : 'completed'), count: result.sync?.resources.reduce((sum, x) => sum + x.rows, 0) ?? 0 })
       return { result }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SYNC_PENDING } from '#shared/lifecycle'
 import type { ClientResponse } from '../utils/transport'
 import {
   CODE_LIMIT,
@@ -168,8 +169,8 @@ async function runCommand(action: ProjectAction, file?: File, okText = '已保�
     const body = { workOrderNumber: r.wo, version: r.version, action: nextAction }
     const parsed = projectBody.safeParse(body)
     if (!parsed.success) throw new Error(parsed.error.issues.map((i) => i.message).join('，'))
-    await clientRequest('/api/projects', { method: 'POST', body })
-    message.success(okText)
+    const result = await clientRequest('/api/projects', { method: 'POST', body })
+    message.success(result.syncPending ? SYNC_PENDING : okText)
     emit('changed')
   } catch (e) {
     message.error(apiError(e))

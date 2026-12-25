@@ -17,6 +17,11 @@ beforeEach(() => {
   loadPlans.mockResolvedValue(new Map())
   returns('workOrderExt.findMany', [])
   returns('workOrderPlan.findMany', [])
+  returns('drawingTask.findMany', [])
+  returns('purchaseLine.findMany', [])
+  returns('part.findMany', [])
+  returns('projectUnit.findMany', [])
+  returns('lifecycleSync.findMany', [])
 })
 
 it('项目计划三页与全量集合相等，交期相同以工单主键排序，汇总不变成当前页', async () => {

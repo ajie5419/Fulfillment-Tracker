@@ -1,3 +1,5 @@
+import { lifecycleIndex, lifeTotals, matchesLife, type LifeRow } from '../workorder/lifecycle'
+import type { LifeFilter } from '../../../shared/lifecycle'
 import { buildBoardCharts, type BoardProjectChartInput } from '../../../shared/board-charts'
 import { DELIVERY_HORIZON_DAYS, type DeliveryFilter } from '../../../shared/board-directory'
 import { addDays, parseDay } from '../../../shared/dates'
@@ -98,6 +100,7 @@ export async function listPlansPage(visibleWorkOrders: string[] | undefined, ctx
 }
 
 export interface BoardFilters {
+  life?: LifeFilter
   q: string
   delivery: DeliveryFilter
   mine: string
@@ -111,7 +114,7 @@ function boardRange(scope: string[] | undefined, ctx: Pick<RoleContext, 'pmOf'>,
   const { q, delivery } = options
   const today = shanghaiDay(now)
   const until = addDays(today, DELIVERY_HORIZON_DAYS)
-  const base = activeScope(scope)
+  const base = options.life ? { isDeleted: false, status: { not: 'CANCELLED' }, workOrderNumber: { in: scope } } : activeScope(scope)
   const where: Prisma.QmsWorkOrderWhereInput = {
     AND: [base,
       ...(project ? [{ workOrderNumber: project }] : []),
@@ -135,9 +138,12 @@ export async function boardCandidates(scope: string[] | undefined, ctx: RoleCont
 }
 
 /** 图表和明细共用可见范围、筛选、预测时点和稳定顺序，明细不能从目录当前页截取。 */
-export async function* boardPlans(scope: string[] | undefined, ctx: Pick<RoleContext, 'pmOf'>, options: BoardFilters, now: Date, project?: string) {
+export async function* boardPlans(scope: string[] | undefined, ctx: Pick<RoleContext, 'pmOf'>, options: BoardFilters, now: Date, project?: string, index?: Map<string, LifeRow>) {
   const { delivery } = options
-  const { where, today, until } = boardRange(scope, ctx, options, now, project)
+  const life = options.life
+  const states = life ? index ?? await lifecycleIndex(scope) : undefined
+  const selected = life && states ? [...states].filter(([,v]) => matchesLife(v, life)).map(([wo]) => wo) : scope
+  const { where, today, until } = boardRange(selected, ctx, options, now, project)
   // Forecasts and chart aggregations depend on the full filtered work-order set; stream in bounded batches.
   for (let skip = 0; ; skip += MAX_PAGE_SIZE) {
     const batch = await prisma.qmsWorkOrder.findMany({
@@ -153,7 +159,8 @@ export async function* boardPlans(scope: string[] | undefined, ctx: Pick<RoleCon
       const wo = w.workOrderNumber
       if (project && wo !== project) continue
       const plan = plans.get(wo)
-      const stats = planMetrics(plan)
+      const stage = states?.get(wo)?.stage
+      const stats = planMetrics(plan, stage === 'ACCEPTED' || stage === 'SHIPPED' || stage === 'VERIFY')
       if ((delivery === 'late' || delivery === 'risk') && !stats.metrics[delivery]) continue
       const deliveryDate = dateFieldDay(w.deliveryDate)
       yield { w, plan, stats, dueSoon: deliveryDate >= today && deliveryDate <= until }
@@ -173,13 +180,17 @@ export async function listBoardDirectory(scope: string[] | undefined, ctx: RoleC
     projectName: string | null
     customerName: string
     dueSoon: boolean
+    lifecycle: LifeRow | undefined
   })[] = []
   let riskCount = 0
   let focus: (Pick<typeof rows[number], 'workOrderNumber' | 'projectName' | 'delayDays' | 'late' | 'review' | 'delayedNodes'> & { page: number }) | null = null
   const chartInputs: BoardProjectChartInput[] = []
-  const available = await prisma.qmsWorkOrder.count({ where: activeScope(scope) })
+  const index = await lifecycleIndex(scope)
+  const totals = lifeTotals(index)
+  const life = options.life ?? 'WORKING'
+  const available = totals.find(v => v.key === life)?.projects ?? 0
 
-  for await (const { w, stats, dueSoon } of boardPlans(scope, ctx, options, now)) {
+  for await (const { w, stats, dueSoon } of boardPlans(scope, ctx, { ...options, life }, now, undefined, index)) {
     const { workOrderNumber, projectName, customerName } = w
     const rowPage = Math.floor(total / pageSize) + 1
     // 全部匹配工单中优先展示预计拖期最长的一单，并列时沿用合同交期顺序。
@@ -192,10 +203,10 @@ export async function listBoardDirectory(scope: string[] | undefined, ctx: RoleC
     }
     chartInputs.push({ workOrderNumber, projectName, page: rowPage, counts: stats.counts })
     if (total >= offset && rows.length < pageSize) {
-      rows.push({ workOrderNumber, projectName, customerName, ...stats.metrics, dueSoon })
+      rows.push({ workOrderNumber, projectName, customerName, ...stats.metrics, dueSoon, lifecycle: index.get(workOrderNumber) })
     }
     total++
   }
 
-  return { rows, page, pageSize, total, available, riskCount, focus, charts: buildBoardCharts(chartInputs) }
+  return { rows, page, pageSize, total, available, totals, riskCount, focus, charts: buildBoardCharts(chartInputs) }
 }

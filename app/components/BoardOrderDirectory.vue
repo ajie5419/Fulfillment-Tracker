@@ -2,23 +2,25 @@
 import type { RouteLocationRaw } from 'vue-router'
 import { BOARD_DETAIL_KINDS, BOARD_TASK_STATUS_TEXT, type BoardDetailKind } from '#shared/board-charts'
 import { DELIVERY_FILTERS, DELIVERY_HORIZON_DAYS, DIRECTORY_PAGE_SIZE, DIRECTORY_SEARCH_LIMIT, type DeliveryFilter } from '#shared/board-directory'
+import { LIFE_FILTERS, LIFE_LABEL, LIFE_DIFFERENCE, type LifeFilter } from '#shared/lifecycle'
 import { PLAN_STATUS_TEXT } from '#shared/plan'
 
 const props = defineProps<{ mobile?: boolean; showRefresh?: boolean }>()
 const emit = defineEmits<{ refresh: [] }>()
 const route = useRoute()
 const router = useRouter()
-const params = computed((previous?: { page: number; pageSize: number; q: string; delivery: DeliveryFilter; mine: '1' | '0' }) => {
+const params = computed((previous?: { life: LifeFilter; page: number; pageSize: number; q: string; delivery: DeliveryFilter; mine: '1' | '0' }) => {
   const query = route.query
   const page = Number(query.p)
   const delivery = DELIVERY_FILTERS.find(value => value === query.delivery) ?? 'all'
   const next = {
+    life: LIFE_FILTERS.find(key => key === query.life) ?? 'WORKING' as const,
     page: Number.isSafeInteger(page * DIRECTORY_PAGE_SIZE) && page > 0 && Number.isInteger(page) ? page : 1,
     pageSize: DIRECTORY_PAGE_SIZE, q: typeof query.q === 'string' ? query.q.slice(0, DIRECTORY_SEARCH_LIMIT).trim() : '',
     delivery, mine: query.mine === '1' ? '1' as const : '0' as const,
   }
   // Selection lives in the same URL. Keep the fetch options stable when only the selected order changes.
-  return previous && previous.page === next.page && previous.q === next.q && previous.mine === next.mine && previous.delivery === next.delivery ? previous : next
+  return previous && previous.life === next.life && previous.page === next.page && previous.q === next.q && previous.mine === next.mine && previous.delivery === next.delivery ? previous : next
 })
 const { data, status, error, refresh } = useApiFetch('/api/board-directory', {
   query: params, key: computed(() => 'board-directory:' + JSON.stringify(params.value)),
@@ -93,6 +95,11 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
 
 <template>
   <div class="board-overview" :class="{ mobile, detail: detailOpen }">
+    <div class="life-tabs" aria-label="可见范围内的项目和合同台数">
+      <UiStatCard v-for="item in data?.totals" :key="item.key" :label="LIFE_LABEL[item.key]"
+        :value="ready ? item.projects : '—'" unit="项" :sub="ready ? '合同 ' + item.units + ' 台' : '—'"
+        clickable :active="params.life === item.key" @click="filter({ life: item.key, delivery: undefined, ...clearDetails })" />
+    </div>
     <div class="filter-bar" aria-label="筛选条件">
       <div class="filter-controls">
         <input
@@ -161,19 +168,24 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
     <div class="directory" :class="{ mobile, detail: detailOpen }">
       <aside aria-label="工单目录">
         <div class="aside-head line">
-          <strong>在执行工单</strong>
+          <strong>{{ LIFE_LABEL[params.life] }} · {{ data?.total ?? '—' }} 项</strong>
         </div>
         <div ref="list" class="orders">
           <p v-if="error" role="alert">目录加载失败 · {{ apiError(error) }} <button @click="refresh()">重试</button></p>
           <p v-else-if="!ready">正在读取工单…</p>
           <button v-for="r in rows" :key="r.workOrderNumber" class="order" :aria-pressed="r.workOrderNumber === selected?.workOrderNumber" @click="select(r.workOrderNumber)">
             <span class="line"><b>{{ r.projectName || r.workOrderNumber }}</b>
-              <small v-if="r.review" class="ft-text-risk">交期待核实</small>
+              <small v-if="r.lifecycle && r.lifecycle.stage !== 'WORKING'">{{ LIFE_LABEL[r.lifecycle.stage] }}</small>
+              <small v-else-if="r.review" class="ft-text-risk">交期待核实</small>
               <small v-else-if="r.late" class="late">预计拖期 {{ r.delayDays }} 天</small>
               <small v-else-if="r.delayedNodes" class="ft-text-risk">节点延误 {{ r.delayedNodes }}</small>
               <small v-else-if="r.dueSoon">即将交付</small>
               <small v-else>{{ r.expectedDelivery ? '预计按期' : PLAN_STATUS_TEXT[r.status] }}</small>
             </span>
+            <small v-if="r.lifecycle">离厂 {{ r.lifecycle.shipped }}/{{ r.lifecycle.quantity }} · 已验收 {{ r.lifecycle.accepted }} 台</small>
+            <small v-if="r.lifecycle?.needsPlan" class="ft-text-risk">已执行，未发布总计划</small>
+            <small v-if="r.lifecycle?.pending" class="ft-text-risk">QMS 状态待同步</small>
+            <small v-else-if="r.lifecycle?.difference" class="ft-text-risk">{{ LIFE_DIFFERENCE[r.lifecycle.difference] }}</small>
             <small>{{ [r.workOrderNumber, r.customerName].filter(Boolean).join(' · ') }}</small>
           </button>
           <p v-if="ready && !rows.length">暂无数据</p>
@@ -198,6 +210,12 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
 </template>
 
 <style scoped>
+.life-tabs { display: grid; grid-template-columns: repeat(auto-fit,minmax(124px,1fr)); gap: 8px; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .life-tabs { display: flex; overflow-x: auto; }
+  .life-tabs > * { flex: 0 0 126px; }
+  .detail .life-tabs { display: none; }
+}
 .board-overview { display: flex; flex-direction: column; gap: 16px; }
 .filter-bar {
   display: flex;

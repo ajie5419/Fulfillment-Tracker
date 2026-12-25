@@ -1,5 +1,9 @@
 # Changelog
 
+## 未发布
+
+- 项目总览默认展示在制工单，增加按项目数和合同台数切换的履约分类与 QMS 差异清单。计划发布和全数离厂后按工单版本同步开工、完工状态。
+
 ## [0.1.1](https://github.com/ajie5419/Fulfillment-Tracker/compare/fulfillment-v0.1.0...fulfillment-v0.1.1) (2026-12-03)
 
 

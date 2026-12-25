@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SYNC_PENDING } from '#shared/lifecycle'
 import type { ClientResponse } from '../../utils/transport'
 import { PROJECT_STATUS, PROJECT_STATUS_TONE, type ProjectAction, projectBody } from '#shared/project-center'
 import { todayDay } from '#shared/dates'
@@ -44,8 +45,8 @@ async function save(row: Row, action: ProjectAction, file?: File) {
     const body = { workOrderNumber: row.wo, version: row.version, action: nextAction }
     const parsed = projectBody.safeParse(body)
     if (!parsed.success) throw new Error(parsed.error.issues.map((i) => i.message).join('，'))
-    await clientRequest('/api/projects', { method: 'POST', body })
-    showSuccessToast('已保存')
+    const result = await clientRequest('/api/projects', { method: 'POST', body })
+    showSuccessToast(result.syncPending ? SYNC_PENDING : '已保存')
     await refresh()
   } catch (e) {
     showFailToast(apiError(e))

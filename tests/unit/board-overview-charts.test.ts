@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import * as Vue from 'vue'
 import * as boardCharts from '../../shared/board-charts'
+import * as lifecycle from '../../shared/lifecycle'
 import * as boardDirectory from '../../shared/board-directory'
 import * as plan from '../../shared/plan'
 import { loadComponent } from '../helpers/vue-component'
@@ -266,6 +267,7 @@ describe('BoardOverviewCharts 与项目总览筛选联动', () => {
           pageSize: 12,
           total: 2,
           available: 2,
+          totals: [{ key: 'WORKING', projects: 2, units: 5 }, { key: 'ALL', projects: 10, units: 14 }],
           focus: { workOrderNumber: 'WO-A', projectName: '甲项目', late: true, delayDays: 3, page: 1 },
           riskCount: 1,
           charts: allCharts,
@@ -277,8 +279,10 @@ describe('BoardOverviewCharts 与项目总览筛选联动', () => {
     const ColumnChart = loadComponent('app/components/ui/ColumnChart.vue', { '#components': { NuxtLink: NuxtLinkStub } })
     const Donut = loadComponent('app/components/ui/Donut.vue', { '#components': { NuxtLink: NuxtLinkStub }, '#shared/board-charts': boardCharts })
     const OverviewCharts = loadComponent('app/components/BoardOverviewCharts.vue', { '#shared/board-charts': boardCharts })
+    const UiStatCard = loadComponent('app/components/ui/StatCard.vue', { '#components': { NuxtLink: NuxtLinkStub } })
     const Directory = loadComponent('app/components/BoardOrderDirectory.vue', {
       '#shared/board-directory': boardDirectory,
+      '#shared/lifecycle': lifecycle,
       '#shared/board-charts': boardCharts,
       '#shared/plan': plan,
     })
@@ -286,6 +290,7 @@ describe('BoardOverviewCharts 与项目总览筛选联动', () => {
     const wrapper = mount(Directory, {
       global: {
         components: {
+          UiStatCard,
           BoardOverviewCharts: OverviewCharts,
           UiColumnChart: ColumnChart,
           UiDonut: Donut,
@@ -304,6 +309,10 @@ describe('BoardOverviewCharts 与项目总览筛选联动', () => {
     expect(wrapper.findAll('.ft-col-chart .label').map((n) => n.text())).toEqual(['甲项目', '乙项目'])
     expect(wrapper.find('.ft-donut .legend').text().replace(/\s+/g, ' ')).toContain('已完成 9 项，占 45%')
 
+    expect(wrapper.get('.life-tabs').text()).toContain('合同 5 台')
+    await wrapper.findAll('.life-tabs [role="button"]').at(1)?.trigger('click')
+    expect(route.query.life).toBe('ALL')
+    await router.replace({ query: {} })
     expect(wrapper.get('.risk-project').text()).toContain('预计拖期 3 天')
     await wrapper.get('.risk-project').trigger('click')
     expect(route.query.wo).toBe('WO-A')

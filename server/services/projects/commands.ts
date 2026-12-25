@@ -1,3 +1,4 @@
+import { queueLifecycle } from '../workorder/lifecycle-sync'
 import { isDeepStrictEqual } from 'node:util'
 import type { Prisma } from '@prisma/client'
 import type { z } from 'zod'
@@ -106,6 +107,7 @@ export async function projectCommand(ctx: RoleContext, { workOrderNumber: wo, ve
   const access = rights(ctx, wo)
   return prisma.$transaction(
     async (tx) => {
+      let syncPending = false
       const order = await tx.qmsWorkOrder.findFirst({ where: { workOrderNumber: wo, isDeleted: false, status: { not: 'CANCELLED' } } })
       if (!order || order.workOrderNumber !== wo) throw new FlowError('工单不可用')
       const { quantity } = order
@@ -167,6 +169,7 @@ export async function projectCommand(ctx: RoleContext, { workOrderNumber: wo, ve
           if (proposal.syncPlan) await syncScheduleToPlan(tx, wo, proposal, actorId)
         } else if (a.approve) {
           await replayPlan(tx, review, actorId)
+          syncPending = review.kind === 'PUBLISH'
         }
         await tx.projectReview.update({
           where: { id: a.id },
@@ -258,6 +261,11 @@ export async function projectCommand(ctx: RoleContext, { workOrderNumber: wo, ve
           )
         }
       }
+      if ((a.type === 'EVENT' || a.type === 'REVOKE_EVENT') && a.event === 'departed') {
+        const count = await tx.projectUnit.count({ where: { ...key, ordinal: { gte: 1, lte: quantity }, departed: { not: null } } })
+        syncPending = quantity > 0 && (a.type === 'EVENT' ? count : count + a.units.length) === quantity
+      }
+      if (syncPending) await queueLifecycle(tx, wo, actorId)
       await recordAudit(tx, {
         actorId,
         action: 'project.' + a.type.toLowerCase(),
@@ -265,7 +273,7 @@ export async function projectCommand(ctx: RoleContext, { workOrderNumber: wo, ve
         entityId: wo,
         metadata: auditMetadata(a, version),
       })
-      return { ok: true }
+      return { ok: true, syncPending }
     },
     { timeout: 30000 },
   )

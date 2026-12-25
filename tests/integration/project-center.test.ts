@@ -54,6 +54,7 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
     await db.projectDeviceRecord.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
     await db.projectReport.deleteMany({ where: { owner: author.userId } })
     await db.projectReview.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
+    await db.lifecycleSync.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
     await db.projectProfile.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
     await db.projectUnit.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
     await db.uploadFile.deleteMany({ where: { id: { in: ['pc-test-file', 'pc-record-file'] } } })
@@ -128,7 +129,9 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
     await plan(author, { type: 'PUBLISH' }, wo)
     expect((await db.workOrderPlan.findUniqueOrThrow({ where: key })).status).toBe('DRAFT')
     await expect(decide(true, { ...author, roles: ['LEADER'] })).rejects.toThrow('自审')
+    expect(await db.lifecycleSync.findUnique({ where: key })).toBeNull()
     await decide()
+    expect(await db.lifecycleSync.findUnique({ where: key })).toMatchObject({ pending: true, actorId: leader.userId })
     const node = await db.planNode.findFirstOrThrow({ where: key })
     expect(node.baselineDate).toEqual(node.planDate)
     const change = { type: 'EDIT' as const, id: node.id, input: { planDate: parseDay('2030-11-05'), reason: 'test' } }
