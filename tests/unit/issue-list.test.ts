@@ -34,6 +34,7 @@ function issue(index: number, fields: Partial<Issue> = {}): Issue {
     title: null, refType: null, refId: null, category: 'OTHER', description: `Issue ${index}`, photos: [],
     reporterId: actor.userId, source: 'MANUAL', responsibleDeptId: null, responsibleUserId: 'other',
     responsibleSupplierId: null, dueDate: null, status: 'OPEN', escalationLevel: 0, sourceKey: null,
+    impactOrders: null, impactUnits: null, delayDays: null, directive: null, directiveBy: null, directiveAt: null,
     createdAt: new Date(+now - index * 1000), updatedAt: now, ...fields,
   }
 }

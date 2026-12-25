@@ -35,6 +35,7 @@ beforeEach(() => {
     category: 'OTHER', description: '测试异常', photos: [], reporterId: 'viewer', source: 'MANUAL',
     responsibleDeptId: 'dept', responsibleUserId: null, responsibleSupplierId: null,
     dueDate: day('2026-10-30'), status: 'OPEN', escalationLevel: 0, sourceKey: null,
+    impactOrders: null, impactUnits: null, delayDays: null, directive: null, directiveBy: null, directiveAt: null,
     createdAt: new Date(+now - 3600_000), updatedAt: now,
   }
   db.qmsWorkOrder.findMany.mockResolvedValue([{ workOrderNumber: 'WO', projectName: '测试', customerName: '客户', status: 'IN_PROGRESS', deliveryDate: day('2026-12-31') }])

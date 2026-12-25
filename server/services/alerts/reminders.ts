@@ -1,5 +1,6 @@
 import { FOLLOW_REMINDER, followLink } from '../../../shared/follow-record'
 import { COORDINATION_REMINDER } from '../../../shared/coordination'
+import { ISSUE_DIRECTIVE_REMINDER } from '../../../shared/issues'
 import { PROJECT_READY_REMINDER, PROJECT_TIMELINESS_REMINDER } from '../../../shared/project-center'
 /** 我的提醒：列表（附跳转地址）、标记已读、新提醒轮询；预警列表与手动转异常。 */
 import type { AlertLevel, AlertRule } from '@prisma/client'
@@ -133,6 +134,8 @@ const mobileOf = (link: string | null) => {
   if (!link) return null
   if (link.startsWith(followLink(''))) return '/m' + link
   if (link.startsWith('/projects')) return '/m' + link
+  if (link.startsWith('/delivery')) return '/m' + link
+  if (link.startsWith('/issues')) return '/m' + link
   if (link.startsWith('/kitting')) return '/m/kitting'
   if (link.startsWith('/releases?id=')) return `/m/release?id=${link.slice('/releases?id='.length)}`
   return null
@@ -140,8 +143,8 @@ const mobileOf = (link: string | null) => {
 
 /** 同步失败提醒（管理员）：点开去设置页的"QMS 同步状态" */
 const SYNC_FAIL_LINK = '/settings?tab=sync'
-/** 跳转地址存在提醒上的种类：发放单通知、总计划通知（R14 节点被退回）、留言 @ 我（10-26）、料单要改（工艺模块 10-27）、项目卡滞督办与齐套/及时性提醒。新增这类提醒只改这里 */
-const LINKED_KINDS = [FOLLOW_REMINDER, COORDINATION_REMINDER, PROJECT_READY_REMINDER, PROJECT_TIMELINESS_REMINDER, 'RELEASE', 'PLAN', 'COMMENT', 'PROCESS']
+/** 跳转地址存在提醒上的种类：发放单通知、总计划通知（R14 节点被退回）、留言 @ 我（10-26）、料单要改（工艺模块 10-27）、项目卡滞督办、异常批示督办与齐套/及时性提醒。新增这类提醒只改这里 */
+const LINKED_KINDS = [FOLLOW_REMINDER, COORDINATION_REMINDER, ISSUE_DIRECTIVE_REMINDER, PROJECT_READY_REMINDER, PROJECT_TIMELINESS_REMINDER, 'RELEASE', 'PLAN', 'COMMENT', 'PROCESS']
 const isLinked = (kind: string | null) => !!kind && LINKED_KINDS.includes(kind)
 /** 预警/待办类提醒、跳转地址存在提醒上的通知 + 已读的同步失败提醒（未读的置顶，不在分组里重复出现） */
 const LISTED = { OR: [{ kind: null }, { kind: { in: LINKED_KINDS } }, { kind: 'SYNC_FAIL', readAt: { not: null } }] }

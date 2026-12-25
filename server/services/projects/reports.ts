@@ -305,7 +305,7 @@ export async function commentReport(ctx: RoleContext, input: z.infer<typeof repo
             kind: COORDINATION_REMINDER,
             level: 'REMIND',
             title: `[报告批示] 领导已审阅批示《${existing.period}》`,
-            link: '/projects?view=reports',
+            link: '/reports',
             dedupeKey: `REPORT:COMMENT:${existing.id}:${Date.now()}`.slice(0, 120),
           },
         ],

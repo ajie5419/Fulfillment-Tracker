@@ -64,6 +64,7 @@ export interface ClientApi {
   '/api/drawings/load': { GET: Endpoint<typeof import('../../server/api/drawings/load.get').default, never, z.input<typeof import('../../server/schemas/drawings').loadQuery>> }
   '/api/issues/:id/accept': { POST: Endpoint<typeof import('../../server/api/issues/[id]/accept.post').default, import('../../server/api/issues/[id]/accept.post').RequestBody, never> }
   '/api/issues/:id/close': { POST: Endpoint<typeof import('../../server/api/issues/[id]/close.post').default, z.input<typeof import('../../server/schemas/issues').optionalNoteBody>, never> }
+  '/api/issues/:id/direct': { POST: Endpoint<typeof import('../../server/api/issues/[id]/direct.post').default, z.input<typeof import('../../server/schemas/issues').noteBody>, never> }
   '/api/issues/:id/note': { POST: Endpoint<typeof import('../../server/api/issues/[id]/note.post').default, z.input<typeof import('../../server/schemas/issues').noteBody>, never> }
   '/api/issues/:id/reassign': { POST: Endpoint<typeof import('../../server/api/issues/[id]/reassign.post').default, import('../../server/api/issues/[id]/reassign.post').RequestBody, never> }
   '/api/issues/:id/reject': { POST: Endpoint<typeof import('../../server/api/issues/[id]/reject.post').default, z.input<typeof import('../../server/schemas/issues').noteBody>, never> }

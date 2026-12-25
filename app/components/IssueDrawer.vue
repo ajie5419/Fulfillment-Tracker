@@ -5,6 +5,14 @@ const emit = defineEmits<{ close: []; changed: [] }>()
 
 const { data: master } = await useMaster()
 const { data: options } = await useIssueOptions()
+const { data: me } = await useMe()
+const canDirect = computed(
+  () =>
+    !!me.value?.isAdmin ||
+    !!me.value?.roles?.includes('LEADER') ||
+    !!me.value?.roles?.includes('PROJECT_DEPT_HEAD') ||
+    !!me.value?.can?.overview,
+)
 
 type Detail = {
   id: string
@@ -33,6 +41,13 @@ type Detail = {
   overdueDays: number
   alertLevel: AlertLevelKey | null
   can: Record<IssueAction, boolean>
+  impactOrders?: string[]
+  impactUnits?: number
+  delayDays?: number
+  directive?: string
+  directiveBy?: string | null
+  directiveByName?: string | null
+  directiveAt?: string | null
   photos: { id: string; url: string }[]
   logs: { id: string; fromStatus: IssueStatusKey | null; toStatus: IssueStatusKey | null; note: string | null; actorName: string; createdAt: string }[]
 }
@@ -49,7 +64,7 @@ const { data: detail, pending, error: detailError, refresh } = await useAsyncDat
 // ───── 操作弹窗 ─────
 const form = reactive({
   open: false,
-  action: 'accept' as IssueAction,
+  action: 'accept' as IssueAction | 'direct',
   note: '',
   responsibleDeptId: undefined as string | undefined,
   responsibleUserId: undefined as string | undefined,
@@ -60,8 +75,9 @@ watch(idRef, () => { form.open = false })
 const saving = ref(false)
 const withAssign = computed(() => form.action === 'accept' || form.action === 'reassign')
 const supplierAllowed = computed(() => detail.value?.category === 'OUTSOURCE_SCHEDULE' || detail.value?.category === 'OUTSOURCE_QUALITY')
+const actionLabel = (act: IssueAction | 'direct') => (act === 'direct' ? '领导批示督办' : ACTION_TEXT[act])
 
-function open(action: IssueAction) {
+function open(action: IssueAction | 'direct') {
   const d = detail.value
   if (!d) return
   Object.assign(form, {
@@ -78,6 +94,22 @@ function open(action: IssueAction) {
 async function submit() {
   const d = detail.value
   if (!d) return
+  if (form.action === 'direct') {
+    if (!form.note.trim()) return message.warning('请填写领导批示督办内容')
+    saving.value = true
+    try {
+      await clientRequest(`/api/issues/${encodeURIComponent(d.id)}/direct`, { method: 'POST', body: { note: form.note.trim() } })
+      message.success('已发送领导批示督办')
+      form.open = false
+      await refresh()
+      emit('changed')
+    } catch (e) {
+      message.error(apiError(e))
+    } finally {
+      saving.value = false
+    }
+    return
+  }
   if (NOTE_REQUIRED.includes(form.action) && !form.note.trim()) return message.warning(form.action === 'resolve' ? '请填写处理结果' : '请填写说明')
   const body: import('../../server/api/issues/[id]/accept.post').RequestBody = { note: form.note.trim() || undefined }
   if (withAssign.value) {
@@ -137,7 +169,17 @@ const stepIndex = computed(() => (detail.value ? FLOW_STEPS.indexOf(detail.value
             <div class="sub-tags">
               <span class="chip">{{ detail.categoryText }}</span>
               <span class="chip">{{ ISSUE_SOURCE_TEXT[detail.source] }}</span>
+              <UiStatusTag v-if="detail.impactUnits" tone="risk">影响 {{ detail.impactUnits }} 台</UiStatusTag>
+              <UiStatusTag v-if="detail.delayDays" tone="late">预计影响交期 {{ detail.delayDays }} 天</UiStatusTag>
             </div>
+          </div>
+
+          <div v-if="detail.directive" class="directive-card">
+            <div class="directive-head">
+              <UiStatusTag tone="late">领导批示督办</UiStatusTag>
+              <span class="muted">{{ detail.directiveByName || '领导' }} · {{ detail.directiveAt ? timeText(detail.directiveAt) : '' }}</span>
+            </div>
+            <p class="directive-text">{{ detail.directive }}</p>
           </div>
 
           <!-- 元数据托盘卡 -->
@@ -157,6 +199,10 @@ const stepIndex = computed(() => (detail.value ? FLOW_STEPS.indexOf(detail.value
                     <NuxtLink :to="detail.partId ? `/parts?wo=${encodeURIComponent(detail.workOrderNumber)}&part=${encodeURIComponent(detail.partId)}` : `/parts?wo=${encodeURIComponent(detail.workOrderNumber)}`">{{ detail.refText }}</NuxtLink>
                     <a-tag v-if="detail.stepStatus" :color="STATUS_COLOR[detail.stepStatus as StepStatusKey]" style="margin-left: 6px">{{ STATUS_TEXT[detail.stepStatus as StepStatusKey] }}</a-tag>
                   </span>
+                </div>
+                <div v-if="detail.impactOrders?.length" class="meta-item span-2">
+                  <span class="meta-k">联动工单</span>
+                  <span class="meta-v impact-wo-list"><WoLink v-for="extraWo in detail.impactOrders" :key="extraWo" :no="extraWo" /></span>
                 </div>
                 <div v-if="detail.responsibleSupplierName" class="meta-item span-2"><span class="meta-k">外协单位</span><span class="meta-v">{{ detail.responsibleSupplierName }}</span></div>
                 <div class="meta-item span-2"><span class="meta-k">上报</span><span class="meta-v">{{ detail.reporterName ?? '系统' }} · {{ timeText(detail.createdAt) }}</span></div>
@@ -182,13 +228,14 @@ const stepIndex = computed(() => (detail.value ? FLOW_STEPS.indexOf(detail.value
                 {{ ACTION_TEXT[a] }}
               </a-button>
             </template>
+            <a-button v-if="canDirect && detail.status !== 'CLOSED'" danger @click="form.open && form.action === 'direct' ? (form.open = false) : open('direct')">领导批示督办</a-button>
             <a-button @click="form.open && form.action === 'note' ? (form.open = false) : open('note')">加备注</a-button>
           </div>
 
           <!-- 抽屉内联处置表单（不弹第二层 Modal） -->
           <div v-if="form.open" class="inline-panel">
             <div class="inline-head">
-              <span>{{ ACTION_TEXT[form.action] }}</span>
+              <span>{{ actionLabel(form.action) }}</span>
               <a-button type="text" size="small" @click="form.open = false">收起</a-button>
             </div>
             <a-form layout="vertical" size="small">
@@ -206,7 +253,7 @@ const stepIndex = computed(() => (detail.value ? FLOW_STEPS.indexOf(detail.value
                   <UiDatePicker v-model:value="form.dueDate" style="width: 100%" />
                 </a-form-item>
               </div>
-              <a-form-item :label="form.action === 'resolve' ? '处理结果' : form.action === 'reject' ? '退回原因' : '说明'" :required="NOTE_REQUIRED.includes(form.action)" style="margin-bottom: 10px">
+              <a-form-item :label="form.action === 'direct' ? '批示要求（将发红灯提醒给责任人）' : form.action === 'resolve' ? '处理结果' : form.action === 'reject' ? '退回原因' : '说明'" :required="form.action === 'direct' || NOTE_REQUIRED.includes(form.action)" style="margin-bottom: 10px">
                 <a-textarea v-model:value="form.note" :rows="3" :maxlength="1000" placeholder="填写处理说明..." />
               </a-form-item>
               <div class="inline-foot">
@@ -277,6 +324,10 @@ const stepIndex = computed(() => (detail.value ? FLOW_STEPS.indexOf(detail.value
 .empty-log { text-align: center; padding: 12px 0; font-size: 12.5px; color: var(--ft-text-3); }
 .muted { color: var(--ft-text-2); font-size: 12px; }
 .note { color: var(--ft-text-2); white-space: pre-wrap; margin-top: 2px; }
+.directive-card { background: var(--ft-late-bg); border: 1px solid var(--ft-border); border-radius: var(--card-radius-inner); padding: 10px 12px; }
+.directive-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.directive-text { margin: 0; font-size: 13px; color: var(--ft-text); white-space: pre-wrap; }
+.impact-wo-list { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 
 @media (max-width: 575px) {
   .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -12,6 +12,16 @@ export const PROJECT_STATUS = {
 } as const
 export type ProjectStatus = keyof typeof PROJECT_STATUS
 
+export const PROJECT_STATUS_TONE: Record<ProjectStatus, 'done' | 'none' | 'late' | 'risk' | 'primary'> = {
+  ACCEPTED: 'done',
+  UNVERIFIED: 'none',
+  LATE: 'late',
+  RISK: 'risk',
+  AWAITING_ACCEPTANCE: 'primary',
+  PARTIAL: 'primary',
+  ACTIVE: 'primary',
+}
+
 export const REVIEW_LABEL = {
   PUBLISH: '总计划发布',
   ADD: '新增节点',

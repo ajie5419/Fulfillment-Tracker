@@ -144,9 +144,9 @@ defineExpose({ refresh })
         class="project-kpi-card"
       >
         <template #extra>
-          <NuxtLink to="/projects">项目中心</NuxtLink>
-          <NuxtLink to="/projects?view=coordination">项目卡滞 ({{ projectCockpit.data.value.openCoordination }})</NuxtLink>
-          <NuxtLink to="/projects?view=reports">周报月报</NuxtLink>
+          <NuxtLink to="/delivery">发货与验收</NuxtLink>
+          <NuxtLink to="/risks">异常管理</NuxtLink>
+          <NuxtLink to="/reports">周报月报</NuxtLink>
         </template>
         <p class="week-summary">
           在手项目 <b>{{ projectCockpit.data.value.activeProjects }}</b> 项 ·

@@ -6,9 +6,10 @@
  */
 import type { UploadFile } from 'ant-design-vue'
 import type { Dayjs } from 'dayjs'
+import { ISSUE_MAX_DELAY_DAYS, ISSUE_MAX_IMPACT_UNITS } from '#shared/issues'
 import { formatUploadLimit } from '#shared/upload-policy'
 
-const props = defineProps<{ open: boolean; workOrderNumber?: string; partId?: string }>()
+const props = defineProps<{ open: boolean; workOrderNumber?: string; partId?: string; initialDescription?: string }>()
 const emit = defineEmits<{ close: []; done: [issue: { id: string; issueNo: string }] }>()
 
 const { data: workOrders } = await useWorkOrders()
@@ -23,6 +24,9 @@ const form = reactive({
   description: '',
   supplierId: undefined as string | undefined,
   dueDate: undefined as string | undefined,
+  impactOrders: [] as string[],
+  impactUnits: undefined as number | undefined,
+  delayDays: undefined as number | undefined,
 })
 const photos = ref<UploadFile[]>([])
 const submitting = ref(false)
@@ -43,9 +47,12 @@ watch(
       workOrderNumber: props.workOrderNumber || undefined,
       partId: props.partId || undefined,
       category: undefined,
-      description: '',
+      description: props.initialDescription || '',
       supplierId: undefined,
       dueDate: undefined,
+      impactOrders: [],
+      impactUnits: undefined,
+      delayDays: undefined,
     })
     photos.value = []
     if (form.workOrderNumber) refreshParts()
@@ -93,6 +100,7 @@ async function submit() {
   if (submitting.value) return
   if (!form.workOrderNumber || !form.category || !form.description.trim()) return message.warning('请选工单、分类，并写一句话描述')
   // 先把这次要提交的内容定下来，上传照片期间表单再变也不影响这一条
+  const extraOrders = form.impactOrders.filter((w) => w && w !== form.workOrderNumber)
   const body = {
     workOrderNumber: form.workOrderNumber,
     partId: form.partId || null,
@@ -100,6 +108,9 @@ async function submit() {
     description: form.description.trim(),
     dueDate: form.dueDate || null,
     responsibleSupplierId: cat.value?.supplier ? form.supplierId || null : null,
+    ...(extraOrders.length ? { impactOrders: extraOrders } : {}),
+    ...(typeof form.impactUnits === 'number' && form.impactUnits > 0 ? { impactUnits: form.impactUnits } : {}),
+    ...(typeof form.delayDays === 'number' && form.delayDays >= 0 ? { delayDays: form.delayDays } : {}),
   }
   const files = photos.value.map((p) => p.originFileObj).filter((f): f is NonNullable<typeof f> => !!f) as File[]
   submitting.value = true
@@ -172,6 +183,25 @@ function close() {
         <a-form-item label="要求解决日（可不填，受理时默认 +3 天）">
           <UiDatePicker v-model:value="form.dueDate" :disabled-date="pastDay" style="width: 100%" />
         </a-form-item>
+        <div class="ft-modal-grid">
+          <a-form-item label="影响台数（可选）">
+            <a-input-number v-model:value="form.impactUnits" :min="1" :max="ISSUE_MAX_IMPACT_UNITS" :precision="0" placeholder="台" style="width: 100%" />
+          </a-form-item>
+          <a-form-item label="预计影响交期（天，可选）">
+            <a-input-number v-model:value="form.delayDays" :min="0" :max="ISSUE_MAX_DELAY_DAYS" :precision="0" placeholder="天" style="width: 100%" />
+          </a-form-item>
+          <a-form-item label="同时影响的其他工单（跨项目卡滞时可选）" class="ft-modal-span2">
+            <a-select
+              v-model:value="form.impactOrders"
+              mode="multiple"
+              show-search
+              option-filter-prop="label"
+              allow-clear
+              placeholder="如同一卡滞影响多个项目，可多选关联工单"
+              :options="workOrderOptions.filter((o) => o.value !== form.workOrderNumber)"
+            />
+          </a-form-item>
+        </div>
         <a-form-item :label="`照片（最多 ${MAX_PHOTOS} 张，每张不超过 ${formatUploadLimit(MAX_PHOTO_BYTES)}）`">
           <a-upload
             :file-list="photos"

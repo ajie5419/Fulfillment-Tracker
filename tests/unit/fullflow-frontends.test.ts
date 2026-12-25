@@ -74,6 +74,7 @@ it.each([null, 'initial'])('issue drawer uses the authenticated request fetch fo
   for (const key of ['ref', 'computed', 'reactive', 'watch'] as const) vi.stubGlobal(key, Vue[key])
   vi.stubGlobal('useMaster', async () => ({ data: Vue.ref({ users: [] }) }))
   vi.stubGlobal('useIssueOptions', async () => ({ data: Vue.ref({}) }))
+  vi.stubGlobal('useMe', async () => ({ data: Vue.ref({ roles: [], can: {} }) }))
   vi.stubGlobal('NOTE_REQUIRED', [])
   const requests: string[] = []
   vi.stubGlobal('apiFetch', () => { throw new Error('unscoped SSR fetch must not be used') })

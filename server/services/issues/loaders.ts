@@ -41,8 +41,9 @@ export async function loadIssueSources(issues: Issue[], actor: Actor) {
     partIds.length ? prisma.part.findMany({ where: { id: { in: partIds } }, select: { id: true, name: true } }) : [],
     prisma.alert.findMany({ where: { activeKey: { in: issues.map((i) => alertKey('W4', 'issue', i.id)) } }, select: { refId: true, level: true } }),
   ])
+  const directiveUsers = issues.flatMap((i) => (i.directiveBy ? [i.directiveBy] : []))
   const names = await loadNames({
-    user: issues.flatMap((i) => [i.responsibleUserId, i.reporterId]),
+    user: [...issues.flatMap((i) => [i.responsibleUserId, i.reporterId]), ...directiveUsers],
     supplier: issues.map((i) => i.responsibleSupplierId),
     process: steps.map((s) => s.processId),
   })

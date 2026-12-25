@@ -17,6 +17,7 @@ import { BOARD_GROUP_TEXT, NODE_STATE_COLOR, NODE_STATE_TEXT, type NodeState, bo
 import { deliveryBar, ganttRange, monthTicks, nodeBars, pct } from '#shared/gantt'
 
 type WorkOrderDetail = ClientResponse<'/api/work-orders/:no/detail', 'GET'>
+type ProjectBoard = ClientResponse<'/api/projects', 'GET'>
 
 // 旧地址 ?tab=plan（总计划页签）跳到项目计划页，节点定位不丢
 definePageMeta({
@@ -32,6 +33,9 @@ const no = computed(() => String(route.params.no ?? ''))
 const { data, error, pending, refresh } = await useApiFetch<WorkOrderDetail>(() => `/api/work-orders/${encodeURIComponent(no.value)}/detail`, {
   key: computed(() => `wo-detail:${no.value}`),
 })
+const { data: projectBoard, refresh: refreshProjectBoard } = await useApiFetch<ProjectBoard>('/api/projects', { key: 'wo-project-board' })
+const projectRow = computed(() => projectBoard.value?.rows.find((r) => r.wo === no.value) ?? null)
+const unitDrawerOpen = ref(false)
 const d = computed(() => data.value)
 
 // ───── 总计划在"项目计划"页 ─────
@@ -224,7 +228,8 @@ function confirmCancel() {
             </template>
           </a-dropdown>
         </template>
-        <UiRefreshButton @click="refresh()" />
+        <a-button v-if="projectRow" size="small" @click="unitDrawerOpen = true">设备交付与重点档案</a-button>
+        <UiRefreshButton @click="() => { refresh(); refreshProjectBoard() }" />
         <NuxtLink :to="planLink()">项目计划 ›</NuxtLink>
       </div>
     </div>
@@ -259,6 +264,15 @@ function confirmCancel() {
                 <span>预计交期 <b :class="{ 'ft-text-late': isDeliveryLate(d.delayDays) }">{{ d.dateConflicts.length ? '待核实' : d.plan && !d.published ? '发布后计算' : d.expectedDelivery ?? '—' }}</b></span>
                 <span v-if="d.delayDays != null && !isDeliveryLate(d.delayDays)"><b class="ft-text-done">{{ d.delayDays < 0 ? `预计提前 ${-d.delayDays} 天` : '预计按期' }}</b></span>
                 <span v-if="d.stuck">卡在 <b class="ft-text-late">{{ d.stuck.name }}（{{ d.stuck.deptText }}）</b></span>
+              </div>
+              <div v-if="projectRow" class="delivery-strip">
+                <span>组装 <b>{{ projectRow.assembled }}/{{ projectRow.quantity }}</b></span>
+                <span>离厂 <b>{{ projectRow.shipped }}/{{ projectRow.quantity }}</b></span>
+                <span>验收 <b>{{ projectRow.accepted }}/{{ projectRow.quantity }}</b></span>
+                <span v-if="projectRow.contract">合同号 <b>{{ projectRow.contract }}</b></span>
+                <UiStatusTag v-if="projectRow.focus" tone="risk">{{ projectRow.focusLevelLabel || '重点' }} · {{ projectRow.focus }}</UiStatusTag>
+                <span v-if="projectRow.historyCount > 0" class="ft-muted">历史佐证 {{ projectRow.historyCount }} 条</span>
+                <a-button type="link" size="small" style="padding: 0; height: auto" @click="unitDrawerOpen = true">管理单台设备与档案 ›</a-button>
               </div>
               <PlanDateConflicts :key="no" :conflicts="d.dateConflicts" :published="d.published" class="conflicts">
                 <template #node="{ id, label }">
@@ -426,6 +440,14 @@ function confirmCancel() {
       </template>
     </a-spin>
     <WorkOrderEditModal v-if="canManage && d" :open="editOpen" :work-order="d.workOrder" @close="editOpen = false" @done="onEdited" />
+    <DeliveryUnitDrawer
+      :open="unitDrawerOpen"
+      :row="projectRow"
+      :can-plan="!!projectBoard?.canPlan"
+      :today="projectBoard?.today ?? d?.today ?? ''"
+      @close="unitDrawerOpen = false"
+      @changed="() => { refresh(); refreshProjectBoard() }"
+    />
   </div>
 </template>
 
@@ -452,6 +474,8 @@ function confirmCancel() {
 .dates b { color: var(--ft-text); font-weight: 600; }
 .dates b.ft-text-late { color: var(--ft-late); }
 .dates b.ft-text-done { color: var(--ft-done); }
+.delivery-strip { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 12.5px; color: var(--ft-text-2); font-variant-numeric: tabular-nums; }
+.delivery-strip b { color: var(--ft-text); font-weight: 600; }
 .conflicts { margin-top: 10px; }
 .dbar { flex: 1 1 420px; max-width: 600px; min-width: 0; }
 .dbar-labels { display: flex; justify-content: space-between; font-size: 12px; color: var(--ft-text-2); gap: 8px; }

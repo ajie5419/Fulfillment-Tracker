@@ -53,6 +53,19 @@ export function projectIssues(issues: Issue[], { ctx, thresholds, offDays, depts
       /** 当前 W4 预警级别（扫描任务写入的） */
       alertLevel: w4.get(i.id) ?? null,
       can: issuePermissions(i, ctx),
+      ...(Array.isArray(i.impactOrders) && i.impactOrders.length
+        ? { impactOrders: i.impactOrders.filter((x): x is string => typeof x === 'string') }
+        : {}),
+      ...(typeof i.impactUnits === 'number' ? { impactUnits: i.impactUnits } : {}),
+      ...(typeof i.delayDays === 'number' ? { delayDays: i.delayDays } : {}),
+      ...(i.directive
+        ? {
+            directive: i.directive,
+            directiveBy: i.directiveBy,
+            directiveByName: i.directiveBy ? (names.user.get(i.directiveBy) ?? i.directiveBy) : null,
+            directiveAt: i.directiveAt,
+          }
+        : {}),
     }
   })
 }

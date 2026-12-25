@@ -3,11 +3,11 @@ import type { ClientResponse } from '../utils/transport'
 import {
   DEFAULT_CAPACITY,
   PROJECT_STATUS,
+  PROJECT_STATUS_TONE,
   TEXT_LIMIT,
   projectBody,
   rollingMonths,
   type ProjectAction,
-  type ProjectStatus,
 } from '#shared/project-center'
 import { projectWorkbook } from '../utils/projectWorkbook'
 import { todayDay } from '#shared/dates'
@@ -20,15 +20,7 @@ const { data, pending, error, refresh } = await useApiFetch<Board>('/api/project
 const route = useRoute()
 const router = useRouter()
 
-const statusTone = {
-  ACCEPTED: 'done',
-  UNVERIFIED: 'none',
-  LATE: 'late',
-  RISK: 'risk',
-  AWAITING_ACCEPTANCE: 'primary',
-  PARTIAL: 'primary',
-  ACTIVE: 'primary',
-} as const satisfies Record<ProjectStatus, string>
+const statusTone = PROJECT_STATUS_TONE
 
 const tabs = {
   ledger: '履约台账',
