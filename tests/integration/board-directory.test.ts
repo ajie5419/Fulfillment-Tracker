@@ -17,6 +17,7 @@ describe.skipIf(!url)('项目总览目录', () => {
   let directory: typeof import('../../server/services/plan/list').listBoardDirectory
   const where = { workOrderNumber: { in: nos } }
   async function clean() {
+    await db.projectUnit.deleteMany({ where })
     await db.planNode.deleteMany({ where })
     await db.workOrderPlan.deleteMany({ where })
     await db.qmsWorkOrder.deleteMany({ where })
@@ -30,6 +31,8 @@ describe.skipIf(!url)('项目总览目录', () => {
       workOrderNumber, customerName: i >= 100 ? '目标客户' : '普通客户', projectName: '目录验证 ' + i,
       quantity: 1, deliveryDate: new Date(i === 109 ? '2040-05-15' : '2040-05-16'), status: i === 110 ? 'COMPLETED' : 'IN_PROGRESS', isDeleted: i === 111, updatedAt: now,
     })) })
+    // Provide execution evidence for pagination independently of QMS status.
+    await db.projectUnit.createMany({ data: nos.map(workOrderNumber => ({ workOrderNumber, ordinal: 1, assembled: '2040-04-29' })) })
     for (const i of [0, 107, 108]) {
       const workOrderNumber = nos[i]!
       await db.workOrderPlan.create({ data: { workOrderNumber, status: i === 0 ? 'DRAFT' : 'PUBLISHED' } })
