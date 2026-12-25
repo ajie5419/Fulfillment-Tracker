@@ -23,6 +23,7 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
   const leader: RoleContext = { ...author, userId: 'pc-leader', roles: ['LEADER'], businessDept: null }
   const day = todayDay()
   async function cleanup() {
+    await db.auditLog.deleteMany({ where: { entityType: 'ProjectProfile', entityId: wo } })
     await db.projectReport.deleteMany({ where: { owner: author.userId } })
     await db.projectReview.deleteMany({ where: key })
     await db.projectProfile.deleteMany({ where: key })
@@ -126,6 +127,17 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
     await expect(act(departure, leader)).rejects.toThrow('权限')
     await expect(act({ ...departure, units: [1, 2] })).rejects.toThrow('出厂编号')
     await act(departure)
+    await act({ ...departure, event: 'siteNote', note: 'private site note' })
+    await act({ type: 'PROFILE', contract: null, sales: '', focus: 'private focus', nextAction: 'private action' })
+    const audits = await db.auditLog.findMany({ where: { entityType: 'ProjectProfile', entityId: wo } })
+    const metadata = (action: string) => audits.filter((r) => r.action === action).map((r) => r.metadata)
+    expect(metadata('project.profile')).toEqual([{ version: expect.any(Number) }])
+    expect(metadata('project.event')).toContainEqual({ version: expect.any(Number), units: [1], event: 'siteNote' })
+    expect(metadata('project.review')).toContainEqual({
+      version: expect.any(Number), reviewId: expect.any(String), fromState: 'PENDING', toState: 'RETURNED',
+    })
+    expect((await db.projectProfile.findUniqueOrThrow({ where: key })).nextAction).toBe('private action')
+    expect((await db.projectUnit.findFirstOrThrow({ where: { ...key, ordinal: 1 } })).siteNote).toContain('private site note')
     await expect(act(departure)).rejects.toThrow('已登记')
     await act(receipt)
     const { ledger } = await import('../../server/services/projects/ledger')

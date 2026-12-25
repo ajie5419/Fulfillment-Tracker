@@ -10,6 +10,22 @@ import { todayDay } from '../../../shared/dates'
 import { eventError, projectAction, type projectBody, type Schedule } from '../../../shared/project-center'
 
 type Tx = Prisma.TransactionClient
+/** Keep free text in business records even when new fields are added to an action. */
+function auditMetadata(a: z.infer<typeof projectAction>, version: number): Prisma.InputJsonObject {
+  switch (a.type) {
+    case 'PROFILE':
+      return { version }
+    case 'SERIAL':
+      return { version, ordinal: a.ordinal }
+    case 'SCHEDULE':
+      return { version, units: a.units, toState: 'PENDING' }
+    case 'REVIEW':
+      return { version, reviewId: a.id, fromState: 'PENDING', toState: a.approve ? 'APPROVED' : 'RETURNED' }
+    case 'EVENT':
+      return { version, units: a.units, event: a.event }
+  }
+}
+
 export function rights(ctx: RoleContext, wo: string) {
   const manage = planner(ctx) || ctx.pmOf.has(wo)
   const production = ctx.isAdmin || inDept(ctx, 'PRODUCTION')
@@ -130,7 +146,7 @@ export async function projectCommand(ctx: RoleContext, { workOrderNumber: wo, ve
         action: 'project.' + a.type.toLowerCase(),
         entityType: 'ProjectProfile',
         entityId: wo,
-        metadata: { version, change: json(a) },
+        metadata: auditMetadata(a, version),
       })
       return { ok: true }
     },
