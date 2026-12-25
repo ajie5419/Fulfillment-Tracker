@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ClientResponse } from '../utils/transport'
-import { DEFAULT_CAPACITY, rollingMonths, projectBody, TEXT_LIMIT, type ProjectAction } from '#shared/project-center'
+import { PROJECT_STATUS, type ProjectStatus, DEFAULT_CAPACITY, rollingMonths, projectBody, TEXT_LIMIT, type ProjectAction } from '#shared/project-center'
 import { projectWorkbook } from '../utils/projectWorkbook'
 import { todayDay } from '#shared/dates'
 defineProps<{ mobile?: boolean }>()
@@ -9,6 +9,10 @@ type Row = Board['rows'][number]
 const { data, pending, error, refresh } = await useApiFetch<Board>('/api/projects')
 const route = useRoute(),
   router = useRouter()
+const statusTone = {
+  ACCEPTED: 'done', UNVERIFIED: 'none', LATE: 'late', RISK: 'risk',
+  AWAITING_ACCEPTANCE: 'primary', PARTIAL: 'primary', ACTIVE: 'primary',
+} as const satisfies Record<ProjectStatus, string>
 const tabs = {
   ledger: '履约台账',
   schedule: '综合排产',
@@ -165,7 +169,7 @@ function decide(r: Board['reviews'][number], approve: boolean) {
           <input v-model.trim="search" type="search" :placeholder="tab === 'review' ? '查工单号' : '工单、客户、设备、负责人'" />
           <select v-if="tab !== 'review'" v-model="filter">
             <option value="">全部状态</option>
-            <option v-for="s in new Set(rows.map((r) => r.status))" :key="s">{{ s }}</option>
+            <option v-for="s in new Set(rows.map((r) => r.status))" :key="s" :value="s">{{ PROJECT_STATUS[s] }}</option>
           </select>
           <input v-if="tab === 'schedule' || tab === 'delivery'" v-model="month" type="month" />
           <button v-if="!mobile && tab !== 'review'" type="button" :disabled="busy" @click="download">导出全部可见台账</button>
@@ -173,8 +177,9 @@ function decide(r: Board['reviews'][number], approve: boolean) {
         </form>
         <UiSectionCard v-if="tab === 'review'" title="计划审批与版本记录" sub="待审批版本不影响执行。批准总计划后自动下发部门待办。">
           <p v-if="!reviews.length">暂无审批记录</p>
-          <article v-for="r in reviews" :key="r.id">
-            <strong>{{ r.wo }} · {{ r.label }} · {{ r.state }}</strong>
+          <UiListItem v-for="r in reviews" :key="r.id">
+            <template #title>{{ r.wo }} · {{ r.label }} <UiStatusTag :tone="r.pending ? 'risk' : 'none'">{{ r.state }}</UiStatusTag></template>
+            <template #desc>
             <p>{{ r.author }} 提交于 {{ new Date(r.submitted).toLocaleString() }}　{{ r.approver }} {{ r.comment }}</p>
             <p>{{ r.detail }}</p>
             <NuxtLink :to="{ path: mobile ? '/m/plan' : '/plan', query: { wo: r.wo } }">核对总计划</NuxtLink>
@@ -187,7 +192,7 @@ function decide(r: Board['reviews'][number], approve: boolean) {
                 退回</button
               ><button type="button" :disabled="busy" @click="decide(r, true)">批准并执行</button>
             </form>
-          </article></UiSectionCard
+          </template></UiListItem></UiSectionCard
         >
         <template v-else>
           <UiSectionCard
@@ -236,12 +241,14 @@ function decide(r: Board['reviews'][number], approve: boolean) {
             :sub="tab === 'delivery' ? '按所选月份汇总计划与实际台数，未登记不代表未发生' : '选择工单查看设备、维护档案和登记进度'"
           >
             <p v-if="!visible.length">当前范围暂无记录</p>
-            <article v-for="r in list" :key="r.wo">
-              <div class="line">
-                <button @click="navigate(tab, r.wo)">{{ r.wo }}</button><strong>{{ r.name }} · {{ r.quantity }} 台</strong
-                ><span>{{ r.customer }}　{{ r.manager || '未指定负责人' }}</span
-                ><b :class="{ warning: r.delayed || r.risk }">{{ r.status }}</b>
-              </div>
+            <UiListItem v-for="r in list" :key="r.wo" :tone="statusTone[r.status]">
+              <template #title>
+                <button @click="navigate(tab, r.wo)">{{ r.wo }}</button>
+                <strong>{{ r.name }} · {{ r.quantity }} 台</strong>
+                <UiStatusTag :tone="statusTone[r.status]">{{ PROJECT_STATUS[r.status] }}</UiStatusTag>
+              </template>
+              <template #desc>{{ r.customer }}　{{ r.manager || '未指定负责人' }}</template>
+              <template #meta>
               <p v-if="r.missing?.length && tab !== 'missing'" class="warning">{{ r.missing.length }} 条记录到期待核实</p>
               <p v-if="r.focus">重点 · {{ r.focus }}　{{ r.nextAction }}</p>
               <template v-if="tab === 'missing'"
@@ -273,7 +280,7 @@ function decide(r: Board['reviews'][number], approve: boolean) {
                   {{ r.quantity }}　卡滞 {{ r.blockers.length }}
                 </p></template
               >
-            </article>
+            </template></UiListItem>
             <div v-if="visible.length > size">
               <button :disabled="page === 1" @click="page--">上页</button> {{ page }} / {{ Math.ceil(visible.length / size) }}
               <button :disabled="page * size >= visible.length" @click="page++">下页</button>
@@ -311,21 +318,16 @@ function decide(r: Board['reviews'][number], approve: boolean) {
 }
 .project-center nav,
 .project-center form,
-.project-center .line,
 .project-center .device {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
 }
-.project-center article,
 .project-center .device,
 .project-center details {
   border-bottom: 1px solid var(--ft-border);
   padding: 12px 0;
-}
-.project-center .line b {
-  margin-left: auto;
 }
 .project-center .device {
   justify-content: space-between;

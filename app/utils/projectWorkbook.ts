@@ -1,5 +1,5 @@
 import type { ClientResponse } from './transport'
-import { DEFAULT_CAPACITY, rollingMonths } from '#shared/project-center'
+import { PROJECT_STATUS, DEFAULT_CAPACITY, rollingMonths } from '#shared/project-center'
 
 type Board = ClientResponse<'/api/projects', 'GET'>
 /** Use only the scoped API response. Plain cell values prevent user input becoming formulas. */
@@ -65,7 +65,7 @@ export async function projectWorkbook(data: Board, month: string) {
       r.effective,
       r.due,
       r.expected,
-      r.status,
+      PROJECT_STATUS[r.status],
       r.design,
       r.purchase,
       r.production,

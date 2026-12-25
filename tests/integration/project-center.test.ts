@@ -85,6 +85,13 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
       planDate: change.input.planDate,
       baselineDate: node.planDate,
     })
+    const { ledger } = await import('../../server/services/projects/ledger')
+    expect((await ledger(author, [wo])).rows[0]?.status).toBe('ACTIVE')
+    await plan(author, { type: 'ADD', input: { name: 'Test', dept: 'PRODUCTION', startDate: parseDay('2030-11-03'), planDate: parseDay('2030-11-09'), reason: 'overlap' } }, wo)
+    await decide()
+    const conflict = (await ledger(author, [wo])).rows[0]
+    expect(conflict).toMatchObject({ status: 'RISK', risk: true, expected: null, missing: [], blockers: [] })
+    await db.planNode.deleteMany({where:{...key,name:'Test'}})
   })
   it('restricts compilation and approval to named signers even for other leaders', async () => {
     const signers = { plannerId: 'pc-assigned', leaderId: 'pc-boss' }
@@ -128,6 +135,7 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
     const ExcelJS = (await import('exceljs')).default
     const book = new ExcelJS.Workbook()
     await book.xlsx.load(await projectWorkbook(JSON.parse(JSON.stringify(data)), day.slice(0, 7)))
+    expect(book.getWorksheet('履约台账')?.getCell('J2').value).toBe('部分发货')
     expect(book.getWorksheet('组装排产')?.getCell('D3').value).toBe(2)
     expect(book.getWorksheet('发货验收')?.getCell('K2').value).toBe(day)
     const { reports } = await import('../../server/services/projects/reports')

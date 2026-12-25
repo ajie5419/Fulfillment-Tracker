@@ -1,3 +1,5 @@
+import { planMetrics } from '../plan/metrics'
+import type { ProjectStatus } from '../../../shared/project-center'
 import { prisma } from '../../utils/prisma'
 import { dateFieldDay, todayDay } from '../../../shared/dates'
 import { type RoleContext } from '../auth/permissions'
@@ -99,7 +101,11 @@ export async function ledger(ctx: RoleContext, visible?: string[]) {
       ),
       ...(unverified ? ['工单已完工，请核实历史离厂与验收资料'] : []),
     ]
-    const risk = !!(missing.length || blockers.length || forecast?.delayedNodes || (forecast?.deliveryDelayDays ?? 0) > 0)
+    const { metrics } = planMetrics(plan, o.status === 'COMPLETED')
+    const risk = !!(missing.length || blockers.length || metrics.risk)
+    const status: ProjectStatus = complete ? 'ACCEPTED' : unverified ? 'UNVERIFIED' : delayed ? 'LATE' :
+      risk ? 'RISK' : shipped && shipped === o.quantity ? 'AWAITING_ACCEPTANCE' :
+      shipped ? 'PARTIAL' : plan ? 'ACTIVE' : 'UNVERIFIED'
     const nodes =
       plan?.nodes.map((n) => {
         const fact = forecast?.nodes.find((f) => f.id === n.id)
@@ -144,24 +150,10 @@ export async function ledger(ctx: RoleContext, visible?: string[]) {
       missing,
       blockers,
       nodes,
-      expected: forecast?.expectedDelivery,
+      expected: metrics.expectedDelivery,
       delayed,
       risk,
-      status: complete
-        ? '已验收'
-        : unverified
-          ? '待核实'
-          : delayed
-            ? '交付延期'
-            : risk
-              ? '需协调'
-              : shipped === o.quantity && shipped
-                ? '待验收'
-                : shipped
-                  ? '部分发货'
-                  : plan
-                    ? '执行中'
-                    : '待核实',
+      status,
     }
   })
   return {

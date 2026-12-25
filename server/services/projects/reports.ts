@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { calendarDay, reportRange, TEXT_LIMIT } from '../../../shared/project-center'
+import { PROJECT_STATUS, calendarDay, reportRange, TEXT_LIMIT } from '../../../shared/project-center'
 import { addDays } from '../../../shared/dates'
 import { prisma } from '../../utils/prisma'
 import { ledger } from './ledger'
@@ -60,7 +60,7 @@ export function renderReport(data: Awaited<ReturnType<typeof ledger>>, query: Qu
       (r) =>
         title(r) +
         ' · ' +
-        r.status +
+        PROJECT_STATUS[r.status] +
         ' · 合同 ' +
         r.due +
         ' · 预计 ' +

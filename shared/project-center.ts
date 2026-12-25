@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { addDays, parseDay } from './dates'
 
+export const PROJECT_STATUS = {
+  ACCEPTED: '已验收', UNVERIFIED: '待核实', LATE: '交付延期', RISK: '需协调',
+  AWAITING_ACCEPTANCE: '待验收', PARTIAL: '部分发货', ACTIVE: '执行中',
+} as const
+export type ProjectStatus = keyof typeof PROJECT_STATUS
+
 export const REVIEW_LABEL = {
   PUBLISH: '总计划发布',
   ADD: '新增节点',
