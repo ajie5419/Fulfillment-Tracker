@@ -57,6 +57,22 @@ model WorkOrderLocalSave {
 
 // ───────────── QMS 只读副本 ─────────────
 
+model LifecycleSync {
+  workOrderNumber String @id @db.VarChar(64)
+  actorId String @db.VarChar(64)
+  revision Int @default(1)
+  pending Boolean @default(true)
+  autoCompletedVersion Int?
+  completionAttemptVersion Int?
+  completionAttemptQuantity Int?
+  completionAttemptActor String? @db.VarChar(64)
+  nextAttempt DateTime @default(now())
+  leaseUntil DateTime?
+  updatedAt DateTime @updatedAt
+  @@index([pending, nextAttempt])
+  @@map("lifecycle_sync")
+}
+
 model QmsWorkOrder {
   workOrderNumber String   @id @db.VarChar(64)
   customerName    String

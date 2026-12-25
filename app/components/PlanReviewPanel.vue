@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SYNC_PENDING } from '#shared/lifecycle'
 import type { ClientResponse } from '../utils/transport'
 import { TEXT_LIMIT } from '#shared/project-center'
 
@@ -39,7 +40,7 @@ async function decide(item: ReviewItem, approve: boolean) {
   if (!row) return message.error('工单记录不可用，请刷新')
   busy.value = true
   try {
-    await clientRequest('/api/projects', {
+    const result = await clientRequest('/api/projects', {
       method: 'POST',
       body: {
         workOrderNumber: row.wo,
@@ -47,7 +48,7 @@ async function decide(item: ReviewItem, approve: boolean) {
         action: { type: 'REVIEW', id: item.id, approve, comment },
       },
     })
-    message.success(approve ? '已批准并正式执行' : '已退回给编制人修改')
+    message.success(result.syncPending ? SYNC_PENDING : approve ? '已批准并正式执行' : '已退回给编制人修改')
     comments[item.id] = ''
     await refresh()
   } catch (e) {

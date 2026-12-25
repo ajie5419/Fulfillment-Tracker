@@ -1,3 +1,4 @@
+import { LIFE_FILTERS } from './lifecycle'
 import { WEEKLY_SECTIONS } from './board-weekly'
 import { FOLLOW_KINDS, FOLLOW_SORTS } from './board-follow'
 import { z } from 'zod'
@@ -14,10 +15,11 @@ const directoryQuery = z.object({
   mine: z.enum(['0', '1']).default('0'),
 })
 
-export const boardDirectoryQuery = directoryQuery.superRefine(safePageOffset)
+export const boardDirectoryQuery = directoryQuery.extend({ life: z.enum(LIFE_FILTERS).default('WORKING') }).superRefine(safePageOffset)
 
 const identifier = z.string().min(1).max(DIRECTORY_SEARCH_LIMIT)
 export const boardDetailQuery = directoryQuery.extend({
+  life: z.enum(LIFE_FILTERS).optional(),
   kind: z.enum(BOARD_DETAIL_KINDS),
   project: identifier.optional(),
   dept: identifier.refine(isBusinessDeptCode).optional(),
