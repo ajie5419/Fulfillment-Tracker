@@ -20,7 +20,7 @@ beforeEach(() => {
   returns('drawingTask.findMany', [])
   returns('purchaseLine.findMany', [])
   returns('part.findMany', [])
-  returns('projectUnit.findMany', [])
+  returns('projectUnit.findMany', [{ workOrderNumber: 'WO', ordinal: 1, assembled: '2026-11-01' }])
   returns('lifecycleSync.findMany', [])
 })
 
@@ -58,7 +58,7 @@ it.each([
   ]
   const forecast = forecastPlan(nodes, '2026-12-01', today, new Set(), published)
   loadPlans.mockResolvedValue(new Map([['WO', { status: published ? 'PUBLISHED' : 'DRAFT', nodes, forecast }]]))
-  returns('qmsWorkOrder.findMany', [{ workOrderNumber: 'WO', deliveryDate: new Date('2026-12-01'), status: 'IN_PROGRESS' }])
+  returns('qmsWorkOrder.findMany', [{ workOrderNumber: 'WO', quantity: 1, deliveryDate: new Date('2026-12-01'), status: 'IN_PROGRESS' }])
   returns('qmsWorkOrder.count', 1)
 
   const all = await listPlans(undefined, ctx, now)
@@ -113,9 +113,10 @@ it('预计拖期只看合同交期，计划风险还包括节点延误和日期�
     closed: [{ ...base, id: 'ship', planDay: '2026-12-03' }],
   }
   const stored = Object.keys(samples).map(workOrderNumber => ({
-    workOrderNumber, deliveryDate: new Date('2026-12-01'), isDeleted: false,
+    workOrderNumber, quantity: 1, deliveryDate: new Date('2026-12-01'), isDeleted: false,
     status: workOrderNumber === 'closed' ? 'COMPLETED' : 'IN_PROGRESS',
   }))
+  returns('projectUnit.findMany', stored.map(({ workOrderNumber }) => ({ workOrderNumber, ordinal: 1, assembled: '2026-11-01' })))
   method('qmsWorkOrder.findMany').mockImplementation(async q => queryRows(stored, q))
   method('qmsWorkOrder.count').mockImplementation(async ({ where }) => stored.filter(r => matchesRow(r, where)).length)
   loadPlans.mockResolvedValue(new Map(Object.entries(samples).map(([wo, nodes]) => [wo, {

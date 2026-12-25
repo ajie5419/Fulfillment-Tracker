@@ -21,7 +21,8 @@ export interface Facts {
 }
 export function classify(f: Facts) {
   const full = f.quantity > 0 && f.shipped === f.quantity
-  const started = f.published || f.status === 'IN_PROGRESS' || f.executed || f.shipped > 0
+  // QMS may already mark legacy orders in progress before fulfillment work begins.
+  const started = f.published || f.executed || f.shipped > 0
   const stage: Lifecycle = full ? f.accepted === f.quantity ? 'ACCEPTED' : 'SHIPPED'
     : f.status === 'COMPLETED' ? 'VERIFY' : started ? 'WORKING' : 'WAITING'
   const difference: keyof typeof LIFE_DIFFERENCE | null = full && f.status !== 'COMPLETED' ? 'FINISH'

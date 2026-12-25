@@ -249,7 +249,8 @@ small, .orders p, .workspace > p { color: var(--ft-text-3); }
 label, small { font-size: 12px; }
 .orders { flex: 1; min-height: 0; overflow: auto; }
 .orders p, .workspace > p { padding: 12px; }
-.order { width: 100%; text-align: left; border: 0; border-top: 1px solid var(--ft-border); border-radius: 0; padding: 10px 14px; }
+.order { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--ft-border); border-radius: 0; padding: 10px 14px; }
+.order > small { overflow-wrap: anywhere; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .order:hover { background: var(--ft-fill); }
 .order[aria-pressed=true] { background: var(--ft-primary-bg); box-shadow: inset 3px 0 var(--ft-primary); }
 .order b { overflow-wrap: anywhere; }
