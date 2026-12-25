@@ -86,4 +86,51 @@ describe.skipIf(!dbUrl)('Fulfillment lifecycle', () => {
     expect(remote).toMatchObject({ version: 10, status: 'COMPLETED' })
     expect((await lifecycleIndex([wo])).get(wo)?.stage).toBe('VERIFY')
   })
+  it.each(['lost', 'synced', 'reversed', 'edited', 'conflict'] as const)('reconciles completion: %s', async scenario => {
+    const { sendLifecycle, queueLifecycle } = await import('../../server/services/workorder/lifecycle-sync')
+    const { QmsRejected } = await import('../../server/services/sync/write-client')
+    const id = { workOrderNumber: 'RECOVER-' + scenario }
+    const no = id.workOrderNumber
+    const cleanup = async () => {
+      await db.lifecycleSync.deleteMany({ where: id })
+      await db.projectUnit.deleteMany({ where: id })
+      await db.qmsWorkOrder.deleteMany({ where: id })
+    }
+    await cleanup()
+    try {
+      let remote = await db.qmsWorkOrder.create({ data: { ...id, customerName: 'Test', status: 'IN_PROGRESS',
+        quantity: 1, version: 3, deliveryDate: new Date(), updatedAt: new Date() } })
+      await db.projectUnit.create({ data: { ...id, ordinal: 1, departed: todayDay() } })
+      await db.$transaction(tx => queueLifecycle(tx, no, ctx.userId))
+      const api = {
+        findWorkOrder: async () => remote,
+        updateWorkOrder: vi.fn(async (_wo: string, input: UpdateWorkOrderBody) => {
+          if (input.status === 'COMPLETED') {
+            remote = { ...remote, status: 'COMPLETED', version: scenario === 'edited' ? 5 : 4, updatedAt: new Date() }
+            if (scenario === 'conflict') throw new QmsRejected('version', 409, null)
+            throw new Error('response lost')
+          }
+          remote = { ...remote, status: 'IN_PROGRESS', version: input.version + 1, updatedAt: new Date() }
+          return remote
+        }),
+      }
+      await sendLifecycle(no, api)
+      if (scenario !== 'conflict') {
+        expect(await db.lifecycleSync.findUnique({ where: id })).toMatchObject({ pending: true, completionAttemptVersion: 4 })
+        if (scenario === 'synced') await db.qmsWorkOrder.update({ where: id, data: remote })
+        if (scenario !== 'reversed') {
+          await db.lifecycleSync.update({ where: id, data: { nextAttempt: new Date(0) } })
+          await sendLifecycle(no, api)
+          expect(api.updateWorkOrder).toHaveBeenCalledTimes(1)
+        }
+      }
+      await db.projectUnit.deleteMany({ where: id })
+      await db.$transaction(tx => queueLifecycle(tx, no, 'reverser'))
+      await sendLifecycle(no, api)
+      expect(remote.status).toBe(['edited', 'conflict'].includes(scenario) ? 'COMPLETED' : 'IN_PROGRESS')
+      expect(await db.lifecycleSync.findUnique({ where: id })).toMatchObject({ pending: false, completionAttemptVersion: null })
+    } finally {
+      await cleanup()
+    }
+  })
 })

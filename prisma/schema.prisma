@@ -63,6 +63,9 @@ model LifecycleSync {
   revision Int @default(1)
   pending Boolean @default(true)
   autoCompletedVersion Int?
+  completionAttemptVersion Int?
+  completionAttemptQuantity Int?
+  completionAttemptActor String? @db.VarChar(64)
   nextAttempt DateTime @default(now())
   leaseUntil DateTime?
   updatedAt DateTime @updatedAt
