@@ -1029,6 +1029,17 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
 
     // 生成：采购员 403；项目经理别人的工单 403（看不到），自己的工单 200
     const gen = { workOrderNumber: MINE, templateId: 'plan-tpl-generic' }
+    const reviewer = await login('h-lead')
+    const pair = { plannerId: 'h-pm', leaderId: 'h-lead' }
+    expect((await send(pm, 'POST', '/api/settings/project-signers', pair)).status).toBe(403)
+    expect((await send(admin, 'POST', '/api/settings/project-signers', pair)).status).toBe(200)
+    async function approvePending() {
+      const pending = await db.projectReview.findFirstOrThrow({ where: { workOrderNumber: MINE, state: 'PENDING' } })
+      const profile = await db.projectProfile.findUnique({ where: { workOrderNumber: MINE } })
+      const input = { workOrderNumber: MINE, version: profile?.version ?? 0, action: { type: 'REVIEW', id: pending.id, approve: true, comment: 'ok' } }
+      expect((await send(pm, 'POST', '/api/projects', input)).status).toBe(403)
+      expect((await send(reviewer, 'POST', '/api/projects', input)).status).toBe(200)
+    }
     expect((await send(buyer, 'POST', '/api/plan/generate', gen)).status).toBe(403)
     expect((await send(pm, 'POST', '/api/plan/generate', { ...gen, workOrderNumber: OTHER })).status).toBe(403)
     expect((await send(pm, 'POST', '/api/plan/generate', gen)).status).toBe(200)
@@ -1049,6 +1060,8 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
       }
     }
     expect((await send(pm, 'POST', '/api/plan/publish', { workOrderNumber: MINE })).status).toBe(200)
+    expect((await db.workOrderPlan.findUniqueOrThrow({ where: { workOrderNumber: MINE } })).status).toBe('DRAFT')
+    await approvePending()
     const view = (await readApiBody((await get(`/api/plan?workOrderNumber=${MINE}`, pm)))) as { canEdit: boolean; nodes: { id: string; name: string; dept: string }[] }
     expect(view.canEdit).toBe(true)
     const design = view.nodes.find((n) => n.name === '设计出图')!
@@ -1061,6 +1074,8 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
     expect(((await readApiBody(noReason)) as { message: string }).message).toContain('调整原因')
     expect((await send(buyer, 'PATCH', `/api/plan/nodes/${design.id}`, { planDate: later(20), reason: 'x' })).status).toBe(403)
     expect((await send(pm, 'PATCH', `/api/plan/nodes/${design.id}`, { planDate: later(20), reason: '客户提前要图' })).status).toBe(200)
+    await approvePending()
+    await db.projectSigners.deleteMany({ where: pair })
     expect((await send(buyer, 'DELETE', `/api/plan/nodes/${design.id}`, { reason: 'x' })).status).toBe(403)
     expect((await send(buyer, 'POST', '/api/plan/nodes', { workOrderNumber: MINE, name: 'x', dept: 'TECH', planDate: later(20), reason: 'x' })).status).toBe(403)
 

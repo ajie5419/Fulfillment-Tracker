@@ -43,14 +43,14 @@ export function usePlanNodeSave(options: {
     const save = async (previewToken?: string) => {
       const ok = await act(
         async () => (editingId ? await clientRequest(`/api/plan/nodes/${editingId}`, { method: 'PATCH', body: { ...body, ...(linkedDates ? { linkedDates, previewToken } : {}) } }) : await clientRequest('/api/plan/nodes', { method: 'POST', body: { workOrderNumber: wo.value, ...body } })),
-        (r) => ((r && typeof r === 'object' && 'reconfirm' in r && r.reconfirm) || (!editing.value && published.value) ? '已保存，已重新请责任部门接收' : '已保存'),
+        (r) => r.pending ? '已提交变更审批，批准前沿用原计划' : '已保存',
       )
       if (ok) editOpen.value = false
     }
     if (!linkedDates || !editingId) return save()
     try {
       const result = await clientRequest(`/api/plan/nodes/${editingId}`, { method: 'PATCH', body: { ...body, linkedDates: true, preview: true } })
-      const preview: SchedulePreview | undefined = result.preview
+      const preview: SchedulePreview | undefined = 'preview' in result ? result.preview : undefined
       if (!preview) throw new Error('未能获取联动预览，请重试')
       Modal.confirm({
         title: `确认调整 ${preview.changes.length} 个节点的日期`,
@@ -65,7 +65,7 @@ export function usePlanNodeSave(options: {
             `新：${c.start ?? '未设开始日'} ～ ${c.finish}`,
           ]))),
           ...(preview.skipped.length ? [h('p', `已完成，保持原日期：${preview.skipped.join('、')}`)] : []),
-          ...(published.value ? [h('p', '保存后记录调整原因，并重新请受影响的责任部门接收；部门任务日期由部门安排。')] : []),
+          ...(published.value ? [h('p', '领导批准后记录调整原因，并重新请受影响的责任部门接收；部门任务日期由部门安排。')] : []),
         ]),
         onOk: () => save(preview.token),
       })

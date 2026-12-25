@@ -30,6 +30,7 @@ const groups = computed(() => {
     { title: '项目', items: show([
       { key: '/board', label: '项目总览' },
       ...(navigation.value.management ? [issues] : []),
+      { key: '/projects', label: '项目中心' },
       // 项目计划（zhao 10-22 测试后定）：总计划从工单详情里拿出来单独成页，所有人可见（编辑按权限）
       { key: '/plan', label: '项目计划' },
     ]) },
@@ -83,7 +84,7 @@ const selected = computed(() => {
 const ROUTE_TITLES: Record<string, string> = {
   '/': '工作台', '/calendar': '项目日历', '/risks': '异常处理',
   '/panorama': '项目全景',
-  '/board': '项目总览', '/plan': '项目计划', '/dept-plan': '部门计划',
+  '/projects': '项目中心', '/board': '项目总览', '/plan': '项目计划', '/dept-plan': '部门计划',
   '/drawings': '设计任务', '/process': '工艺任务', '/releases': '发放签收',
   '/purchase-plans': '采购计划', '/purchases': '采购到货', '/payments': '付款申请', '/kitting': '齐套详情',
   '/production': '生产调度', '/parts': '工序编排', '/outsource': '外协管理',

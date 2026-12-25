@@ -1,0 +1,5 @@
+CREATE TABLE project_signers (
+  id INTEGER NOT NULL PRIMARY KEY,
+  plannerId VARCHAR(64) NOT NULL,
+  leaderId VARCHAR(64) NOT NULL
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

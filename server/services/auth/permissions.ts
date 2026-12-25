@@ -12,6 +12,7 @@ import { isProjectManagerOf, isObjectOwner, leadsTeam as leadsTeamIds } from '..
 export { leaderTeamOfStep } from '../../../shared/permissions'
 
 export interface RoleContext {
+  signers?: { plannerId: string; leaderId: string } | null
   userId: string
   isAdmin: boolean
   /** 通知角色（设置页"人员与角色"） */
@@ -37,6 +38,8 @@ export function inDept(ctx: RoleContext, dept: BusinessDept): boolean {
 export function isLeaderLike(ctx: RoleContext): boolean {
   return ctx.isAdmin || has(ctx, 'LEADER') || has(ctx, 'PROJECT_DEPT_HEAD')
 }
+
+export const canCompilePlan = (ctx:RoleContext) => ctx.signers ? ctx.signers.plannerId === ctx.userId : ctx.isAdmin || inDept(ctx,'PROJECT')
 
 const isPM = (ctx: RoleContext, wo: string | null | undefined) => isProjectManagerOf(ctx.pmOf, wo)
 
@@ -143,7 +146,7 @@ export function canOperate(ctx: RoleContext, op: Operation, target: OperationTar
     case 'stepAction':
       return inDept(ctx, 'PRODUCTION') || outsource || isObjectOwner(ctx.userId, target.ownerId) || leadsTeam(ctx, target.teamId)
     case 'plan':
-      return pm || inDept(ctx, 'PROJECT') || has(ctx, 'PROJECT_DEPT_HEAD')
+      return ctx.signers ? canCompilePlan(ctx) : pm || inDept(ctx, 'PROJECT') || has(ctx, 'PROJECT_DEPT_HEAD')
     case 'planTemplate':
       return isProjectHead(ctx)
     case 'teamLeader':

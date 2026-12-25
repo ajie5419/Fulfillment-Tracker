@@ -98,7 +98,7 @@ export async function prepareManualIssue(input: NewIssueInput, reporterId: strin
     if (photoIds.length) {
       // 只认图片（PDF 是发放单附件），已绑定到发放单的也不能再用
       const bound = await tx.uploadFile.updateMany({
-        where: { id: { in: photoIds }, uploaderId: reporterId, issueId: null, releaseId: null, mime: { startsWith: 'image/' } },
+        where: { id: { in: photoIds }, uploaderId: reporterId, issueId: null, releaseId: null, acceptanceOrder: null, mime: { startsWith: 'image/' } },
         data: { issueId: issue.id },
       })
       if (bound.count !== photoIds.length) throw new FlowError('照片无效或已被使用，请重新上传')

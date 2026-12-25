@@ -66,10 +66,10 @@ beforeEach(() => {
     if (failNext === url) throw new Error('boom')
     if (url === '/api/plan') return plan
     if (url === '/api/plan/generate') return { created: 3 }
-    if (url === '/api/plan/publish') return { todos: 2, deptsWithoutHead: ['采购部'] }
+    if (url === '/api/plan/publish') return { pending:true }
     if (url.startsWith('/api/plan/nodes') && opts.method === 'PATCH') {
       if ((opts.body as { preview?: boolean })?.preview) return { preview: { token: 'a'.repeat(64), changes: [{ id: 'n1', name: '图纸下发', oldStart: '2026-11-01', oldFinish: '2026-11-05', start: '2026-11-01', finish: '2026-11-10' }], skipped: [] } }
-      return { reconfirm: true }
+      return { pending: true, reconfirm: false }
     }
     return {}
   })
@@ -236,16 +236,16 @@ describe('PlanEditor 生成 / 发布', () => {
     w.unmount()
   })
 
-  it('未选模板提示；发布走确认并报告无负责人的部门', async () => {
+  it('未选模板提示；提交审批后等待领导批准', async () => {
     const v = await open()
     v.state.templateId = undefined
     v.state.generate()
     expect(toasts).toEqual([['warning', '请选择模板']])
     v.state.publish()
-    expect(modals[0]!.title).toBe('发布总计划？')
+    expect(modals[0]!.title).toBe('提交总计划审批？')
     await modals[0]!.onOk()
     expect(planCalls()).toEqual([{ url: '/api/plan/publish', method: 'POST', body: { workOrderNumber: 'WO1' }, query: undefined }])
-    expect(toasts.at(-1)).toEqual(['success', '已发布，发出 2 条接收待办（采购部没有负责人，没人收到）'])
+    expect(toasts.at(-1)).toEqual(['success', '已提交，请在项目中心查看审批进度'])
     expect(v.events).toEqual([['changed']])
     v.unmount()
   })
@@ -336,7 +336,7 @@ describe('PlanEditor 节点编辑表单与保存', () => {
     v.state.openEdit(NODES[0])
     await v.state.saveNode()
     expect(planCalls().at(-1)).toEqual({ url: '/api/plan/nodes/n1', method: 'PATCH', query: undefined, body: { name: '图纸下发', dept: 'DESIGN', requiresProcess: true, phase: '设计', startDate: '2026-11-01', planDate: '2026-11-05', seq: 1, parentId: null, preds: null, note: null, reason: null } })
-    expect(toasts.at(-1)).toEqual(['success', '已保存，已重新请责任部门接收'])
+    expect(toasts.at(-1)).toEqual(['success', '已提交变更审批，批准前沿用原计划'])
     expect(v.events).toHaveLength(2)
     v.unmount()
   })

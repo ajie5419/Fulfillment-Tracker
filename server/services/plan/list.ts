@@ -12,7 +12,7 @@ import { isUnsplitPlanNode } from '../../../shared/plan-split'
  */
 import { prisma } from '../../utils/prisma'
 import { dateFieldDay, shanghaiDay } from '../alerts/rules'
-import { canOperate, type RoleContext } from '../auth/permissions'
+import { canCompilePlan, type RoleContext } from '../auth/permissions'
 import { loadNames } from '../flow/names'
 import { ACTIVE_WO_WHERE } from '../workorder/active'
 import { isClosedWorkOrder } from '../../../shared/status'
@@ -62,7 +62,7 @@ async function planRows(visibleWorkOrders: string[] | undefined, ctx: RoleContex
       publishedDay: published && plan?.publishedAt ? shanghaiDay(plan.publishedAt) : null,
       publishedByName: published ? user(m?.publishedBy) : null,
       /** 能编制 / 发布 / 调整（该工单项目经理、项目部、管理员） */
-      canEdit: canOperate(ctx, 'plan', { workOrderNumber: wo }),
+      canEdit: canCompilePlan(ctx),
     }
   })
   const active = rows.filter((r) => !r.closed)

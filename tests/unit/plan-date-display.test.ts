@@ -125,7 +125,8 @@ describe('日期冲突双端展示与权限契约', () => {
 
   it('发布 API 仍强制可见性和操作权限，不依赖前端按钮', () => {
     const api = source('server/api/plan/publish.post.ts')
-    expect(api.indexOf('await assertCanSee')).toBeLessThan(api.indexOf('return publishPlan'))
+    expect(api).toContain('await assertCanSee(event, workOrderNumber)')
+    expect(api.indexOf('await assertCanSee')).toBeLessThan(api.indexOf('return proposePlan'))
     expect(api).toContain("await assertCanOperate(event, 'plan', { workOrderNumber })")
   })
 

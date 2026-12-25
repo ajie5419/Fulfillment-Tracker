@@ -638,6 +638,7 @@ model JobLock {
 /// issueId：上报异常时绑定；releaseId：建发放单时绑定（R9）。未绑定的只有上传人自己能读取，
 /// 绑定后按异常/发放单所属工单的可见范围判断（发放单的接收人也能读）。
 model UploadFile {
+  acceptanceOrder String? @db.VarChar(64)
   id         String   @id @db.VarChar(64)
   storedName String   @db.VarChar(80)
   mime       String   @db.VarChar(100)
@@ -650,6 +651,75 @@ model UploadFile {
   @@index([issueId])
   @@index([releaseId])
   @@map("upload_file")
+}
+
+model ProjectSigners {
+  id Int @id
+  plannerId String @db.VarChar(64)
+  leaderId String @db.VarChar(64)
+  @@map("project_signers")
+}
+
+model ProjectProfile {
+  workOrderNumber String @id @db.VarChar(64)
+  contract String? @unique @db.VarChar(100)
+  sales String?
+  focus String?
+  nextAction String?
+  version Int @default(0)
+  @@map("project_profile")
+}
+
+model ProjectUnit {
+  workOrderNumber String @db.VarChar(64)
+  ordinal Int
+  serial String? @unique @db.VarChar(100)
+  assemblyMonth String? @db.VarChar(7)
+  shipmentPlan String? @db.VarChar(10)
+  acceptancePlan String? @db.VarChar(10)
+  assembled String? @db.VarChar(10)
+  tested String? @db.VarChar(10)
+  departed String? @db.VarChar(10)
+  batch String?
+  siteNote String?
+  accepted String? @db.VarChar(10)
+  receipt String? @db.VarChar(64)
+  updatedAt DateTime @updatedAt
+  @@id([workOrderNumber, ordinal])
+  @@index([assemblyMonth])
+  @@map("project_unit")
+}
+
+model ProjectReview {
+  id String @id @default(cuid())
+  workOrderNumber String @db.VarChar(64)
+  kind String @db.VarChar(24)
+  state String @db.VarChar(24)
+  submittedBy String @db.VarChar(64)
+  submittedAt DateTime @default(now())
+  decidedBy String? @db.VarChar(64)
+  decidedAt DateTime?
+  comment String?
+  proposal Json
+  baseline Json
+  @@index([workOrderNumber, state])
+  @@map("project_review")
+}
+
+model AssemblyCapacity {
+  month String @id @db.VarChar(7)
+  units Int
+  @@map("assembly_capacity")
+}
+
+model ProjectReport {
+  id String @id @default(cuid())
+  owner String @db.VarChar(64)
+  period String
+  createdAt DateTime @default(now())
+  content Json
+  @@index([owner, createdAt])
+  @@map("project_report")
 }
 
 // ───────────── 发放签收（R9）─────────────
