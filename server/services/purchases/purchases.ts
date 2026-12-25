@@ -1,6 +1,7 @@
 import { recordSplit } from '../plan/split-submission'
 import { PURCHASE_STAGE_GROUPS, PURCHASE_STAGE_TEXT, type PurchaseStageGroupKey } from '../../../shared/purchases'
 import { CONFIRM_TECH_AGREEMENT } from '../../../shared/todo-actions'
+import { PROJECT_READY_REMINDER } from '../../../shared/project-center'
 import { requiresProcessForNode } from '../../../shared/process'
 /**
  * 关键物料采购跟踪（R10）：采购行增改删、到货确认（手工 / QMS 进货检验）、撤销到货、延误原因、"可以开工"待办。
@@ -351,7 +352,52 @@ export async function applyArrival(tx: Tx, line: PurchaseLine, input: ArrivalInp
   await tx.todo.updateMany({ where: { refType: 'purchase', refId: line.id, action: CONFIRM_TECH_AGREEMENT, status: 'OPEN' }, data: { status: 'DONE', doneAt: now } })
   await clearAlertKeys(tx, [w6Key(line.id)])
   const ready = await refreshPartReady(tx, line.partId, true)
-  return { line: updated, late, readySent: ready === 'sent' }
+  const kittingReady = await notifyKittingReady(tx, line)
+  return { line: updated, late, readySent: ready === 'sent', kittingReady }
+}
+
+async function notifyKittingReady(tx: Tx, line: PurchaseLine) {
+  const nodes = await tx.assemblyNode.findMany({
+    where: { purchases: { some: { purchaseLineId: line.id } } },
+    select: {
+      id: true,
+      workOrderNumber: true,
+      name: true,
+      ownerId: true,
+      parts: { select: { part: { select: { status: true, steps: { select: { status: true } } } } } },
+      purchases: { select: { purchase: { select: { status: true } } } },
+    },
+  })
+  if (!nodes.length) return 0
+  const readyNodes = nodes.filter(
+    (node) =>
+      node.parts.every((p) => p.part.status === 'DONE' && p.part.steps.every((s) => s.status === 'DONE')) &&
+      node.purchases.every((pu) => pu.purchase.status !== 'OPEN'),
+  )
+  if (!readyNodes.length) return 0
+  await clearAlertKeys(
+    tx,
+    readyNodes.map((n) => alertKey('W8', 'node', n.id)),
+  )
+  const needsProdHead = readyNodes.some((n) => !n.ownerId)
+  const prodHeads = needsProdHead
+    ? (await tx.notifyRole.findMany({ where: { role: 'DEPT_HEAD', department: 'PRODUCTION' }, select: { userId: true } })).map((r) => r.userId)
+    : []
+  const reminders = readyNodes.flatMap((node) => {
+    const targets = node.ownerId ? [node.ownerId] : prodHeads
+    const link = `/kitting?wo=${encodeURIComponent(node.workOrderNumber)}`
+    return [...new Set(targets)].map((userId) => ({
+      userId,
+      kind: PROJECT_READY_REMINDER,
+      level: 'REMIND' as const,
+      title: `[齐套就绪] ${node.workOrderNumber} · ${node.name} 物料与工件已齐套，可安排组装`.slice(0, 190),
+      link,
+      dedupeKey: `KIT_READY:${node.id}:${line.id}:${userId}`.slice(0, 120),
+    }))
+  })
+  if (!reminders.length) return 0
+  const { count } = await tx.reminder.createMany({ data: reminders, skipDuplicates: true })
+  return count
 }
 
 /** 手工确认到货（采购、仓库、使用部门；手机签收页或电脑） */

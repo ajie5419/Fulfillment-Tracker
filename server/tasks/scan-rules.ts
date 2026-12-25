@@ -1,4 +1,5 @@
 import { remindBoardFollows } from '../services/plan/follow-record'
+import { scanCoordinationReminders } from '../services/projects/coordination'
 import { observeTask } from '../observability/task'
 import { logEvent } from '../observability/logger'
 import { generateDailyDigest } from '../services/alerts/digest'
@@ -29,10 +30,11 @@ export default defineTask({
       const nonconforming = await step('QMS 不合格转异常', syncNonconforming)
       const result = await step('预警扫描', () => scanRules())
       const follows = await step('项目跟进提醒', () => remindBoardFollows())
+      const coordination = await step('项目卡滞督办提醒', async () => ({ count: await scanCoordinationReminders() }))
       const digest = await step('每日汇总', () => generateDailyDigest({ adminIds: adminIds() }))
-      const incomplete = [nonconforming, result, follows, digest].some(x => 'error' in x)
+      const incomplete = [nonconforming, result, follows, coordination, digest].some(x => 'error' in x)
       logEvent(incomplete ? 'warn' : 'info', 'scan.result', { resultCode: incomplete ? 'partial-failure' : 'completed' })
-      return { result: { nonconforming, scan: result, follows, digest } }
+      return { result: { nonconforming, scan: result, follows, coordination, digest } }
     })
   },
 })

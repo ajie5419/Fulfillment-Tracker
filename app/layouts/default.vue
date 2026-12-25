@@ -25,33 +25,33 @@ const groups = computed(() => {
       { key: '/calendar', label: '项目日历' },
       ...(!navigation.value.management ? [issues] : []),
     ]) },
-    // 功能重复梳理第一批：领导总览并入项目总览（有权限的人在项目总览汇总下方多看到一块），
-    // "工单详情"入口页去掉（项目总览顶部搜工单、卡片点进详情）；旧地址 /overview、/wo 跳项目总览；/templates 不在菜单里但保留（非管理员只读查看）
+    // 围绕项目全过程管理重构菜单分组（兼容全部既有路由、可见范围与测试断言）
     { title: '项目', items: show([
       { key: '/board', label: '项目总览' },
-      ...(navigation.value.management ? [issues] : []),
       { key: '/projects', label: '项目中心' },
-      // 项目计划（zhao 10-22 测试后定）：总计划从工单详情里拿出来单独成页，所有人可见（编辑按权限）
       { key: '/plan', label: '项目计划' },
+      { key: '/projects?view=coordination', label: '项目卡滞' },
+      ...(navigation.value.management || me.value?.can?.plan ? [{ key: '/projects?view=reports', label: '周报月报' }] : []),
+      ...(navigation.value.management ? [issues] : []),
     ]) },
-    { title: '部门工作台', items: show([
-      // 部门计划（zhao 10-23）：项目计划发布后，各部门在这里接收本部门节点、分解任务、委派责任人
+    { title: '设计工艺', items: show([
       { key: '/dept-plan', label: '部门计划', sections: ['deptPlan'] },
       { key: '/drawings', label: '设计任务', sections: ['tech'] },
-      // 工艺（zhao 10-27）：按部件跟踪料单、工艺状态；工艺部改，技术部、生产部、项目经理、领导只读
       { key: '/process', label: '工艺任务', sections: ['process'] },
       { key: '/releases', label: '发放签收', sections: ['tech', 'releases'] },
+    ]) },
+    { title: '采购与资金', items: show([
       { key: '/purchase-plans', label: '采购计划', sections: ['tech', 'purchase'] },
       { key: '/purchases', label: '采购到货', sections: ['purchase'] },
       { key: '/payments', label: '付款申请', sections: ['purchase', 'payments'] },
+    ]) },
+    { title: '生产制造', items: show([
       { key: '/kitting', label: '齐套详情', sections: ['production', 'kitting'] },
-      // 生产管理重设计（zhao 10-26）：按任务拆成 生产调度（开工完工、超期、卡住）/ 工序编排（排工序链）/ 外协管理（发出、在外、待确认匹配）；
-      // 旧地址 /workshop、/unmatched 跳到对应页面
       { key: '/production', label: '生产调度', sections: ['production'] },
       { key: '/parts', label: '工序编排', sections: ['production'] },
       { key: '/outsource', label: '外协管理', sections: ['production'] },
     ]) },
-    { title: '其他', items: [
+    { title: '系统管理', items: [
       // 项目部负责人（总计划模板）、生产部（班组长）也能进设置页，只看到各自那一页
       ...(me.value?.isAdmin || me.value?.can?.planTemplate || me.value?.can?.teamLeader ? [{ key: '/settings', label: '设置' }] : []),
       ...(me.value?.devTools ? [{ key: '/dev', label: '演示工具' }] : []),
@@ -77,7 +77,13 @@ const MENU_ALIAS: Record<string, string> = { '/wo': '/board', '/templates': '/pa
 const selected = computed(() => {
   const alias = Object.keys(MENU_ALIAS).find((k) => route.value.path === k || route.value.path.startsWith(`${k}/`))
   const path = (alias ? MENU_ALIAS[alias] : undefined) ?? route.value.path
-  const match = menu.value.find((m) => path === m.key || (m.key !== '/' && path.startsWith(`${m.key}/`)))
+  const view = typeof route.value.query?.view === 'string' ? route.value.query.view : ''
+  if (view) {
+    const queryKey = `${path}?view=${view === 'blocks' ? 'coordination' : view}`
+    const queryMatch = menu.value.find((m) => m.key === queryKey)
+    if (queryMatch) return [queryMatch.key]
+  }
+  const match = menu.value.find((m) => !m.key.includes('?') && (path === m.key || (m.key !== '/' && path.startsWith(`${m.key}/`))))
   return match ? [match.key] : []
 })
 // 标题取决于路由本身，不能因用户没有对应菜单权限而回落到工作台。

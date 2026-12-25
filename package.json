@@ -24,6 +24,7 @@
     "test:kiri": "node scripts/test-kiri.mjs"
   },
   "dependencies": {
+    "@e965/xlsx": "0.20.3",
     "@prisma/client": "6.19.3",
     "ant-design-vue": "4.2.6",
     "dayjs": "1.11.23",
