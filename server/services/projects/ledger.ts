@@ -179,6 +179,7 @@ export async function ledger(ctx: RoleContext, visible?: string[]) {
 
     const issueBlockers = blocks(wo).map((b) => ({
       id: b.id,
+      issueNo: b.issueNo,
       title: b.title || b.description,
       owner: b.responsibleUserName || b.responsibleDeptName,
       deadline: b.dueDate && dateFieldDay(b.dueDate),
@@ -186,6 +187,10 @@ export async function ledger(ctx: RoleContext, visible?: string[]) {
       category: b.categoryText,
       overdue: b.overdue,
       since: dateFieldDay(b.createdAt),
+      impactOrders: 'impactOrders' in b && Array.isArray(b.impactOrders) ? b.impactOrders : [],
+      impactUnits: 'impactUnits' in b && typeof b.impactUnits === 'number' ? b.impactUnits : null,
+      delayDays: 'delayDays' in b && typeof b.delayDays === 'number' ? b.delayDays : null,
+      directive: 'directive' in b && typeof b.directive === 'string' ? b.directive : null,
     }))
     const coordItems = coordByWo.get(wo) ?? []
 

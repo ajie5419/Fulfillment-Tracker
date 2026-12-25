@@ -128,7 +128,6 @@ const entries = computed(() => {
   const report = { text: '上报异常', icon: 'warning-o', to: '/m/issue-new', tone: 'late' }
   return [
     ...(workbenchNavigation(me.value).management ? [overview, report] : [report, overview]),
-    { text: '项目卡滞', icon: 'flag-o', to: '/m/projects?view=coordination', tone: 'risk' },
     // 部门计划（10-23）：有业务部门的人接收、分解本部门的计划节点
     ...(me.value?.menu.includes('deptPlan') ? [{ text: '部门计划', icon: 'orders-o', to: '/m/dept-plan', tone: 'primary' }] : []),
     { text: '到货确认', icon: 'completed-o', to: '/m/arrivals', tone: 'done' },
@@ -148,7 +147,7 @@ function scrollToReminders() {
 <template>
   <div>
     <van-nav-bar title="工作台" right-text="切换账号" @click-right="logout" />
-    <van-cell title="项目中心" label="设备、排产、审批与交付" icon="orders-o" is-link to="/m/projects" />
+    <van-cell title="发货与验收" label="单台设备出厂编号、离厂与客户验收单" icon="logistics" is-link to="/m/delivery" />
 
     <div class="hello">
       <span class="hello-name">{{ me?.name }}</span>

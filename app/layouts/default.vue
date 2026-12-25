@@ -25,13 +25,12 @@ const groups = computed(() => {
       { key: '/calendar', label: '项目日历' },
       ...(!navigation.value.management ? [issues] : []),
     ]) },
-    // 围绕项目全过程管理重构菜单分组（兼容全部既有路由、可见范围与测试断言）
+    // 围绕项目全过程管理收敛菜单：每块业务唯一入口，彻底消除功能重复
     { title: '项目', items: show([
       { key: '/board', label: '项目总览' },
-      { key: '/projects', label: '项目中心' },
       { key: '/plan', label: '项目计划' },
-      { key: '/projects?view=coordination', label: '项目卡滞' },
-      ...(navigation.value.management || me.value?.can?.plan ? [{ key: '/projects?view=reports', label: '周报月报' }] : []),
+      { key: '/delivery', label: '发货与验收' },
+      ...(navigation.value.management || me.value?.can?.plan ? [{ key: '/reports', label: '周报月报' }] : []),
       ...(navigation.value.management ? [issues] : []),
     ]) },
     { title: '设计工艺', items: show([
@@ -90,7 +89,8 @@ const selected = computed(() => {
 const ROUTE_TITLES: Record<string, string> = {
   '/': '工作台', '/calendar': '项目日历', '/risks': '异常处理',
   '/panorama': '项目全景',
-  '/projects': '项目中心', '/board': '项目总览', '/plan': '项目计划', '/dept-plan': '部门计划',
+  '/projects': '项目总览', '/delivery': '发货与验收', '/reports': '周报月报',
+  '/board': '项目总览', '/plan': '项目计划', '/dept-plan': '部门计划',
   '/drawings': '设计任务', '/process': '工艺任务', '/releases': '发放签收',
   '/purchase-plans': '采购计划', '/purchases': '采购到货', '/payments': '付款申请', '/kitting': '齐套详情',
   '/production': '生产调度', '/parts': '工序编排', '/outsource': '外协管理',

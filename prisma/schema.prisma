@@ -457,6 +457,16 @@ model Issue {
   escalationLevel       Int           @default(0)
   /// 系统来源的幂等键："QMS:<报检 ID>"、"ALERT:<预警 ID>"；手工上报为空（MySQL 唯一索引允许多个 NULL）
   sourceKey             String?       @unique @db.VarChar(120)
+  /// 跨工单影响（除主工单外同时受影响的工单号数组）
+  impactOrders          Json?
+  /// 受影响设备台数
+  impactUnits           Int?
+  /// 预计影响交付天数
+  delayDays             Int?
+  /// 领导批示督办内容及留痕
+  directive             String?       @db.Text
+  directiveBy           String?       @db.VarChar(64)
+  directiveAt           DateTime?
   createdAt             DateTime      @default(now())
   updatedAt             DateTime      @updatedAt
   logs                  IssueLog[]

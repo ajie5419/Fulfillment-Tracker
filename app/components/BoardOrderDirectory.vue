@@ -119,10 +119,7 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
       <div class="filter-right">
         <small v-if="ready" class="count-text">匹配 {{ data?.total }} / {{ data?.available }} 个项目</small>
         <small v-else-if="error" class="count-text">—</small>
-        <NuxtLink class="follow-link weekly-link" :to="{ path: route.path, query: {
-          ...route.query, view: 'weekly', weekMine: params.mine === '1' ? '1' : undefined,
-          weekQ: params.q || undefined, weekDelivery: params.delivery === 'all' ? undefined : params.delivery,
-        }, hash: route.hash }">项目周报</NuxtLink>
+        <NuxtLink class="follow-link weekly-link" to="/reports">周报月报</NuxtLink>
         <NuxtLink class="follow-link" :to="{ path: route.path, query: {
           ...route.query, view: 'follow', followMine: params.mine === '1' ? '1' : undefined,
           followQ: params.q || undefined, followDelivery: params.delivery === 'all' ? undefined : params.delivery,

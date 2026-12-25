@@ -357,6 +357,9 @@ function clearFilters() {
               <template v-else-if="column.key === 'desc'">
                 <div class="cell-inline" :title="`${record.categoryText}：${record.description}`">
                   <span class="cat-chip">{{ record.categoryText }}</span>
+                  <UiStatusTag v-if="record.directive" tone="late">已督办</UiStatusTag>
+                  <span v-if="record.impactOrders?.length" class="cat-chip">跨 {{ record.impactOrders.length + 1 }} 单</span>
+                  <span v-if="record.delayDays" class="late">延 {{ record.delayDays }} 天</span>
                   <span class="desc-text">{{ record.description }}</span>
                 </div>
               </template>

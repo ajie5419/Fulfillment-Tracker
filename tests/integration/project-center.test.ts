@@ -36,6 +36,9 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
       await db.coordinationEntry.deleteMany({ where: { caseId: { in: coordIds } } })
       await db.projectCoordination.deleteMany({ where: { id: { in: coordIds } } })
     }
+    await db.issueLog.deleteMany({ where: { issue: { workOrderNumber: { in: [wo, wo2] } } } })
+    await db.issue.deleteMany({ where: { workOrderNumber: { in: [wo, wo2] } } })
+    await db.notifyRole.deleteMany({ where: { userId: leader.userId } })
     await db.reminder.deleteMany({ where: { userId: { in: [author.userId, leader.userId, ownerCtx.userId] } } })
     await db.auditLog.deleteMany({
       where: {
@@ -351,5 +354,37 @@ describe.skipIf(!DB)('Project center lifecycle', () => {
       where: { userId: ownerCtx.userId, kind: 'PROJECT_READY', dedupeKey: { contains: kitNode.id } },
     })
     expect(kitRem).not.toBeNull()
+
+    // Unified Issue (1.A): cross-WO impacts, unit count, delayDays & leader directive supervision
+    await db.notifyRole.create({ data: { userId: leader.userId, role: 'LEADER' } })
+    const { createIssue, acceptIssue, resolveIssue, directIssue, getIssue } = await import('../../server/services/issues/issues')
+    const createdIssue = await createIssue(
+      {
+        workOrderNumber: wo,
+        category: 'MATERIAL_MGMT',
+        description: '主泵站延期导致跨项目受阻',
+        impactOrders: [wo2],
+        impactUnits: 3,
+        delayDays: 7,
+      },
+      author.userId,
+    )
+    await acceptIssue(createdIssue.id, { userId: author.userId, isAdmin: true }, { responsibleUserId: ownerCtx.userId })
+    await resolveIssue(createdIssue.id, { userId: ownerCtx.userId, isAdmin: false }, '已联系加急发运')
+    await expect(directIssue(createdIssue.id, { userId: ownerCtx.userId, isAdmin: false }, '越权批示')).rejects.toThrow('领导')
+    const directedIssue = await directIssue(createdIssue.id, { userId: leader.userId, isAdmin: false }, '今日内必须落实物流单号')
+    expect(directedIssue.status).toBe('ACCEPTED')
+    const detail = await getIssue(createdIssue.id, { userId: leader.userId, isAdmin: false })
+    expect(detail).toMatchObject({
+      impactOrders: [wo2],
+      impactUnits: 3,
+      delayDays: 7,
+      directive: '今日内必须落实物流单号',
+      directiveBy: leader.userId,
+    })
+    const directRem = await db.reminder.findFirst({
+      where: { userId: ownerCtx.userId, kind: 'ISSUE_DIRECT', level: 'RED' },
+    })
+    expect(directRem).not.toBeNull()
   })
 })

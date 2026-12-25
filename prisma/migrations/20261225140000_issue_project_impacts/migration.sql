@@ -1,0 +1,7 @@
+ALTER TABLE `issue`
+  ADD COLUMN `impactOrders` JSON NULL,
+  ADD COLUMN `impactUnits` INTEGER NULL,
+  ADD COLUMN `delayDays` INTEGER NULL,
+  ADD COLUMN `directive` TEXT NULL,
+  ADD COLUMN `directiveBy` VARCHAR(64) NULL,
+  ADD COLUMN `directiveAt` DATETIME(3) NULL;

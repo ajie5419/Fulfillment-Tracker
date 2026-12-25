@@ -11,6 +11,17 @@ const route = useRoute()
 const router = useRouter()
 const { data: me } = await useMe()
 const wo = computed(() => (typeof route.query.wo === 'string' ? route.query.wo : ''))
+type PlanTab = 'plan' | 'schedule' | 'review'
+const PLAN_TABS: PlanTab[] = ['plan', 'schedule', 'review']
+const activeTab = computed<PlanTab>({
+  get: () => (PLAN_TABS.includes(route.query.tab as PlanTab) ? (route.query.tab as PlanTab) : 'plan'),
+  set: (v) => void router.replace({ query: { ...route.query, tab: v === 'plan' ? undefined : v } }),
+})
+const tabOptions = [
+  { value: 'plan', label: '项目总计划' },
+  { value: 'schedule', label: '综合排产与产能' },
+  { value: 'review', label: '计划审批' },
+]
 useHead({ title: computed(() => (wo.value ? `${wo.value} · 项目计划` : '项目计划')) })
 const createOpen = ref(false)
 async function onCreated(no: string) {
@@ -75,8 +86,15 @@ const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.c
       <PlanEditor :key="wo" :wo="wo" />
     </template>
 
-    <!-- 一览：Linear 风格项目进度条卡片流 -->
+    <!-- 一览：顶部统一页签 [项目总计划 | 综合排产与产能 | 计划审批] -->
     <template v-else>
+      <div class="plan-top-tabs">
+        <a-segmented v-model:value="activeTab" :options="tabOptions" />
+      </div>
+
+      <PlanSchedulePanel v-if="activeTab === 'schedule'" />
+      <PlanReviewPanel v-else-if="activeTab === 'review'" />
+      <template v-else>
       <a-result v-if="error" status="error" title="项目计划加载失败" :sub-title="apiError(error)">
         <template #extra><a-button type="primary" @click="refresh()">重试</a-button></template>
       </a-result>
@@ -168,12 +186,14 @@ const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.c
           </div>
         </a-spin>
       </div>
+      </template>
     </template>
     <WorkOrderEditModal v-if="me?.can.workOrder" :open="createOpen" :work-order="null" @close="createOpen = false" @done="onCreated" />
   </div>
 </template>
 
 <style scoped>
+.plan-top-tabs { margin-bottom: 14px; }
 .plan-tray { background: var(--card-tray-bg); border: 1px solid var(--card-border); border-radius: var(--card-radius-outer); padding: 8px 6px 6px; }
 .tray-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 2px 6px 8px; }
 .plan-filters { display: flex; flex-wrap: wrap; gap: 8px 16px; }

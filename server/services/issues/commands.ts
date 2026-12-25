@@ -1,6 +1,7 @@
-import { recordIssueLog } from '../audit/record'
+import { recordAudit, recordIssueLog } from '../audit/record'
 import type { Issue, IssueCategory, IssueStatus, Prisma } from '@prisma/client'
 import { prisma } from '../../utils/prisma'
+import { ISSUE_DIRECTIVE_LIMIT, ISSUE_DIRECTIVE_REMINDER } from '../../../shared/issues'
 import { MAX_ISSUE_PHOTOS } from '../../../shared/upload-policy'
 import { clearAlertKeys } from '../alerts/clear'
 import { alertKey, dateFieldDay } from '../alerts/rules'
@@ -77,6 +78,16 @@ export async function prepareManualIssue(input: NewIssueInput, reporterId: strin
       if (!part || part.workOrderNumber !== input.workOrderNumber) throw new FlowError('工件不存在或不属于该工单')
     }
     const supplierId = await assertSupplier(tx, input.category, input.responsibleSupplierId)
+    const extraOrders = input.impactOrders?.length
+      ? [...new Set(input.impactOrders.map((s) => s.trim()).filter((s) => s && s !== input.workOrderNumber))]
+      : []
+    if (extraOrders.length) {
+      const existingOrders = await tx.qmsWorkOrder.findMany({
+        where: { workOrderNumber: { in: extraOrders }, isDeleted: false },
+        select: { workOrderNumber: true },
+      })
+      if (existingOrders.length !== extraOrders.length) throw new FlowError('部分关联受影响工单不存在或已删除')
+    }
     const issue = await tx.issue.create({
       data: {
         issueNo: await nextIssueNo(tx, new Date()),
@@ -93,6 +104,9 @@ export async function prepareManualIssue(input: NewIssueInput, reporterId: strin
         responsibleUserId: def.userId,
         responsibleSupplierId: supplierId,
         dueDate: input.dueDate ?? null,
+        ...(extraOrders.length ? { impactOrders: extraOrders } : {}),
+        ...(typeof input.impactUnits === 'number' ? { impactUnits: input.impactUnits } : {}),
+        ...(typeof input.delayDays === 'number' ? { delayDays: input.delayDays } : {}),
       },
     })
     if (photoIds.length) {
@@ -261,4 +275,61 @@ export async function addIssueNote(id: string, actor: Actor, note: string) {
   if (!canReadRiskIssue(await resolveRiskScope(actor), issue)) throw new FlowForbidden('无权查看该异常')
   await prisma.$transaction(tx => recordIssueLog(tx, { data: { issueId: id, note: note.trim(), actorId: actor.userId } }))
   return { ok: true }
+}
+
+/** 领导批示督办：仅分管领导、项目部负责人、指定审批领导或管理员可操作；待确认状态下自动退回处理中并推送红灯提醒 */
+export async function directIssue(id: string, actor: Actor, note: string) {
+  const text = note.trim()
+  if (!text) throw new FlowError('请填写领导批示内容')
+  if (text.length > ISSUE_DIRECTIVE_LIMIT) throw new FlowError(`批示最多 ${ISSUE_DIRECTIVE_LIMIT} 字`)
+  return prisma.$transaction(async (tx) => {
+    const issue = await tx.issue.findUnique({ where: { id } })
+    if (!issue) throw new FlowError('异常不存在', 'NOT_FOUND')
+    if (issue.status === 'CLOSED') throw new FlowError('已关闭异常不能批示督办', 'CONFLICT')
+    const [roles, signers] = await Promise.all([
+      tx.notifyRole.findMany({ where: { userId: actor.userId, role: { in: ['LEADER', 'PROJECT_DEPT_HEAD'] } }, select: { id: true } }),
+      tx.projectSigners.findUnique({ where: { id: 1 }, select: { leaderId: true } }),
+    ])
+    const isLeader = actor.isAdmin || roles.length > 0 || signers?.leaderId === actor.userId
+    if (!isLeader) throw new FlowForbidden('仅分管领导、项目部负责人或管理员可进行批示督办')
+    const nextStatus: IssueStatus = issue.status === 'RESOLVED' ? 'ACCEPTED' : issue.status
+    const now = new Date()
+    await move(
+      tx,
+      issue,
+      nextStatus,
+      { directive: text, directiveBy: actor.userId, directiveAt: now },
+      `领导批示督办：${text}`,
+      actor.userId,
+    )
+    const recipients: string[] = []
+    if (issue.responsibleUserId) recipients.push(issue.responsibleUserId)
+    else if (issue.responsibleDeptId) {
+      const head = await deptHeadOf(tx, issue.responsibleDeptId)
+      if (head) recipients.push(head)
+    }
+    if (issue.reporterId && issue.reporterId !== actor.userId) recipients.push(issue.reporterId)
+    const uniqueTargets = [...new Set(recipients.filter((u) => u && u !== actor.userId))]
+    if (uniqueTargets.length) {
+      await tx.reminder.createMany({
+        data: uniqueTargets.map((userId) => ({
+          userId,
+          kind: ISSUE_DIRECTIVE_REMINDER,
+          level: 'RED' as const,
+          title: `[领导批示督办] ${issue.workOrderNumber} ${issue.issueNo}：${issue.title || issue.description}`.slice(0, 190),
+          link: `/issues?id=${encodeURIComponent(issue.id)}`,
+          dedupeKey: `ISSUE_DIRECT:${issue.id}:${now.getTime()}:${userId}`.slice(0, 120),
+        })),
+        skipDuplicates: true,
+      })
+    }
+    await recordAudit(tx, {
+      actorId: actor.userId,
+      entityType: 'Issue',
+      entityId: issue.id,
+      action: 'issue.direct',
+      metadata: { fromStatus: issue.status, toStatus: nextStatus },
+    })
+    return { ok: true, status: nextStatus }
+  })
 }

@@ -48,6 +48,9 @@ export interface NewIssueInput {
   photoIds?: string[]
   dueDate?: Date | null
   responsibleSupplierId?: string | null
+  impactOrders?: string[] | null
+  impactUnits?: number | null
+  delayDays?: number | null
 }
 
 export interface SystemIssueInput {
