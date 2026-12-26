@@ -401,6 +401,10 @@ function decide(r: Board['reviews'][number], approve: boolean) {
                     合同交期 {{ r.due }}　预计 {{ r.expected || '待核实' }}　设计 {{ r.design }}　工艺 {{ r.process }}　采购
                     {{ r.purchase }}　齐套 {{ r.kitting }}　工件 {{ r.production }}
                   </p>
+                  <p v-for="b in r.procurement" :key="b.batch ?? 'common'">
+                    {{ b.batch ? '第' + b.batch + '批' : '未分批' }} · 物料入库 {{ b.progress }} · 可提货 {{ b.ready }}
+                    <UiStatusTag v-if="b.pending" tone="late">已付未发 {{ b.pending }} 项</UiStatusTag>
+                  </p>
                   <p>
                     组装 {{ r.assembled }}/{{ r.quantity }}　离厂 {{ r.shipped }}/{{ r.quantity }}　验收 {{ r.accepted }}/{{ r.quantity }}　质量记录
                     {{ r.qualityCount }}　卡滞 {{ r.coordination.length + r.blockers.length }}

@@ -1,5 +1,5 @@
 import { recordSplit } from '../plan/split-submission'
-import { PURCHASE_STAGE_GROUPS, PURCHASE_STAGE_TEXT, type PurchaseStageGroupKey } from '../../../shared/purchases'
+import { awaitingDispatch, PURCHASE_STAGE_GROUPS, PURCHASE_STAGE_TEXT, type PurchaseStageGroupKey } from '../../../shared/purchases'
 import { CONFIRM_TECH_AGREEMENT } from '../../../shared/todo-actions'
 import { PROJECT_READY_REMINDER } from '../../../shared/project-center'
 import { requiresProcessForNode } from '../../../shared/process'
@@ -475,7 +475,7 @@ async function describeLines(rows: LineWithPayments[], now: Date, amountVisible:
     const part = r.partId ? partOf.get(r.partId) : undefined
     return {
       ...r,
-      awaitingDispatch: r.status === 'OPEN' && r.stage === 'DELIVERY_PAYMENT' && payments.some(x => x.payment.kind === 'DELIVERY_PAYMENT' && x.payment.status === 'PAID') && !unpaid.some(x => x.blocksDelivery || x.kind === 'DELIVERY_PAYMENT'),
+      awaitingDispatch: awaitingDispatch({ ...r, payments }),
       unitPrice: amountVisible(r.workOrderNumber) ? num(r.unitPrice) : null,
       quantity: num(r.quantity),
       stageText: PURCHASE_STAGE_TEXT[r.stage],

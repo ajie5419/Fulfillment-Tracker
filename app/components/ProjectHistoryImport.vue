@@ -68,11 +68,12 @@ async function importAll() {
     <form class="import-bar" @submit.prevent>
       <label>
         表格类型
-        <select v-model="kind" :disabled="parsing || importing">
+        <select v-model="kind" @change="preview = null" :disabled="parsing || importing">
           <option v-for="(label, key) in HISTORY_TYPES" :key="key" :value="key">{{ label }}</option>
         </select>
       </label>
       <label>
+        <span v-if="kind === 'PROCUREMENT'">仅归档采购执行记录，不计入实付、到货和齐套。工单冲突的行留待核实。</span>
         选择表格文件（≤ {{ HISTORY_FILE_MB }}MB）
         <input type="file" accept=".xls,.xlsx" :disabled="parsing || importing" @change="onFile" />
       </label>

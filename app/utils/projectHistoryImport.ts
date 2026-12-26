@@ -28,14 +28,43 @@ export async function parseHistoryWorkbook(
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: true })
   const knownMap = new Map(knownWorkOrders.map((wo) => [wo.trim().toUpperCase(), wo]))
 
+  const normalize = (s: string) => s.toUpperCase().replace(/[-/\s]/g, '')
+  const aliases = new Map<string, string | null>()
+  for (const wo of knownWorkOrders) {
+    const key = normalize(wo)
+    aliases.set(key, aliases.has(key) && aliases.get(key) !== wo ? null : wo)
+  }
+
   const matched: HistoryEntry[] = []
   const unmatched: ParsedHistoryPreview['unmatched'] = []
 
   for (const sheetName of workbook.SheetNames) {
     const sheet = workbook.Sheets[sheetName]
     if (!sheet) continue
-    const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '', blankrows: false })
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '', blankrows: kind === 'PROCUREMENT' })
     if (!matrix.length) continue
+
+    if (kind === 'PROCUREMENT') {
+      // Project sheets have a title, while the spare parts sheet has an order in each row.
+      const header = matrix.findIndex(r => r.includes('计划控制号') && r.includes('产品名称'))
+      if (header < 0) throw new Error(sheetName + ' 缺少采购执行表头')
+      const labels = (matrix[header] ?? []).map(cellText)
+      const allowed = ['序号','计划控制号','计划下发时间','产品名称','型号规格','单位','数量','业务员','合同编号','合同到货时间','供应商','实际到货','实施进展']
+      const title = sheetName.match(/^\s*(\d{2}[A-Z]{2}[-/][A-Z]+[-/]?\d{3,5})(?!\d)/i)?.[1]
+      for (let i = header + 1; i < matrix.length; i++) {
+        const values = (matrix[i] ?? []).map(cellText)
+        const at = (name: string) => values[labels.indexOf(name)] ?? ''
+        if (!at('产品名称') || at('产品名称') === '产品名称') continue
+        const candidate = at('设备名称') || title || ''
+        const wo = aliases.get(normalize(candidate))
+        const control = at('计划控制号').match(/^(\d{2}[A-Z]{2}[-/][A-Z]+[-/]?\d{3,5})(?!\d)/i)?.[1]
+        const description = allowed.filter(k => at(k)).map(k => k + '：' + at(k)).join(' | ')
+        if (!wo || (control && normalize(control) !== normalize(wo)) || i >= HISTORY_LIMIT || description.length > 4096) {
+          unmatched.push({ sheet: sheetName, row: i+1, candidate: candidate || '未识别', summary: description.slice(0,120) })
+        } else matched.push({ workOrderNumber: wo, kind, sheet: sheetName.trim(), row: i+1, description })
+      }
+      continue
+    }
 
     // Find the best header row within the top 10 rows.
     let headerIdx = 0
