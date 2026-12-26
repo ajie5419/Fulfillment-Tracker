@@ -96,6 +96,9 @@
 }
 
 html, body { margin: 0; background: var(--ft-page-bg); color: var(--ft-text); font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif; -webkit-font-smoothing: antialiased; }
+@media print {
+  html, body, #__nuxt { height: auto !important; overflow: visible !important; }
+}
 
 /* ───── 电脑端通用 ───── */
 .ft-app { background: var(--ft-page-bg); color: var(--ft-text); }

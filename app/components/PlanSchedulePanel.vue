@@ -6,12 +6,20 @@ import { todayDay } from '#shared/dates'
 type Board = ClientResponse<'/api/projects', 'GET'>
 type Row = Board['rows'][number]
 
+const route = useRoute()
+const router = useRouter()
 const { data, pending, error, refresh } = await useApiFetch<Board>('/api/projects', { key: 'plan-schedule-board' })
 
 const month = ref(todayDay().slice(0, 7))
 const search = ref('')
 const busy = ref(false)
 const capacity = ref(DEFAULT_CAPACITY)
+const activeUnitWo = computed<string | null>({
+  get: () => (typeof route.query.scheduleWo === 'string' && route.query.scheduleWo ? route.query.scheduleWo : null),
+  set: (v) => void router.replace({ query: { ...route.query, scheduleWo: v || undefined } }),
+})
+const selectedUnitRow = computed(() => rows.value.find((r) => r.wo === activeUnitWo.value) ?? null)
+const canOperateUnits = (r: Row) => r.rights.ship || r.rights.production || r.rights.quality || r.rights.manage
 
 const rows = computed(() => data.value?.rows ?? [])
 const months = computed(() => (month.value ? rollingMonths(month.value) : []))
@@ -40,7 +48,7 @@ const columns = computed(() => [
   { title: '合同台数', key: 'qty', width: 84, align: 'right' as const },
   ...months.value.map((m) => ({ title: m, key: `m:${m}`, width: 82, align: 'center' as const })),
   { title: '冲突提醒', key: 'conflicts', width: 170 },
-  { title: '操作', key: 'ops', width: 104, align: 'right' as const, fixed: 'right' as const },
+  { title: '操作', key: 'ops', width: 184, align: 'right' as const, fixed: 'right' as const },
 ])
 
 async function saveCapacity() {
@@ -201,8 +209,11 @@ async function submitSchedule() {
               <span v-else class="cell-sub">正常</span>
             </template>
             <template v-else-if="column.key === 'ops'">
-              <a-button v-if="data?.canPlan" size="small" @click="openScheduleByWo(record.wo)">排产调整</a-button>
-              <NuxtLink v-else :to="{ path: '/plan', query: { wo: record.wo } }"><a-button size="small">看总计划</a-button></NuxtLink>
+              <a-space size="small">
+                <a-button v-if="canOperateUnits(record as Row)" size="small" type="primary" ghost @click="activeUnitWo = record.wo">交付登记</a-button>
+                <a-button v-if="data?.canPlan" size="small" @click="openScheduleByWo(record.wo)">排产调整</a-button>
+                <NuxtLink v-else-if="!canOperateUnits(record as Row)" :to="{ path: '/plan', query: { wo: record.wo } }"><a-button size="small">看总计划</a-button></NuxtLink>
+              </a-space>
             </template>
           </template>
         </a-table>
@@ -241,6 +252,15 @@ async function submitSchedule() {
         </a-form-item>
       </a-form>
     </a-modal>
+
+    <DeliveryUnitDrawer
+      :open="!!selectedUnitRow"
+      :row="selectedUnitRow"
+      :can-plan="!!data?.canPlan"
+      :today="data?.today ?? todayDay()"
+      @close="activeUnitWo = null"
+      @changed="refresh()"
+    />
   </div>
 </template>
 

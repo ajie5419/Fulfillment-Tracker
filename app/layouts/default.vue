@@ -292,7 +292,7 @@ onBeforeUnmount(() => {
       <div ref="contentEl" class="content ft-content">
         <slot />
       </div>
-      <AppVersion v-if="collapsed" />
+      <AppVersion v-if="collapsed" class="version-print-hide" />
     </a-layout>
     </a-layout>
   </a-layout>
@@ -376,5 +376,28 @@ onBeforeUnmount(() => {
   .header { padding: 0 14px; }
   .search { display: none; }
   .content { padding: 14px; }
+}
+@media print {
+  .ft-app,
+  .frame,
+  .main,
+  .content {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: var(--ft-page-bg) !important;
+  }
+  .sider,
+  .sider-mask,
+  .header,
+  .version-print-hide {
+    display: none !important;
+  }
+  .content {
+    padding: 0 !important;
+    scrollbar-gutter: auto !important;
+  }
 }
 </style>

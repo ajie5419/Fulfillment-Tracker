@@ -113,8 +113,13 @@ export function batchSteps(data: PlanData, row: BatchProgress) {
   const node = (kind: string) => nodes.find(n => n.milestone === kind)
   function add(action: HandoffAction, ordinal: number, milestone: Milestone, path = '/delivery') {
     const target = node(milestone)
+    const link = path.startsWith('/plan?tab=schedule')
+      ? `${path}&scheduleWo=${encodeURIComponent(data.workOrderNumber)}`
+      : path === '/delivery'
+        ? `/delivery/${encodeURIComponent(data.workOrderNumber)}?tab=acceptance`
+        : `${path}?wo=${encodeURIComponent(data.workOrderNumber)}`
     const step = grouped.get(action) ?? { action, label: HANDOFF_TEXT[action], owner: BUSINESS_DEPT_NAME[MILESTONE_DEPT[milestone]], units: [] as number[],
-      due: target ? dateFieldDay(target.planDate) : null, link: path + '?wo=' + encodeURIComponent(data.workOrderNumber) }
+      due: target ? dateFieldDay(target.planDate) : null, link }
     step.units.push(ordinal)
     grouped.set(action, step)
   }
@@ -123,11 +128,11 @@ export function batchSteps(data: PlanData, row: BatchProgress) {
   for (const u of row.members) {
     if (row.awaitingPlan && !u.assembled && !u.departed) add('BUY_ISSUE', u.ordinal, node('ISSUE') ? 'ISSUE' : 'MATERIAL', '/purchase-plans')
     if (u.accepted && u.receipt) continue
-    if (u.departed) add(u.siteNote ? 'ACCEPT_BATCH' : 'SITE_FOLLOW', u.ordinal, 'ACCEPTED')
-    else if (u.tested && node('INSPECTED') && !u.inspected) add('INSPECT_BATCH', u.ordinal, 'INSPECTED')
-    else if (u.tested) add('SHIP_BATCH', u.ordinal, 'DEPARTED')
-    else if (u.assembled) add('TEST_BATCH', u.ordinal, 'TESTED')
-    else if (row.ready && !blocked) add('BUILD_BATCH', u.ordinal, 'ASSEMBLED')
+    if (u.departed) add(u.siteNote ? 'ACCEPT_BATCH' : 'SITE_FOLLOW', u.ordinal, 'ACCEPTED', '/delivery')
+    else if (u.tested && node('INSPECTED') && !u.inspected) add('INSPECT_BATCH', u.ordinal, 'INSPECTED', '/plan?tab=schedule')
+    else if (u.tested) add('SHIP_BATCH', u.ordinal, 'DEPARTED', '/plan?tab=schedule')
+    else if (u.assembled) add('TEST_BATCH', u.ordinal, 'TESTED', '/plan?tab=schedule')
+    else if (row.ready && !blocked) add('BUILD_BATCH', u.ordinal, 'ASSEMBLED', '/plan?tab=schedule')
     else if ((!row.total && !row.awaitingPlan) || row.readyParts < row.partCount) add('KIT_CHECK', u.ordinal, 'KIT', '/kitting')
   }
   return [...grouped.values()]

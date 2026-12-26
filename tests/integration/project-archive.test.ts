@@ -253,13 +253,19 @@ describe.skipIf(!DB)('project archive dossier (MySQL)', () => {
     const result = await archive.getProjectArchive(wo, adminCtx)
     expect(result.summary.totalLeafNodes).toBe(2)
     expect(result.summary.delayedLeafNodes).toBe(1)
+    expect(result.summary.sourceDelayedNodes).toBe(1)
+    expect(result.summary.sourceDelayRate).toBe(50)
     expect(result.summary.delayRate).toBe(50)
     expect(result.summary.delayedDepts).toEqual([
-      expect.objectContaining({ dept: 'PURCHASE', label: '采购部', delayedNodes: 1, maxDelayDays: 5 }),
+      expect.objectContaining({ dept: 'PURCHASE', label: '采购部', sourceNodes: 1, maxSourceDelayDays: 5 }),
     ])
     expect(result.summary.shippedAt).toBe(addDays(today, -1))
     expect(result.summary.completedAt).toBe(today)
-    expect(result.summary.deliveryVarianceDays).toBe(2)
+    // Delivery variance compares shippedAt (today - 1) against due (today - 2) = +1 day, independent of acceptance date.
+    expect(result.summary.deliveryVarianceDays).toBe(1)
+    expect(result.summary.acceptanceLagDays).toBe(1)
+    expect(result.milestones).toHaveLength(6)
+    expect(result.materials.map((m) => m.folder).sort()).toEqual(['ACCEPTANCE', 'DESIGN', 'PROCESS_QUALITY'])
 
     expect(result.checklist.readyCount).toBe(6)
     expect(result.quality).toMatchObject({ totalInspections: 2, failedInspections: 1, passRate: 50, unqualifiedQty: 1 })

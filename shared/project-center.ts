@@ -161,6 +161,7 @@ export const projectBody = z.object({
 })
 export const batchQuery = projectBody.pick({ workOrderNumber: true })
 export const MAX_VERIFY_ARCHIVE_BATCH = 100
+export const LONG_UNACCEPTED_DAYS = 30
 export const verifyArchiveBody = z.object({
   workOrderNumbers: z
     .array(z.string().trim().min(1).max(64))

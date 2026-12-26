@@ -45,5 +45,7 @@ it.each([true, false])('shows batch-specific owners, missing items and destinati
   expect(b?.text()).not.toContain('motor')
   expect(b?.get('a').attributes('href')).toBe((mobile ? '/m' : '') + '/delivery?wo=WO-1')
   expect(workbench.handoffLink('/kitting?wo=WO-1', mobile)).toBe((mobile ? '/m' : '') + '/kitting?wo=WO-1')
+  expect(workbench.handoffLink('/delivery/WO-1?tab=acceptance', mobile)).toBe(mobile ? '/m/delivery?wo=WO-1' : '/delivery/WO-1?tab=acceptance')
+  expect(workbench.handoffLink('/plan?tab=schedule&scheduleWo=WO-1', mobile)).toBe(mobile ? '/m/delivery?wo=WO-1' : '/plan?tab=schedule&scheduleWo=WO-1')
   wrapper.unmount()
 })
