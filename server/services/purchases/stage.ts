@@ -65,7 +65,8 @@ export async function updatePurchaseStage(id: string, input: StageUpdateInput, a
   return purchaseTx(async (tx) => {
     const line = await lockLine(tx, id)
     if (line.status === 'CANCELLED') throw new FlowError('这一项已取消，不能切换阶段')
-    if ((line.planBatch || line.qualifiedQty || await tx.purchasePlanItem.count({ where: { convertedLineId: id } }))) {
+    // All completion paths use applyArrival, including manual recovery after undo.
+    if (input.stage !== 'QUALIFIED_STORED' && (line.planBatch || line.qualifiedQty || await tx.purchasePlanItem.count({ where: { convertedLineId: id } }))) {
       if (line.reportedAt || line.dispatchedAt || ['ARRIVED_UNINSPECTED','ARRIVED_INSPECTING','QUALIFIED_STORED','UNQUALIFIED_REWORK'].includes(input.stage))
         throw new FlowError('由 QMS 报检和检验结果更新到货阶段')
       if (input.stage === 'SHIPPED') throw new FlowError('请在批量更新中填写实际发货日期和物流信息')

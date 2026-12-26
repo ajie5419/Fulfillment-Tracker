@@ -1,4 +1,5 @@
 import { recordSplit } from '../plan/split-submission'
+import { recordAudit } from '../audit/record'
 import { awaitingDispatch, PURCHASE_STAGE_GROUPS, PURCHASE_STAGE_TEXT, type PurchaseStageGroupKey } from '../../../shared/purchases'
 import { CONFIRM_TECH_AGREEMENT } from '../../../shared/todo-actions'
 import { PROJECT_READY_REMINDER } from '../../../shared/project-center'
@@ -333,13 +334,26 @@ export interface ArrivalInput {
   qmsInspectionId?: string | null
 }
 
+/** QMS reports integer counts only. Fractional demand needs an explicit reconciliation.
+ * A retained inspection ID means the operator undid an arrival and automatic matching is disabled.
+ */
+function manualReconciliation(line: PurchaseLine) {
+  return !!line.qmsInspectionId || !Number.isInteger(Number(line.quantity))
+}
+
 /** 在已锁住的采购行上记到货（手工确认、进货检验自动确认共用） */
 export async function applyArrival(tx: Tx, line: PurchaseLine, input: ArrivalInput, actorId: string | null) {
   if (line.status === 'ARRIVED') throw new FlowError('这一项已经确认到货了，请刷新')
   if (line.status === 'CANCELLED') throw new FlowError('这一项已取消，不用确认到货')
   const now = new Date()
-  // Legacy standalone entries retain manual confirmation until partial quantities have been credited.
-  if (!input.qmsInspectionId && (line.planBatch || line.qualifiedQty || await tx.purchasePlanItem.count({ where: { convertedLineId: line.id } })) && !line.qmsInspectionId) throw new FlowError('分批或已报检物料须由 QMS 检验完成后确认')
+  if (!input.qmsInspectionId && !line.qmsInspectionId) {
+    if (manualReconciliation(line)) {
+      if (line.stage === 'UNQUALIFIED_REWORK' || await tx.incomingCheck.count({ where: { purchaseLineId: line.id, result: { in: ['TRACKING', 'MANUAL_TRACKING'] } } }))
+        throw new FlowError('仍有待检或返修的报检单，请先在 QMS 完成检验')
+    } else if (line.planBatch || line.qualifiedQty || await tx.purchasePlanItem.count({ where: { convertedLineId: line.id } })) {
+      throw new FlowError('分批或已报检物料须由 QMS 检验完成后确认')
+    }
+  }
   const arrivedDate = input.arrivedDate ?? todayDate(now)
   assertNotFuture(arrivedDate, now)
   const late = lineProgress({ ...line, status: 'ARRIVED', arrivedDate }, now).late
@@ -414,6 +428,10 @@ export async function confirmArrival(id: string, input: ArrivalInput, actorId: s
   return purchaseTx(async (tx) => {
     const line = await lockLine(tx, id)
     const r = await applyArrival(tx, line, { ...input, qmsInspectionId: null }, actorId)
+    if (manualReconciliation(line)) {
+      await recordAudit(tx, { action: 'purchase.reconcile', actorId, entityType: 'PurchaseLine', entityId: id,
+        metadata: { quantity: String(line.quantity), qualifiedQty: line.qualifiedQty, restored: !!line.qmsInspectionId } })
+    }
     return { id, late: r.late, readySent: r.readySent }
   })
 }
@@ -480,6 +498,7 @@ async function describeLines(rows: LineWithPayments[], now: Date, amountVisible:
     return {
       ...r,
       awaitingDispatch: awaitingDispatch({ ...r, payments }),
+      manualReconciliation: manualReconciliation(r),
       qmsManaged: !!(purchasePlanItem || r.planBatch || r.qualifiedQty),
       contract: contract && amountVisible(r.workOrderNumber) ? { ...contract, total: Number(contract.total) } : null,
       unitPrice: amountVisible(r.workOrderNumber) ? num(r.unitPrice) : null,

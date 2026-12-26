@@ -131,10 +131,28 @@ describe.skipIf(!DB)('采购计划下发集成', () => {
     expect((await plans.listPurchasePlans({ workOrderNumber: WO })).rows.find(x => x.id === p.id)?.progress.arrived).toBe(1)
     await purchases.undoArrival(lineId)
     expect((await plans.getPurchasePlan(p.id)).progress.arrived).toBe(0)
+    expect(await purchases.getLine(lineId)).toMatchObject({ manualReconciliation: true, qmsInspectionId: lineId })
+    const { updatePurchaseStage } = await import('../../server/services/purchases/stage')
+    await updatePurchaseStage(lineId, { stage: 'QUALIFIED_STORED' }, 'pp-buyer')
+    expect((await plans.getPurchasePlan(p.id)).progress.arrived).toBe(1)
     expect((await plans.convertPurchasePlan(p.id, [i.id], 'pp-buyer')).failed).toBe(1)
     expect((await plans.convertPurchasePlan(p.id, [j.id], 'pp-buyer')).succeeded).toBe(1)
     expect(await db.todo.count({ where: { refId: p.id, status: 'OPEN' } })).toBe(0)
     await expect(purchases.deleteLine(lineId)).rejects.toThrow()
+  })
+  it('allows explicit reconciliation of a fractional plan line without rounding QMS counts', async () => {
+    const plan = await plans.createPurchasePlan(head(), 'pp-tech')
+    await plans.savePurchasePlanItem(plan.id, null, item('小数线缆'))
+    await plans.changePurchasePlanStatus(plan.id, 'issue', 'pp-tech')
+    const id = (await plans.convertPurchasePlan(plan.id, undefined, 'pp-buyer')).results[0]?.lineId
+    if (!id) throw new Error('missing line')
+    expect(await purchases.getLine(id)).toMatchObject({ manualReconciliation: true, quantity: 2.5 })
+    await db.incomingCheck.create({ data: { qmsInspectionId: id, purchaseLineId: id, result: 'TRACKING' } })
+    try {
+      await expect(purchases.confirmArrival(id, { source: 'PC' }, 'pp-buyer')).rejects.toThrow('待检')
+    } finally { await db.incomingCheck.delete({ where: { qmsInspectionId: id } }) }
+    await purchases.confirmArrival(id, { source: 'PC' }, 'pp-buyer')
+    expect(await purchases.getLine(id)).toMatchObject({ status: 'ARRIVED', quantity: 2.5, qualifiedQty: 0 })
   })
   it('撤回作废未处理待办，再下发保留已转项且不重复转入', async () => {
     const p = await plans.createPurchasePlan(head(), 'pp-tech')

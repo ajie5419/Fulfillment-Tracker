@@ -391,6 +391,7 @@ async function paid() {
 
   <a-modal :open="!!arriving" :title="`合格入库：${arriving?.materialName ?? ''}`" ok-text="确认合格入库" :confirm-loading="busy" @ok="confirmArrive" @cancel="arriving = null">
     <a-form v-if="arriving" layout="vertical">
+      <a-alert v-if="arriving.manualReconciliation" type="warning" show-icon :message="arriving.qmsInspectionId ? '该行曾撤销到货，请核对原报检记录后重新确认。' : 'QMS 仅提供整数报检量，请核实全部小数需求已到货并检验合格后再确认。'" />
       <p class="muted">{{ arriving.workOrderNumber }} · {{ qtyText(arriving) }} · {{ arriving.supplierName ?? '未填供应商' }} · 计划日 {{ dayText(arriving.needDate) }}{{ arriving.promisedDate ? ` · 承诺 ${dayText(arriving.promisedDate)}` : '' }}</p>
       <a-form-item label="入库日期"><UiDatePicker v-model:value="arrival.arrivedDate" :allow-clear="false" /></a-form-item>
       <template v-if="arrivalLate">

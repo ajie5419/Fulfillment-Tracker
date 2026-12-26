@@ -75,7 +75,7 @@ const isUrgent = computed(() => {
         <UiStatusTag v-if="row.awaitingDispatch" tone="late">已付未发</UiStatusTag>
         <span v-if="row.planBatch"> · 第 {{ row.planBatch }} 批</span>
         <span class="pur-qty">{{ qtyText(row) }}</span>
-        <span v-if="row.reportedAt">报检 {{ dayText(row.reportedAt) }} · 合格 {{ row.qualifiedQty }}/{{ row.quantity }}</span>
+        <span v-if="row.reportedAt">报检 {{ dayText(row.reportedAt) }} · QMS 合格 {{ row.qualifiedQty }}/{{ row.quantity }}</span>
         <span v-if="row.spec" class="pur-spec" :title="row.spec">{{ row.spec }}</span>
         <UiAlertMark :level="row.alertLevel === 'RED' || row.late ? 'late' : row.alertLevel === 'YELLOW' ? 'risk' : null" />
       </div>
@@ -142,6 +142,7 @@ const isUrgent = computed(() => {
     <!-- 右栏：核心操作 -->
     <div class="pur-ops">
       <a-button v-if="canTechConfirm" size="small" type="primary" class="ft-btn-ink" @click="emit('techConfirm')">确认技术协议</a-button>
+      <a-button v-else-if="row.manualReconciliation && row.status === 'OPEN' && canEdit" size="small" :disabled="busy" @click="emit('arrive')">{{ row.qmsInspectionId ? '重新确认入库' : '核对数量入库' }}</a-button>
       <span v-else-if="row.qmsManaged && row.status === 'OPEN'" class="pur-link-hint">QMS 确认到货</span>
       <a-button
         v-else-if="canEdit && row.status === 'OPEN' && row.stage === 'SHIPPED'"
