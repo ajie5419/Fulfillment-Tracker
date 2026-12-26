@@ -5,7 +5,7 @@ import { PROJECT_STATUS, PROJECT_STATUS_TONE, type ProjectAction, projectBody } 
 import { todayDay } from '#shared/dates'
 
 definePageMeta({ layout: 'mobile' })
-useHead({ title: '发货与验收' })
+useHead({ title: '归档与验收' })
 
 type Board = ClientResponse<'/api/projects', 'GET'>
 type Row = Board['rows'][number]
@@ -61,7 +61,7 @@ async function save(row: Row, action: ProjectAction, file?: File) {
 
 <template>
   <div class="m-delivery">
-    <van-nav-bar title="发货与验收" left-arrow right-text="刷新" @click-left="navigateTo('/m')" @click-right="refresh()" />
+    <van-nav-bar title="归档与验收" left-arrow right-text="刷新" @click-left="navigateTo('/m')" @click-right="refresh()" />
     <van-search v-model="search" placeholder="搜工单号、设备、客户、合同号" />
 
     <van-loading v-if="pending" class="m-center" />

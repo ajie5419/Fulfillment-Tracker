@@ -4,7 +4,7 @@ import { PROJECT_STATUS, PROJECT_STATUS_TONE, type ProjectStatus } from '#shared
 import { todayDay } from '#shared/dates'
 import { projectWorkbook } from '../utils/projectWorkbook'
 
-useHead({ title: '发货与验收' })
+useHead({ title: '归档与验收' })
 
 type Board = ClientResponse<'/api/projects', 'GET'>
 type Row = Board['rows'][number]
@@ -29,13 +29,20 @@ const rows = computed(() => data.value?.rows ?? [])
 const allUnits = computed(() => rows.value.flatMap((r) => r.units))
 const selectedRow = computed(() => rows.value.find((r) => r.wo === activeWo.value) ?? null)
 
-const stats = computed(() => ({
-  planShip: allUnits.value.filter((u) => u.shipmentPlan?.startsWith(month.value)).length,
-  actualShip: allUnits.value.filter((u) => u.departed?.startsWith(month.value)).length,
-  planAccept: allUnits.value.filter((u) => u.acceptancePlan?.startsWith(month.value)).length,
-  backlogAccept: allUnits.value.filter((u) => u.departed && !u.accepted).length,
-}))
-const statDisplay = (n: number) => (pending.value || error.value ? '—' : n)
+const stats = computed(() => {
+  const withPlan = rows.value.filter((r) => r.fulfillment.delayRate != null)
+  const avgDelayRate = withPlan.length
+    ? Number((withPlan.reduce((sum, r) => sum + (r.fulfillment.delayRate ?? 0), 0) / withPlan.length).toFixed(1))
+    : null
+  return {
+    actualShip: allUnits.value.filter((u) => u.departed?.startsWith(month.value)).length,
+    actualAccept: allUnits.value.filter((u) => u.accepted?.startsWith(month.value)).length,
+    backlogAccept: allUnits.value.filter((u) => u.departed && !u.accepted).length,
+    archivedOrders: rows.value.filter((r) => Boolean(r.completed)).length,
+    avgDelayRate,
+  }
+})
+const statDisplay = (n: number | string | null) => (pending.value || error.value || n == null ? '—' : n)
 
 const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
@@ -50,14 +57,13 @@ const filtered = computed(() => {
 })
 
 const columns = [
-  { title: '工单号', key: 'wo', width: 145 },
-  { title: '设备 / 客户', key: 'name', width: 210 },
-  { title: '合同交期', key: 'due', width: 108 },
-  { title: '履约状态', key: 'status', width: 112 },
-  { title: '组装', key: 'assembled', width: 84, align: 'right' as const },
-  { title: '离厂（本月 / 累计）', key: 'shipped', width: 148 },
-  { title: '验收（本月 / 累计）', key: 'accepted', width: 148 },
-  { title: '待验收', key: 'backlog', width: 78, align: 'right' as const },
+  { title: '工单号', key: 'wo', width: 140 },
+  { title: '设备 / 客户', key: 'name', width: 190 },
+  { title: '启动 / 完成', key: 'period', width: 150 },
+  { title: '履约状态', key: 'status', width: 102 },
+  { title: '离厂 / 验收', key: 'progress', width: 146 },
+  { title: '节点延期率', key: 'delayRate', width: 100, align: 'right' as const },
+  { title: '延期部门', key: 'delayedDepts', width: 170 },
   { title: '操作', key: 'ops', width: 112, align: 'right' as const },
 ]
 
@@ -68,7 +74,7 @@ async function exportExcel() {
     const bytes = await projectWorkbook(data.value, month.value || data.value.today.slice(0, 7))
     const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)]))
     const link = document.createElement('a')
-    link.download = `发货验收台账-${data.value.today}.xlsx`
+    link.download = `项目归档验收台账-${data.value.today}.xlsx`
     link.href = url
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -82,26 +88,26 @@ async function exportExcel() {
 
 <template>
   <div class="delivery-page">
-    <UiPageHero title="发货与验收" summary="按单台设备管理出厂编号、分批离厂、现场跟进、客户验收单及单台设备档案">
+    <UiPageHero title="归档与验收" summary="负责现场验收及项目履约过程全貌归档：启动/完成时间、延期率、延期部门与原因、单台档案及过程资料">
       <template #actions>
         <a-button v-if="data?.canPlan" @click="importOpen = true">导入历史 Excel</a-button>
-        <a-button :loading="exporting" :disabled="!data" @click="exportExcel">导出台账 Excel</a-button>
+        <a-button :loading="exporting" :disabled="!data" @click="exportExcel">导出归档台账</a-button>
         <UiRefreshButton @click="refresh()" />
       </template>
     </UiPageHero>
 
     <div class="ft-stats">
-      <UiStatCard :label="`${month} 计划离厂`" :value="statDisplay(stats.planShip)" unit="台" clickable :active="stageFilter === 'to_ship'" @click="stageFilter = stageFilter === 'to_ship' ? 'all' : 'to_ship'" />
-      <UiStatCard :label="`${month} 实际离厂`" :value="statDisplay(stats.actualShip)" unit="台" tone="done" />
-      <UiStatCard :label="`${month} 计划验收`" :value="statDisplay(stats.planAccept)" unit="台" />
       <UiStatCard label="已离厂待验收" :value="statDisplay(stats.backlogAccept)" unit="台" tone="risk" clickable :active="stageFilter === 'awaiting_accept'" @click="stageFilter = stageFilter === 'awaiting_accept' ? 'all' : 'awaiting_accept'" />
+      <UiStatCard label="已验收归档" :value="statDisplay(stats.archivedOrders)" unit="项" tone="done" clickable :active="stageFilter === 'accepted'" @click="stageFilter = stageFilter === 'accepted' ? 'all' : 'accepted'" />
+      <UiStatCard label="平均节点延期率" :value="statDisplay(stats.avgDelayRate)" unit="%" />
+      <UiStatCard :label="`${month} 离厂 / 验收`" :value="pending || error ? '—' : `${stats.actualShip} / ${stats.actualAccept}`" unit="台" />
     </div>
 
-    <a-result v-if="error && !pending" status="error" title="发货验收数据加载失败" :sub-title="apiError(error)">
+    <a-result v-if="error && !pending" status="error" title="归档与验收数据加载失败" :sub-title="apiError(error)">
       <template #extra><a-button type="primary" @click="refresh()">重试</a-button></template>
     </a-result>
 
-    <UiSectionCard v-else title="工单设备交付台账" padding="none">
+    <UiSectionCard v-else title="项目归档与验收台账" padding="none">
       <template #extra>
         <div class="deliv-tools">
           <a-segmented
@@ -109,9 +115,9 @@ async function exportExcel() {
             size="small"
             :options="[
               { value: 'all', label: '全部' },
-              { value: 'to_ship', label: '待发完' },
               { value: 'awaiting_accept', label: '待验收' },
-              { value: 'accepted', label: '已验收' },
+              { value: 'to_ship', label: '待发完' },
+              { value: 'accepted', label: '已归档' },
               { value: 'focus', label: '重点项目' },
             ]"
           />
@@ -137,30 +143,32 @@ async function exportExcel() {
             <div class="main">{{ record.name || '—' }} <UiStatusTag v-if="record.focus" tone="risk">{{ record.focusLevelLabel || '重点' }}</UiStatusTag></div>
             <div class="sub">{{ record.customer }}</div>
           </template>
-          <template v-else-if="column.key === 'due'">
-            <span class="mono" :class="{ late: record.delayed }">{{ record.due }}</span>
+          <template v-else-if="column.key === 'period'">
+            <div class="mono">起 {{ record.fulfillment.startedAt || '—' }}</div>
+            <div class="sub mono" :class="{ late: record.delayed }">
+              {{ record.fulfillment.completedAt ? `完 ${record.fulfillment.completedAt}` : `交期 ${record.due}` }}
+            </div>
           </template>
           <template v-else-if="column.key === 'status'">
             <UiStatusTag :tone="statusTone[record.status as ProjectStatus]">{{ PROJECT_STATUS[record.status as ProjectStatus] }}</UiStatusTag>
           </template>
-          <template v-else-if="column.key === 'assembled'">
-            <span class="mono">{{ record.assembled }}/{{ record.quantity }}</span>
+          <template v-else-if="column.key === 'progress'">
+            <div class="mono">离厂 <b>{{ record.shipped }}/{{ record.quantity }}</b></div>
+            <div class="sub mono" :class="{ risk: record.shipped - record.accepted > 0 }">验收 {{ record.accepted }}/{{ record.quantity }}<template v-if="record.shipped - record.accepted > 0">（待 {{ record.shipped - record.accepted }}）</template></div>
           </template>
-          <template v-else-if="column.key === 'shipped'">
-            <span class="mono">
-              本月 {{ record.units.filter((u: Row['units'][number]) => u.departed?.startsWith(month)).length }}/{{ record.units.filter((u: Row['units'][number]) => u.shipmentPlan?.startsWith(month)).length }} · 累计 <b>{{ record.shipped }}/{{ record.quantity }}</b>
+          <template v-else-if="column.key === 'delayRate'">
+            <span class="mono" :class="{ late: (record.fulfillment.delayRate ?? 0) > 0 }">
+              {{ record.fulfillment.delayRate == null ? '—' : `${record.fulfillment.delayRate}%` }}
             </span>
           </template>
-          <template v-else-if="column.key === 'accepted'">
-            <span class="mono">
-              本月 {{ record.units.filter((u: Row['units'][number]) => u.accepted?.startsWith(month)).length }}/{{ record.units.filter((u: Row['units'][number]) => u.acceptancePlan?.startsWith(month)).length }} · 累计 <b>{{ record.accepted }}/{{ record.quantity }}</b>
-            </span>
-          </template>
-          <template v-else-if="column.key === 'backlog'">
-            <span class="mono" :class="{ risk: record.shipped - record.accepted > 0 }">{{ record.shipped - record.accepted }}</span>
+          <template v-else-if="column.key === 'delayedDepts'">
+            <span v-if="!record.fulfillment.delayedDepts.length" class="sub">—</span>
+            <div v-else class="dept-list">
+              <UiStatusTag v-for="d in record.fulfillment.delayedDepts.slice(0, 3)" :key="d.dept" tone="late">{{ d.label }} {{ d.delayedNodes }}</UiStatusTag>
+            </div>
           </template>
           <template v-else-if="column.key === 'ops'">
-            <a-button size="small" @click="activeWo = record.wo">管理设备</a-button>
+            <a-button size="small" @click="activeWo = record.wo">归档与验收</a-button>
           </template>
         </template>
       </a-table>
@@ -188,4 +196,5 @@ async function exportExcel() {
 .mono { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .late { color: var(--ft-late-text); font-weight: 600; }
 .risk { color: var(--ft-risk-text); font-weight: 600; }
+.dept-list { display: flex; flex-wrap: wrap; gap: 4px; }
 </style>

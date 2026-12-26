@@ -29,7 +29,7 @@ const groups = computed(() => {
     { title: '项目', items: show([
       { key: '/board', label: '项目总览' },
       { key: '/plan', label: '项目计划' },
-      { key: '/delivery', label: '发货与验收' },
+      { key: '/delivery', label: '归档与验收' },
       ...(navigation.value.management || me.value?.can?.plan ? [{ key: '/reports', label: '周报月报' }] : []),
       ...(navigation.value.management ? [issues] : []),
     ]) },
@@ -89,7 +89,7 @@ const selected = computed(() => {
 const ROUTE_TITLES: Record<string, string> = {
   '/': '工作台', '/calendar': '项目日历', '/risks': '异常处理',
   '/panorama': '项目全景',
-  '/projects': '项目总览', '/delivery': '发货与验收', '/reports': '周报月报',
+  '/projects': '项目总览', '/delivery': '归档与验收', '/reports': '周报月报',
   '/board': '项目总览', '/plan': '项目计划', '/dept-plan': '部门计划',
   '/drawings': '设计任务', '/process': '工艺任务', '/releases': '发放签收',
   '/purchase-plans': '采购计划', '/purchases': '到货执行', '/payments': '资金管理', '/kitting': '齐套详情',

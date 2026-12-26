@@ -10,6 +10,9 @@ export interface ClientApi {
   '/api/projects/batches': {
     GET: Endpoint<typeof import('../../server/api/projects/batches.get').default, never, z.input<typeof import('../../shared/project-center').batchQuery>>
   }
+  '/api/projects/archive': {
+    GET: Endpoint<typeof import('../../server/api/projects/archive.get').default, never, z.input<typeof import('../../shared/project-center').batchQuery>>
+  }
   '/api/projects/verify-archive': {
     POST: Endpoint<typeof import('../../server/api/projects/verify-archive.post').default, z.input<typeof import('../../shared/project-center').verifyArchiveBody>, never>
   }

@@ -1,4 +1,5 @@
 import { batchLabel } from '../../../shared/batch-plan'
+import { summarizeFulfillment } from '../../../shared/project-archive'
 import { awaitingDispatch } from '../../../shared/purchases'
 import { planMetrics } from '../plan/metrics'
 import {
@@ -302,11 +303,34 @@ export async function ledger(ctx: RoleContext, visible?: string[]) {
           summary: parentIds.has(n.id),
           baseline: n.baselineDate && dateFieldDay(n.baselineDate),
           planned: dateFieldDay(n.planDate),
-          expected: fact?.expectedDay,
-          actual: fact?.actualDay,
+          expected: fact?.expectedDay ?? null,
+          actual: fact?.actualDay ?? null,
+          delayDays: fact?.delayDays ?? 0,
           late: fact?.source,
         }
       }) ?? []
+
+    const fulfillment = summarizeFulfillment({
+      publishedDay: plan?.publishedAt ? dateFieldDay(plan.publishedAt) : null,
+      effectiveDay: o.effectiveTime ? dateFieldDay(o.effectiveTime) : null,
+      dueDay: due,
+      expectedDay: metrics.expectedDelivery,
+      today,
+      quantity: o.quantity,
+      units: valid,
+      nodes: nodes.map((n) => ({
+        id: n.id,
+        name: n.name,
+        dept: n.dept,
+        summary: n.summary,
+        baseline: n.baseline ?? null,
+        planned: n.planned,
+        expected: n.expected,
+        actual: n.actual,
+        delayDays: n.delayDays,
+        source: Boolean(n.late),
+      })),
+    })
 
     const procList = proc(wo)
     const processSummary = procList.length
@@ -401,6 +425,7 @@ export async function ledger(ctx: RoleContext, visible?: string[]) {
       blockers: issueBlockers,
       coordination: coordItems,
       nodes,
+      fulfillment,
       expected: metrics.expectedDelivery,
       delayed,
       risk,

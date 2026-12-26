@@ -144,7 +144,7 @@ defineExpose({ refresh })
         class="project-kpi-card"
       >
         <template #extra>
-          <NuxtLink to="/delivery">发货与验收</NuxtLink>
+          <NuxtLink to="/delivery">归档与验收</NuxtLink>
           <NuxtLink to="/risks">异常管理</NuxtLink>
           <NuxtLink to="/reports">周报月报</NuxtLink>
         </template>

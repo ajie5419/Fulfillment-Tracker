@@ -147,7 +147,7 @@ function scrollToReminders() {
 <template>
   <div>
     <van-nav-bar title="工作台" right-text="切换账号" @click-right="logout" />
-    <van-cell title="发货与验收" label="单台设备出厂编号、离厂与客户验收单" icon="logistics" is-link to="/m/delivery" />
+    <van-cell title="归档与验收" label="现场验收、履约复盘全貌与项目资料归档" icon="logistics" is-link to="/m/delivery" />
 
     <div class="hello">
       <span class="hello-name">{{ me?.name }}</span>
