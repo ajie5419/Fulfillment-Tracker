@@ -1,7 +1,9 @@
 import { prisma } from '../../utils/prisma'
+import type { RoleContext } from '../auth/permissions'
 import { FlowError } from '../flow/errors'
 import { loadNames } from '../flow/names'
 import { loadPlans } from '../plan/queries'
+import { loadArchiveSections } from './archive-sections'
 import { dateFieldDay, dayDiff, todayDay } from '../../../shared/dates'
 import { BUSINESS_DEPT_NAME, type BusinessDeptCode } from '../../../shared/business-depts'
 import { COORDINATION_KIND, COORDINATION_STATE, impactsSchema } from '../../../shared/coordination'
@@ -46,8 +48,8 @@ export interface ArchiveMaterialItem {
   createdAt: string
 }
 
-/** 单工单「归档与验收」全貌总结：启动/完成时间、延期率、延期部门、全过程延期原因及所有执行过程资料。 */
-export async function getProjectArchive(workOrderNumber: string, now = new Date()) {
+/** 单工单「归档与验收」全貌总结：启动/完成时间、延期率、延期部门、全过程延期原因、6 块执行履历、完整性清单及所有执行过程资料。 */
+export async function getProjectArchive(workOrderNumber: string, ctx?: RoleContext, now = new Date()) {
   const order = await prisma.qmsWorkOrder.findFirst({
     where: { workOrderNumber, isDeleted: false },
     select: {
@@ -91,6 +93,9 @@ export async function getProjectArchive(workOrderNumber: string, now = new Date(
         materialName: true,
         spec: true,
         status: true,
+        supplierName: true,
+        contractNo: true,
+        contract: { select: { number: true, total: true } },
         needDate: true,
         arrivedDate: true,
         promisedDate: true,
@@ -107,6 +112,7 @@ export async function getProjectArchive(workOrderNumber: string, now = new Date(
         id: true,
         issueNo: true,
         category: true,
+        source: true,
         title: true,
         description: true,
         status: true,
@@ -127,6 +133,9 @@ export async function getProjectArchive(workOrderNumber: string, now = new Date(
         version: true,
         description: true,
         issuerId: true,
+        bomFileId: true,
+        changeConfirmedAt: true,
+        changeConfirmNote: true,
         createdAt: true,
       },
       orderBy: { createdAt: 'desc' },
@@ -338,7 +347,7 @@ export async function getProjectArchive(workOrderNumber: string, now = new Date(
     if (file.releaseId) {
       const rel = releaseById.get(file.releaseId)
       if (!rel) continue
-      const typeLabel = RELEASE_TYPE_TEXT[rel.type] ?? rel.type
+      const typeLabel = rel.bomFileId === file.id ? '技术 BOM 表' : (RELEASE_TYPE_TEXT[rel.type] ?? rel.type)
       materials.push({
         kind: 'RELEASE',
         kindLabel: ARCHIVE_MATERIAL_KIND_TEXT.RELEASE,
@@ -408,6 +417,18 @@ export async function getProjectArchive(workOrderNumber: string, now = new Date(
 
   materials.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 
+  const sections = await loadArchiveSections({
+    workOrderNumber,
+    quantity: order.quantity,
+    today,
+    ctx,
+    units,
+    purchases,
+    releases,
+    issues,
+    openCoordCount: matchedCoords.filter((m) => m.caseRow.state !== 'CLOSED').length,
+  })
+
   return {
     workOrderNumber: order.workOrderNumber,
     projectName: order.projectName,
@@ -418,6 +439,7 @@ export async function getProjectArchive(workOrderNumber: string, now = new Date(
     planStatus: plan?.status ?? 'NONE',
     startSourceLabel: summary.startSource ? ARCHIVE_START_SOURCE_TEXT[summary.startSource] : null,
     summary,
+    ...sections,
     delayedNodes,
     delayReasons,
     materials,

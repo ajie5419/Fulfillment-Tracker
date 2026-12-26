@@ -5,5 +5,5 @@ import { getProjectArchive } from '../../services/projects/archive'
 export default defineFlowHandler(async (event) => {
   const { workOrderNumber } = parseQuery(event, batchQuery)
   await assertCanSee(event, workOrderNumber)
-  return getProjectArchive(workOrderNumber)
+  return getProjectArchive(workOrderNumber, await getRoleContext(event))
 })

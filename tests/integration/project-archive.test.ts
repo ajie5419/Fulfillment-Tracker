@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { PrismaClient } from '@prisma/client'
+import type { RoleContext } from '../../server/services/auth/permissions'
 import { getTestDatabaseUrl } from '../helpers/test-database'
 import { addDays, parseDay } from '../../shared/dates'
 import { shanghaiDay } from '../../server/services/alerts/rules'
@@ -23,10 +24,15 @@ describe.skipIf(!DB)('project archive dossier (MySQL)', () => {
     }
     await db.uploadFile.deleteMany({ where: { id: { in: [fileReceiptId, fileReleaseId, fileDeviceId] } } })
     await db.release.deleteMany({ where: { workOrderNumber: wo } })
+    await db.qmsInspection.deleteMany({ where: { workOrderNumber: wo } })
+    await db.paymentRequest.deleteMany({ where: { workOrderNumber: wo } })
+    await db.projectReview.deleteMany({ where: { workOrderNumber: wo } })
+    await db.part.deleteMany({ where: { workOrderNumber: wo } })
     await db.projectDeviceRecord.deleteMany({ where: { workOrderNumber: wo } })
     await db.projectUnit.deleteMany({ where: { workOrderNumber: wo } })
     await db.projectProfile.deleteMany({ where: { workOrderNumber: wo } })
     await db.purchaseLine.deleteMany({ where: { workOrderNumber: wo } })
+    await db.procurementContract.deleteMany({ where: { number: 'HT-ARCHIVE-001' } })
     await db.issue.deleteMany({ where: { workOrderNumber: wo } })
     await db.planChangeLog.deleteMany({ where: { workOrderNumber: wo } })
     await db.planNode.deleteMany({ where: { workOrderNumber: wo } })
@@ -96,11 +102,22 @@ describe.skipIf(!DB)('project archive dossier (MySQL)', () => {
         actorId: actor,
       },
     })
+    await db.procurementContract.create({
+      data: {
+        number: 'HT-ARCHIVE-001',
+        supplier: '恒立液压',
+        signed: parseDay(addDays(today, -30)),
+        total: 88000,
+        terms: '货到验收付款',
+      },
+    })
     await db.purchaseLine.create({
       data: {
         workOrderNumber: wo,
         materialName: '比例液压阀',
         quantity: 2,
+        supplierName: '恒立液压',
+        contractNo: 'HT-ARCHIVE-001',
         needDate: parseDay(addDays(today, -10)),
         arrivedDate: parseDay(addDays(today, -5)),
         status: 'ARRIVED',
@@ -108,6 +125,73 @@ describe.skipIf(!DB)('project archive dossier (MySQL)', () => {
         delayNote: '阀块二次返修',
         buyerId: actor,
       },
+    })
+    await db.paymentRequest.create({
+      data: {
+        workOrderNumber: wo,
+        amount: 50000,
+        paidAmount: 50000,
+        requestDate: parseDay(addDays(today, -12)),
+        status: 'PAID',
+        requesterId: actor,
+      },
+    })
+    await db.qmsInspection.createMany({
+      data: [
+        {
+          id: 'insp-arch-pass',
+          requestNo: 'BJ-ARCH-1',
+          workOrderNumber: wo,
+          partName: '车架',
+          processName: '终检',
+          quantity: 1,
+          status: 'CLOSED',
+          inspectionResult: 'PASS',
+          submittedAt: new Date(),
+          closedAt: new Date(),
+          updatedAt: new Date(),
+        },
+        {
+          id: 'insp-arch-fail',
+          requestNo: 'BJ-ARCH-2',
+          workOrderNumber: wo,
+          partName: '液压阀',
+          processName: '来料检',
+          quantity: 2,
+          unqualifiedQuantity: 1,
+          status: 'INSPECTING',
+          inspectionResult: 'FAIL',
+          submittedAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ],
+    })
+    await db.release.create({
+      data: {
+        releaseNo: 'FF-ARCHIVE-CHG',
+        type: 'CHANGE',
+        workOrderNumber: wo,
+        version: 'V2',
+        description: '修改支腿安装孔距',
+        issuerId: actor,
+        changeConfirmedAt: new Date(),
+      },
+    })
+    await db.projectReview.create({
+      data: {
+        workOrderNumber: wo,
+        kind: 'PUBLISH',
+        state: 'APPROVED',
+        submittedBy: actor,
+        decidedBy: 'leader-1',
+        decidedAt: new Date(),
+        comment: '同意发布',
+        proposal: { type: 'PUBLISH' },
+        baseline: { nodes: [] },
+      },
+    })
+    await db.projectProfile.create({
+      data: { workOrderNumber: wo, sales: '张销售' },
     })
     await db.issue.create({
       data: {
@@ -145,6 +229,8 @@ describe.skipIf(!DB)('project archive dossier (MySQL)', () => {
         workOrderNumber: wo,
         ordinal: 1,
         serial: 'SN-ARCHIVE-001',
+        inspected: addDays(today, -2),
+        inspectionRef: 'ZJ-2026-001',
         departed: addDays(today, -1),
         accepted: today,
         receipt: fileReceiptId,
@@ -161,7 +247,10 @@ describe.skipIf(!DB)('project archive dossier (MySQL)', () => {
       },
     })
 
-    const result = await archive.getProjectArchive(wo)
+    const adminCtx: RoleContext = { userId: actor, isAdmin: true, roles: [], deptHeadOf: [], businessDept: 'PROJECT', pmOf: new Set([wo]) }
+    const viewerCtx: RoleContext = { userId: 'viewer-1', isAdmin: false, roles: [], deptHeadOf: [], businessDept: 'TECH', pmOf: new Set() }
+
+    const result = await archive.getProjectArchive(wo, adminCtx)
     expect(result.summary.totalLeafNodes).toBe(2)
     expect(result.summary.delayedLeafNodes).toBe(1)
     expect(result.summary.delayRate).toBe(50)
@@ -171,6 +260,29 @@ describe.skipIf(!DB)('project archive dossier (MySQL)', () => {
     expect(result.summary.shippedAt).toBe(addDays(today, -1))
     expect(result.summary.completedAt).toBe(today)
     expect(result.summary.deliveryVarianceDays).toBe(2)
+
+    expect(result.checklist.readyCount).toBe(6)
+    expect(result.quality).toMatchObject({ totalInspections: 2, failedInspections: 1, passRate: 50, unqualifiedQty: 1 })
+    expect(result.quality.unitInspections).toEqual([
+      { ordinal: 1, serial: 'SN-ARCHIVE-001', inspected: addDays(today, -2), inspectionRef: 'ZJ-2026-001' },
+    ])
+    expect(result.changes).toMatchObject({ count: 1, confirmedCount: 1 })
+    expect(result.procurement).toMatchObject({
+      totalLines: 1,
+      arrivedLines: 1,
+      delayedLines: 1,
+      onTimeRate: 0,
+      contractCount: 1,
+      canSeeAmount: true,
+      contractTotal: 88000,
+      paymentPaid: 50000,
+    })
+    expect(result.procurement.delayedSuppliers[0]).toMatchObject({ name: '恒立液压', delayedLines: 1, maxDelayDays: 5 })
+    expect(result.reviews).toMatchObject({ total: 1, approved: 1, returned: 0 })
+    expect(result.participants.some((p) => p.role === '销售' && p.names.includes('张销售'))).toBe(true)
+
+    const restricted = await archive.getProjectArchive(wo, viewerCtx)
+    expect(restricted.procurement).toMatchObject({ canSeeAmount: false, contractTotal: null, paymentRequested: null, paymentPaid: null })
 
     expect(result.delayReasons.map((r) => r.source)).toEqual(
       expect.arrayContaining(['PLAN_CHANGE', 'PURCHASE_DELAY', 'ISSUE']),

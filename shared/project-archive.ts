@@ -25,6 +25,82 @@ export const ARCHIVE_MATERIAL_KIND_TEXT = {
 } as const
 export type ArchiveMaterialKind = keyof typeof ARCHIVE_MATERIAL_KIND_TEXT
 
+export const ARCHIVE_CHECK_TEXT = {
+  SERIALS: '全部设备出厂编号已维护',
+  INSPECTIONS: '全部设备出厂检验已登记',
+  DEPARTED: '全部设备已登记离厂',
+  ACCEPTED: '全部设备已完成验收归档',
+  ISSUES_CLOSED: '异常问题与项目卡滞均已闭环',
+  DOCUMENTS: '图纸 / 工艺 / 资料已发放归档',
+} as const
+export type ArchiveCheckKey = keyof typeof ARCHIVE_CHECK_TEXT
+
+export interface ArchiveCheckItem {
+  key: ArchiveCheckKey
+  label: string
+  done: boolean
+  detail: string
+}
+
+export function buildArchiveChecklist(input: {
+  quantity: number
+  serialCount: number
+  inspectedCount: number
+  shippedCount: number
+  acceptedCount: number
+  receiptCount: number
+  openIssues: number
+  openCoords: number
+  releaseCount: number
+}): { readyCount: number; totalCount: number; items: ArchiveCheckItem[] } {
+  const qty = Math.max(0, input.quantity)
+  const items: ArchiveCheckItem[] = [
+    {
+      key: 'SERIALS',
+      label: ARCHIVE_CHECK_TEXT.SERIALS,
+      done: qty > 0 && input.serialCount >= qty,
+      detail: `${input.serialCount}/${qty} 台`,
+    },
+    {
+      key: 'INSPECTIONS',
+      label: ARCHIVE_CHECK_TEXT.INSPECTIONS,
+      done: qty > 0 && input.inspectedCount >= qty,
+      detail: `${input.inspectedCount}/${qty} 台`,
+    },
+    {
+      key: 'DEPARTED',
+      label: ARCHIVE_CHECK_TEXT.DEPARTED,
+      done: qty > 0 && input.shippedCount >= qty,
+      detail: `${input.shippedCount}/${qty} 台`,
+    },
+    {
+      key: 'ACCEPTED',
+      label: ARCHIVE_CHECK_TEXT.ACCEPTED,
+      done: qty > 0 && input.acceptedCount >= qty,
+      detail: `已验收 ${input.acceptedCount}/${qty} 台（附验收单 ${input.receiptCount} 份）`,
+    },
+    {
+      key: 'ISSUES_CLOSED',
+      label: ARCHIVE_CHECK_TEXT.ISSUES_CLOSED,
+      done: input.openIssues === 0 && input.openCoords === 0,
+      detail: input.openIssues === 0 && input.openCoords === 0
+        ? '全部已关闭'
+        : `未闭环异常 ${input.openIssues} 项 · 卡滞 ${input.openCoords} 项`,
+    },
+    {
+      key: 'DOCUMENTS',
+      label: ARCHIVE_CHECK_TEXT.DOCUMENTS,
+      done: input.releaseCount > 0,
+      detail: input.releaseCount > 0 ? `已发放 ${input.releaseCount} 份` : '暂无发放单',
+    },
+  ]
+  return {
+    readyCount: items.filter((i) => i.done).length,
+    totalCount: items.length,
+    items,
+  }
+}
+
 export interface ArchiveNodeInput {
   id: string
   name: string

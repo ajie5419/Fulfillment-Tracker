@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { summarizeFulfillment } from '../../shared/project-archive'
+import { buildArchiveChecklist, summarizeFulfillment } from '../../shared/project-archive'
 
 describe('summarizeFulfillment', () => {
   it('computes start/finish timeline, node delay rate and delayed departments', () => {
@@ -58,5 +58,38 @@ describe('summarizeFulfillment', () => {
     expect(res.delayedDepts).toEqual([])
     expect(res.shippedAt).toBeNull()
     expect(res.completedAt).toBeNull()
+  })
+
+  it('evaluates 6-item archive completeness checklist accurately', () => {
+    const partial = buildArchiveChecklist({
+      quantity: 2,
+      serialCount: 2,
+      inspectedCount: 1,
+      shippedCount: 2,
+      acceptedCount: 1,
+      receiptCount: 1,
+      openIssues: 1,
+      openCoords: 0,
+      releaseCount: 3,
+    })
+    expect(partial.totalCount).toBe(6)
+    expect(partial.readyCount).toBe(3)
+    expect(partial.items.find((i) => i.key === 'SERIALS')?.done).toBe(true)
+    expect(partial.items.find((i) => i.key === 'INSPECTIONS')?.done).toBe(false)
+    expect(partial.items.find((i) => i.key === 'ISSUES_CLOSED')?.done).toBe(false)
+    expect(partial.items.find((i) => i.key === 'DOCUMENTS')?.done).toBe(true)
+
+    const complete = buildArchiveChecklist({
+      quantity: 2,
+      serialCount: 2,
+      inspectedCount: 2,
+      shippedCount: 2,
+      acceptedCount: 2,
+      receiptCount: 2,
+      openIssues: 0,
+      openCoords: 0,
+      releaseCount: 1,
+    })
+    expect(complete.readyCount).toBe(6)
   })
 })

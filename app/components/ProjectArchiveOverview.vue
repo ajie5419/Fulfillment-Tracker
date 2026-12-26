@@ -85,6 +85,24 @@ const materialOptions = [
 
     <a-spin v-else :spinning="loading">
       <div v-if="dossier" class="archive-stack">
+        <!-- 0. 归档完整性检查清单 -->
+        <UiSectionCard title="归档完整性检查" sub="结项前自动核对单台编号、检验、离厂、验收单、异常闭环与技术资料">
+          <template #extra>
+            <span class="mono summary-pill" :class="dossier.checklist.readyCount === dossier.checklist.totalCount ? 'done' : 'risk'">
+              已齐备 {{ dossier.checklist.readyCount }}/{{ dossier.checklist.totalCount }} 项
+            </span>
+          </template>
+          <div class="check-grid">
+            <div v-for="c in dossier.checklist.items" :key="c.key" class="check-item">
+              <div class="check-head">
+                <UiStatusTag :tone="c.done ? 'done' : 'risk'">{{ c.done ? '齐备' : '待补' }}</UiStatusTag>
+                <span class="check-label">{{ c.label }}</span>
+              </div>
+              <span class="kv-sub mono">{{ c.detail }}</span>
+            </div>
+          </div>
+        </UiSectionCard>
+
         <!-- 1. 履约时间与周期全貌 -->
         <UiSectionCard title="履约时间与周期" sub="启动、交期、离厂与验收归档全貌">
           <div class="kv-grid">
@@ -152,6 +170,9 @@ const materialOptions = [
           </template>
         </UiSectionCard>
 
+        <!-- 2.5 六大履约执行履历 -->
+        <ProjectArchiveSections :dossier="dossier" />
+
         <!-- 3. 全过程延期原因汇总 -->
         <UiSectionCard title="延期原因全貌" sub="自动汇总计划调整、部门退回、采购延误、异常问题与项目卡滞记录">
           <template #extra>
@@ -209,6 +230,11 @@ const materialOptions = [
 .mono { font-variant-numeric: tabular-nums; }
 .late { color: var(--ft-late-text); }
 .done { color: var(--ft-done-text); }
+.risk { color: var(--ft-risk-text); }
+.check-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+.check-item { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--ft-border); border-radius: 8px; background: var(--ft-card-bg); }
+.check-head { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ft-text); }
+.check-label { font-weight: 500; }
 .summary-pill { font-size: 12.5px; font-weight: 600; color: var(--ft-text-2); }
 .dept-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .dept-card { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid var(--ft-border); border-radius: 8px; background: var(--ft-card-bg); }
