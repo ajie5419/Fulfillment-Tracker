@@ -340,6 +340,7 @@ async function paid() {
     <div v-if="selectedKeys.length && canDoAny(me, 'payment')" class="pur-bulk-bar" role="status" aria-atomic="true">
       <div class="pur-bulk-left">
         <span>已勾选 <strong>{{ selectedKeys.length }}</strong> 项物料</span>
+        <PurchaseExecution v-if="me?.can.purchase" :ids="selectedKeys" @saved="clearSelection(); refresh()" />
         <button type="button" class="pur-bulk-btn" @click="openPay">申请付款</button>
       </div>
       <button type="button" class="pur-bulk-clear" @click="clearSelection">清空选择</button>

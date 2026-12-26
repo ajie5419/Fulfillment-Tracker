@@ -76,6 +76,11 @@ const isUrgent = computed(() => {
         <span>{{ row.supplierName ?? '未填供应商' }}</span>
         <span class="pur-dot">·</span>
         <span>{{ row.ownerText }}</span>
+        <span v-if="row.contractNo">{{ row.contractNo }}</span>
+        <span v-if="row.dispatchedAt">发货 {{ row.dispatchedAt.slice(0,10) }} {{ row.tracking }}</span>
+        <span v-else-if="row.notifiedAt">已通知供应商</span>
+        <span v-else-if="row.readyAt">可提货</span>
+        <span v-if="row.checkedAt">更新 {{ dayText(row.checkedAt) }}</span>
         <template v-if="row.planNode">
           <span class="pur-dot">·</span>
           <span class="pur-node">{{ row.planNode.seq }} {{ row.planNode.name }}</span>

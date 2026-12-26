@@ -41,8 +41,8 @@ const groups = computed(() => {
     ]) },
     { title: '采购与资金', items: show([
       { key: '/purchase-plans', label: '采购计划', sections: ['tech', 'purchase'] },
-      { key: '/purchases', label: '采购到货', sections: ['purchase'] },
-      { key: '/payments', label: '付款申请', sections: ['purchase', 'payments'] },
+      { key: '/purchases', label: '到货执行', sections: ['purchase'] },
+      { key: '/payments', label: '资金管理', sections: ['purchase', 'payments'] },
     ]) },
     { title: '生产制造', items: show([
       { key: '/kitting', label: '齐套详情', sections: ['production', 'kitting'] },
@@ -92,7 +92,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/projects': '项目总览', '/delivery': '发货与验收', '/reports': '周报月报',
   '/board': '项目总览', '/plan': '项目计划', '/dept-plan': '部门计划',
   '/drawings': '设计任务', '/process': '工艺任务', '/releases': '发放签收',
-  '/purchase-plans': '采购计划', '/purchases': '采购到货', '/payments': '付款申请', '/kitting': '齐套详情',
+  '/purchase-plans': '采购计划', '/purchases': '到货执行', '/payments': '资金管理', '/kitting': '齐套详情',
   '/production': '生产调度', '/parts': '工序编排', '/outsource': '外协管理',
   '/settings': '设置', '/dev': '演示工具', '/templates': '工序路线模板',
   '/wo': '工单详情', '/overview': '项目总览', '/issues': '异常处理',

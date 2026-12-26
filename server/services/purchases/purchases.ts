@@ -470,6 +470,7 @@ async function describeLines(rows: LineWithPayments[], now: Date, amountVisible:
     const part = r.partId ? partOf.get(r.partId) : undefined
     return {
       ...r,
+      unitPrice: amountVisible(r.workOrderNumber) ? num(r.unitPrice) : null,
       quantity: num(r.quantity),
       stageText: PURCHASE_STAGE_TEXT[r.stage],
       techOwnerName: r.techOwnerId ? (names.user.get(r.techOwnerId) ?? r.techOwnerId) : null,

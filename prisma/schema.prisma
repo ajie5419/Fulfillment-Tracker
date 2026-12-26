@@ -907,7 +907,26 @@ enum PurchaseStage {
 
 /// 采购跟踪行：只跟踪关键物料（长周期、进口、大件），采购员手工录入或 Excel 导入。不导入全 BOM。
 /// 责任人：buyerId（指定到人）；为空时是采购部负责人（notify_role 里 DEPT_HEAD + 部门"采购部"）。
+model ProcurementContract {
+  number String @id @db.VarChar(100)
+  supplier String @db.VarChar(191)
+  signed DateTime
+  total Decimal @db.Decimal(14,2)
+  terms String @db.VarChar(191)
+  lines PurchaseLine[]
+  @@map("procurement_contract")
+}
+
 model PurchaseLine {
+  contractNo String? @db.VarChar(100)
+  contract ProcurementContract? @relation(fields:[contractNo], references:[number])
+  unitPrice Decimal? @db.Decimal(14,2)
+  readyAt DateTime?
+  notifiedAt DateTime?
+  dispatchedAt DateTime?
+  tracking String? @db.VarChar(191)
+  checkedAt DateTime?
+  checkedBy String? @db.VarChar(64)
   planBatch Int?
   id              String                 @id @default(cuid())
   workOrderNumber String                 @db.VarChar(64)

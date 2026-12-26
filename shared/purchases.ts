@@ -1,3 +1,4 @@
+export const EXECUTION_ACTIONS = { CONTRACT: '关联合同', READY: '具备提货条件', NOTICE: '已通知供应商', SEND: '确认发货', EXPECT: '更新预计到货', CHECK: '今日无变化' } as const
 export const MAX_PAYMENT_LINES = 50
 
 /** 采购到货状态。 */

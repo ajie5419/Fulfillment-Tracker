@@ -57,6 +57,24 @@ describe.skipIf(!DB)('采购计划下发集成', () => {
       await db.projectUnit.deleteMany({ where: { workOrderNumber: WO } })
     }
   })
+  it('executes assigned materials without overwriting shared contracts', async () => {
+    const { executePurchase } = await import('../../server/services/purchases/execution')
+    const plan = await plans.createPurchasePlan(head(), 'pp-tech')
+    await plans.savePurchasePlanItem(plan.id, null, item())
+    await plans.changePurchasePlanStatus(plan.id, 'issue', 'pp-tech')
+    const id = (await plans.convertPurchasePlan(plan.id, undefined, 'pp-buyer')).results[0]?.lineId
+    if (!id) throw new Error('missing assignment')
+    const contract = { ids: [id], action: 'CONTRACT' as const, number: plan.id, supplier: '测试', signed: new Date('2026-01-01'), terms: '通知后5天', total: 100 }
+    await expect(executePurchase(contract, 'pp-tech', false)).rejects.toThrow('本人')
+    await executePurchase(contract, 'pp-buyer', false)
+    await expect(executePurchase({ ...contract, total: 200 }, 'pp-buyer', false)).rejects.toThrow('不一致')
+    await executePurchase({ ids: [id], action: 'READY' }, 'pp-buyer', false)
+    await executePurchase({ ids: [id], action: 'NOTICE' }, 'pp-buyer', false)
+    expect((await db.purchaseLine.findUniqueOrThrow({ where: { id } })).stage).toBe('CONTRACT_SIGNED')
+    await executePurchase({ ids: [id], action: 'SEND', date: new Date('2026-01-02'), tracking: '物流' }, 'pp-buyer', false)
+    expect((await db.purchaseLine.findUniqueOrThrow({ where: { id } })).stage).toBe('SHIPPED')
+    await db.procurementContract.delete({ where: { number: plan.id } })
+  })
   const head = () => ({ workOrderNumber: WO, title: '第一批外购件', category: '主要外购件' })
   const item = (name = '减速机') => ({ materialName: name, spec: 'X1', quantity: 2.5, unit: '套', needDate: new Date('2026-12-01'), supplierName: '手填供应商', sortOrder: 0 })
   it('建计划→下发→负责人待办→逐行转入回链→到货完成度', async () => {
