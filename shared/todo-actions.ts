@@ -13,7 +13,32 @@ export const VERIFY_ISSUE = 'VERIFY_ISSUE'
 export const ACCEPT_ISSUE = 'ACCEPT_ISSUE'
 export const RESOLVE_ISSUE = 'RESOLVE_ISSUE'
 
+export const HANDOFF_TEXT = {
+  BUY_ISSUE: '下发采购计划',
+  BUY_ASSIGN: '分配采购员',
+  BUY_CONTRACT: '落实采购合同',
+  BUY_CHECK: '更新到货进度',
+  PICKUP_CHECK: '核实提货条件',
+  PICKUP_REQUEST: '核实提货款申请',
+  PAY_CONFIRM: '核实实际付款',
+  SEND_NOTICE: '通知供应商发货',
+  SEND_FOLLOW: '跟踪供应商发货',
+  SEND_ESCALATE: '督办已付未发',
+  TRACK_TRANSIT: '跟踪在途物料',
+  CHECK_RECEIPT: '跟进到货检验',
+  FIX_RECEIPT: '跟进不合格处理',
+  KIT_CHECK: '核实生产齐套',
+  BUILD_BATCH: '安排组装',
+  TEST_BATCH: '登记调试',
+  INSPECT_BATCH: '核实出厂检验',
+  SHIP_BATCH: '安排装车离厂',
+  SITE_FOLLOW: '跟进现场交付',
+  ACCEPT_BATCH: '跟进客户验收',
+} as const
+export type HandoffAction = keyof typeof HANDOFF_TEXT
+
 export const TODO_ACTION_TEXT = {
+  ...HANDOFF_TEXT,
   [ARRANGE_SEND]: '安排发出',
   [ARRANGE_START]: '安排开工',
   [SIGN_RELEASE]: '签收',

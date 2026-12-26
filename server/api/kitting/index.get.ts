@@ -1,3 +1,5 @@
+import { batchView } from '../../services/plan/batch-progress'
+import { loadPlans } from '../../services/plan/queries'
 import { loadThresholds } from '../../services/alerts/config'
 import { editorContext, listNodes } from '../../services/kitting/kitting'
 import { listQuery } from '../../schemas/kitting'
@@ -12,7 +14,7 @@ export default defineFlowHandler(async (event, user) => {
   if (q.workOrderNumber && !mine) await assertCanSee(event, q.workOrderNumber)
   const actor = actorOf(event, user)
   const [t, ctx] = await Promise.all([loadThresholds(), mine ? editorContext(actor) : null])
-  return listNodes(
+  const result = await listNodes(
     {
       workOrderNumber: q.workOrderNumber || undefined,
       incompleteOnly: q.incomplete === '1',
@@ -23,4 +25,8 @@ export default defineFlowHandler(async (event, user) => {
     actor,
     t.W8,
   )
+  // A standalone assembly owner may only see that node, never the rest of the order.
+  const plan = q.workOrderNumber && !mine
+    ? (await loadPlans({ workOrderNumbers: [q.workOrderNumber], publishedOnly: true })).get(q.workOrderNumber) : null
+  return { ...result, batchProgress: plan ? batchView(plan) : [] }
 })

@@ -17,6 +17,7 @@ export interface TaskRow {
 }
 
 export interface PlanData {
+  batches?: import('./batch-progress').BatchProgress[]
   workOrderNumber: string
   status: 'DRAFT' | 'PUBLISHED' | null
   /** 发布时间（W9 未分解提醒从这里起计时） */

@@ -11,8 +11,11 @@ type Board = ClientResponse<'/api/projects', 'GET'>
 type Row = Board['rows'][number]
 
 const { data, pending, error, refresh } = await useApiFetch<Board>('/api/projects', { key: 'm-delivery-board' })
-const search = ref('')
-const activeWo = ref<string | null>(null)
+const route = useRoute()
+const targetWo = computed(() => typeof route.query.wo === 'string' ? route.query.wo : '')
+const search = ref(targetWo.value)
+const activeWo = ref<string | null>(targetWo.value || null)
+watch(targetWo, wo => { search.value = wo; activeWo.value = wo || null })
 const busy = ref(false)
 
 const rows = computed(() => data.value?.rows ?? [])

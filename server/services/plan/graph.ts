@@ -33,21 +33,30 @@ export function parentsOf(nodes: { id: string; parent?: string | null }[]): Map<
  *   延误只沿子节点自己的前置传，上级的前置不往下传——否则原材料晚了，同一上级下不等原材料的工艺、料单也被推后）。
  *   不在本计划里的 ID、自己、自己的上级丢掉（上级要等子节点，子节点再等上级就成环）。
  */
-export function resolvePreds(nodes: Pick<NodeFacts, 'id' | 'preds' | 'parent'>[]): Map<string, string[]> {
+export function resolvePreds(nodes: Pick<NodeFacts, 'id' | 'preds' | 'parent' | 'planBatch'>[]): Map<string, string[]> {
   const ids = new Set(nodes.map((n) => n.id))
   const parentOf = parentsOf(nodes)
   const out = new Map<string, string[]>()
-  let prevTop: string | null = null
+  // Each batch has its own default sequence. Shared dependencies remain explicit.
+  const previous = new Map<number | null, string>()
   for (const n of nodes) {
     const parent = parentOf.get(n.id) ?? null
     let mine: string[]
     if (n.preds != null) mine = [...new Set(n.preds)].filter((p) => p !== n.id && p !== parent && ids.has(p))
     else if (parent) mine = []
-    else mine = prevTop ? [prevTop] : []
+    else mine = [previous.get(n.planBatch ?? null)].filter((id): id is string => !!id)
     out.set(n.id, mine)
-    if (!parent) prevTop = n.id
+    if (!parent) previous.set(n.planBatch ?? null, n.id)
   }
   return out
+}
+
+/** Shipment defines contract delivery. Keep the existing endpoint if a
+ * partially configured plan still relies on the original project sequence. */
+export function shipmentNodes(nodes: Pick<NodeFacts, 'id' | 'planBatch' | 'milestone'>[]) {
+  const batches = new Set(nodes.flatMap(n => n.planBatch ? [n.planBatch] : []))
+  const shipping = nodes.filter(n => n.planBatch && n.milestone === 'DEPARTED')
+  return new Set(new Set(shipping.map(n => n.planBatch)).size === batches.size ? shipping.map(n => n.id) : [])
 }
 
 /** 子节点表（上级 ID → 子节点 ID，按顺序） */

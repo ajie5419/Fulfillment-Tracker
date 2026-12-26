@@ -756,6 +756,8 @@ model ProjectUnit {
   acceptancePlan String? @db.VarChar(10)
   assembled String? @db.VarChar(10)
   tested String? @db.VarChar(10)
+  inspected String? @db.VarChar(10)
+  inspectionRef String? @db.Text
   departed String? @db.VarChar(10)
   planBatch Int?
   batch String?
@@ -1343,6 +1345,8 @@ enum PlanNodeConfirm {
  * 部门确认：发布后给责任部门负责人发"确认总计划节点"待办（todo.refType = planNode）；未发布时 confirmStatus 为空。
  */
 model PlanNode {
+  planBatch       Int?
+  milestone       String?         @db.VarChar(24)
   id              String           @id @default(cuid())
   workOrderNumber String           @db.VarChar(64)
   seq             Int
@@ -1385,6 +1389,7 @@ model PlanNode {
   @@index([workOrderNumber, seq])
   @@index([confirmStatus])
   @@index([parentId])
+  @@unique([workOrderNumber, planBatch, milestone])
   @@map("plan_node")
   purchasePlans PurchasePlan[]
 

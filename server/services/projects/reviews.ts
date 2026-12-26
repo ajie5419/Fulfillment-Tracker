@@ -1,3 +1,6 @@
+import { syncUnitSchedule } from './unit-schedule'
+import { syncRequirements } from '../purchases/requirements'
+import { batchLabel, batchFields, MILESTONES } from '../../../shared/batch-plan'
 import { z } from 'zod'
 import { newNodeBody, patchNodeBody, deleteNodeBody } from '../../schemas/plan'
 import { BUSINESS_DEPT_NAME } from '../../../shared/business-depts'
@@ -35,7 +38,7 @@ const changeSchema = z.discriminatedUnion('type', [
   deleteNodeBody.extend({ type: z.literal('DELETE'), id: z.string() }),
 ])
 const savedPlan = z.object({
-  nodes: z.array(z.object({ id: z.string(), name: z.string(), planDate: z.string(), startDate: z.string().nullable() })),
+  nodes: z.array(z.object({ ...batchFields, id: z.string(), name: z.string(), planDate: z.string(), startDate: z.string().nullable() })),
 })
 export const json = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value))
 export const planner = canCompilePlan
@@ -141,6 +144,8 @@ export async function replayPlan(tx: Tx, row: ProjectReview, actor: string) {
   await tx.$queryRaw`SELECT workOrderNumber FROM work_order_plan WHERE workOrderNumber = ${wo} FOR UPDATE`
   if (!isDeepStrictEqual(row.baseline, await planSnapshot(tx, wo))) throw new FlowError('计划已变化，请退回后重新提交')
   await execute(tx, wo, changeSchema.parse(row.proposal), actor)
+  await syncRequirements(tx, wo)
+  await syncUnitSchedule(tx, wo)
 }
 export function reviewText(row: ProjectReview) {
   const change = row.kind === 'SCHEDULE' ? schedule.parse(row.proposal) : changeSchema.parse(row.proposal)
@@ -158,12 +163,14 @@ export function reviewText(row: ProjectReview) {
   const { nodes } = savedPlan.parse(row.baseline)
   const lines = nodes
     .filter((n) => !('id' in change) || n.id === change.id)
-    .map((n) => n.name + ' ' + (n.startDate ? dateFieldDay(new Date(n.startDate)) + ' 至 ' : '') + dateFieldDay(new Date(n.planDate)))
+    .map((n) => [n.planBatch && batchLabel(n.planBatch), n.milestone && MILESTONES[n.milestone], n.name].filter(Boolean).join(' · ') + ' ' + (n.startDate ? dateFieldDay(new Date(n.startDate)) + ' 至 ' : '') + dateFieldDay(new Date(n.planDate)))
   if (change.type === 'PUBLISH') return lines.join('，')
   if (change.type === 'DELETE') return lines.join('') + ' · ' + change.reason
   const f = change.input
   const description = [
     f.name,
+    f.planBatch && batchLabel(f.planBatch),
+    f.milestone && MILESTONES[f.milestone],
     f.dept && BUSINESS_DEPT_NAME[f.dept],
     f.phase,
     f.startDate && dateFieldDay(f.startDate),

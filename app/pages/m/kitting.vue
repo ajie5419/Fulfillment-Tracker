@@ -9,11 +9,12 @@
 definePageMeta({ layout: 'mobile' })
 const route = useRoute()
 const router = useRouter()
+const order = computed(() => typeof route.query.wo === 'string' ? route.query.wo : '')
 const tab = ref<'mine' | 'all' | 'nodes'>(route.query.tab === 'nodes' ? 'nodes' : route.query.tab === 'all' ? 'all' : 'mine')
 watch(() => route.query.tab, t => { tab.value = t === 'nodes' ? 'nodes' : t === 'all' ? 'all' : 'mine' })
 watch(tab, (t) => router.replace({ query: { ...route.query, tab: t } }))
 const { data, pending, error, refresh } = await useApiFetch('/api/kitting', {
-  query: computed(() => (tab.value === 'mine' ? { mine: '1' } : tab.value === 'all' ? { incomplete: '1' } : {})),
+  query: computed(() => (order.value ? { workOrderNumber: order.value } : tab.value === 'mine' ? { mine: '1' } : tab.value === 'all' ? { incomplete: '1' } : {})),
   default: (): KitList => ({ rows: [], total: 0, stats: null, canCreate: false }),
 })
 const focusId = computed(() => (typeof route.query.id === 'string' && route.query.id ? route.query.id : ''))
@@ -51,15 +52,17 @@ const toggle = (id: string) => (opened.value = opened.value.includes(id) ? opene
         <div class="m-list focus"><MKitCard :node="focus" :window-days="data.stats?.windowDays ?? 5" open fixed /></div>
       </template>
     </template>
-    <van-tabs v-model:active="tab">
+    <van-cell v-if="order" :title="order" value="返回全部" is-link @click="router.replace('/m/kitting')" />
+    <van-tabs v-else v-model:active="tab">
       <van-tab title="全部节点" name="nodes" />
       <van-tab title="我负责的" name="mine" />
       <van-tab :title="`未齐套${data.stats?.incomplete ? `（${data.stats.incomplete}）` : ''}`" name="all" />
     </van-tabs>
     <van-loading v-if="pending" class="m-center" />
     <van-empty v-else-if="error" image="error" description="列表加载失败"><van-button size="small" @click="refresh()">重试</van-button></van-empty>
-    <van-empty v-else-if="!rows.length" :description="tab === 'mine' ? '没有我负责的装配节点' : tab === 'nodes' ? '没有装配节点' : '没有未齐套的装配节点'" image-size="80" />
-    <div v-else class="m-list">
+    <BatchProgressPanel v-else-if="order && data.batchProgress?.length" :rows="data.batchProgress" mobile on-kit-page />
+    <van-empty v-if="!pending && !error && !rows.length && !data.batchProgress?.length" :description="order ? '该工单没有装配节点' : tab === 'mine' ? '没有我负责的装配节点' : tab === 'nodes' ? '没有装配节点' : '没有未齐套的装配节点'" image-size="80" />
+    <div v-if="!pending && !error && rows.length" class="m-list">
       <MKitCard v-for="n in rows" :key="n.id" :node="n" :window-days="data.stats?.windowDays ?? 5" :open="opened.includes(n.id)" @toggle="toggle(n.id)" />
     </div>
     <p class="m-foot">新建、编辑装配节点请到电脑端"齐套"。</p>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { batchLabel, isMilestone, MILESTONES } from '#shared/batch-plan'
 import { showNodeDelay } from '#shared/plan'
 import type { PlanNodeRow } from '#shared/plan-view'
 import type { PlanData } from '../composables/usePlanData'
@@ -92,6 +93,7 @@ const alertLevelOf = (n: PlanNodeRow): 'late' | 'risk' | null => {
           <span class="code">{{ record.code }}</span>
           <span class="node-main">
             <span :class="{ 'summary-name': record.childCount }">{{ record.name }}</span>
+            <span v-if="record.planBatch" class="ft-muted"> · {{ batchLabel(record.planBatch) }}{{ isMilestone(record.milestone) ? ' · ' + MILESTONES[record.milestone as keyof typeof MILESTONES] : '' }}</span>
             <UiAlertMark :level="alertLevelOf(record as PlanNodeRow)" />
             <span v-if="record.childCount" class="muted">{{ record.childCount }} 个子节点</span>
             <span v-if="record.alertLevel" class="small" :class="record.alertLevel === 'RED' ? 'late' : 'warn'">W9 {{ record.alertLevel === 'RED' ? '红' : '黄' }}</span>

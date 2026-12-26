@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { batchLabel, isMilestone, MILESTONE_DEPT, milestoneOptions } from '#shared/batch-plan'
 import { BUSINESS_DEPT_OPTIONS } from '#shared/business-depts'
 import type { PlanNodeRow } from '#shared/plan-view'
 import type { PlanNodeForm } from '../composables/usePlanNodeForm'
 
 /** 新增 / 编辑总计划节点的弹窗（PlanEditor 拆分）：表单状态由 usePlanNodeForm 持有，这里直接绑定同一个 reactive 表单；保存由父级提交。 */
 defineProps<{
+  batches: number[]
   editing: PlanNodeRow | null
   form: PlanNodeForm
   published: boolean
@@ -49,6 +51,15 @@ const DEPTS = BUSINESS_DEPT_OPTIONS
         </a-form-item>
       </div>
 
+      <div v-if="!isSummary && batches.length" class="form-grid cols-2">
+        <a-form-item label="设备批次">
+          <a-select v-model:value="form.planBatch" allow-clear placeholder="共用" :options="batches.map(value => ({ value, label: batchLabel(value) }))" />
+        </a-form-item>
+        <a-form-item v-if="form.planBatch" label="联动业务">
+          <a-select v-model:value="form.milestone" allow-clear placeholder="普通节点" :options="milestoneOptions" @change="(value) => { if (isMilestone(value)) form.dept = MILESTONE_DEPT[value] }" />
+        </a-form-item>
+      </div>
+      <p v-if="form.planBatch" class="muted">默认仅跟随同批次一级节点。依赖共用图纸等任务时，请指定前置节点。联动节点根据业务实绩完成。</p>
       <div class="form-grid cols-parent-seq">
         <a-form-item>
           <template #label>

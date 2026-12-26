@@ -29,15 +29,15 @@ export function drawingFacts(
   }
 }
 
-/** 采购行：完成 = 已到货；有承诺到货日看承诺日，否则看需求日 */
-export function purchaseFacts(l: { id: string; status: PurchaseStatus; needDate: Date; promisedDate: Date | null; arrivedDate: Date | null }): TaskFacts {
+/** 采购行：完成 = 已到货；最新预计优先，其次承诺日、需求日 */
+export function purchaseFacts(l: { id: string; status: PurchaseStatus; needDate: Date; forecastDate?: Date | null; promisedDate: Date | null; arrivedDate: Date | null }): TaskFacts {
   return {
     kind: 'purchase',
     id: l.id,
     excluded: l.status === 'CANCELLED',
     done: l.status === 'ARRIVED',
     doneDay: day(l.arrivedDate),
-    planDay: day(l.promisedDate) ?? day(l.needDate),
+    planDay: day(l.forecastDate ?? null) ?? day(l.promisedDate) ?? day(l.needDate),
   }
 }
 

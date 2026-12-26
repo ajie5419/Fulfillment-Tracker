@@ -2,7 +2,7 @@
 import { addDays, dayDiff, nextFactoryWorkDay } from '../../../shared/dates'
 import type { TaskFacts, NodeFacts, NodeEstimate } from './estimate-types'
 import { estimateTask } from './task-estimates'
-import { treeOrder, resolvePreds, childrenOf, topoOrder, waitsOn, pushersOf, lastTopNode } from './graph'
+import { treeOrder, resolvePreds, childrenOf, topoOrder, waitsOn, pushersOf, lastTopNode, shipmentNodes } from './graph'
 
 const maxDay = (a: string, b: string) => (a >= b ? a : b)
 
@@ -148,15 +148,21 @@ export function estimateNodes(input: NodeFacts[], today: string, deliveryDay?: s
       return latestPred < intervalLimit ? latestPred : intervalLimit
     }
     const slack = new Map<string, number>()
-    const lastEst = est.get(last.id)
-    if (lastEst && !lastEst.done) slack.set(last.id, dayDiff(lastEst.expectedDay, deliveryDay))
+    // Every shipment constrains its own predecessors. The customer receipt
+    // may be much later and must not consume production slack.
+    const terminals = shipmentNodes(nodes)
+    if (!terminals.size) terminals.add(last.id)
+    for (const id of terminals) {
+      const target = est.get(id)
+      if (target && !target.done) slack.set(id, dayDiff(target.expectedDay, deliveryDay))
+    }
     const succ = new Map<string, string[]>(ids.map((id) => [id, []]))
     for (const id of ids) for (const p of pushers(id)) succ.get(p)?.push(id)
     for (const id of [...(order ?? ids)].reverse()) {
       const me = est.get(id)
       const meFacts = byId.get(id)
-      if (!me || !meFacts || id === last.id || me.done) continue
-      let best: number | null = null
+      if (!me || !meFacts || me.done) continue
+      let best: number | null = slack.get(id) ?? null
       for (const s of succ.get(id) ?? []) {
         const ss = slack.get(s)
         const successor = est.get(s)

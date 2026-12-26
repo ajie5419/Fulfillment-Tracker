@@ -2,7 +2,7 @@
 import { dayDiff } from '../../../shared/dates'
 import type { NodeFacts, PlanForecast } from './estimate-types'
 import { estimateNodes, isDelayed } from './node-estimates'
-import { childrenOf, lastTopNode, resolvePreds } from './graph'
+import { childrenOf, lastTopNode, resolvePreds, shipmentNodes } from './graph'
 import { planDateConflicts } from './date-conflicts'
 
 export function forecastPlan(nodes: NodeFacts[], deliveryDay: string, today: string, offDays: ReadonlySet<string> = new Set(), published = true): PlanForecast {
@@ -37,8 +37,14 @@ export function forecastPlan(nodes: NodeFacts[], deliveryDay: string, today: str
     // 计划级风险由 dateConflicts 承载；节点分类只标本节点的日期问题。
     if (conflictNodeIds.has(node.id)) node.dateConflict = true
   }
-  const lastId = lastTopNode(nodes)?.id ?? null
-  const last = est.find((e) => e.id === lastId)
+  // Customer acceptance may follow shipment by months. Forecast the latest shipment,
+  // not the last item in display order, once all batch branches have dispatch targets.
+  const shipping = shipmentNodes(nodes)
+  const fallback = lastTopNode(nodes)?.id
+  const last = shipping.size
+    ? est.filter(e => shipping.has(e.id)).sort((a, b) => b.expectedDay.localeCompare(a.expectedDay))[0]
+    : est.find(e => e.id === fallback)
+  const lastId = last?.id ?? null
   return {
     dateConflicts,
     nodes: est,

@@ -6,6 +6,7 @@ import {
   DEVICE_DETAIL_LIMIT,
   DEVICE_RECORD_KIND,
   EVENT_TEXT,
+  mayRegisterEvent,
   FOCUS_KIND,
   FOCUS_LEVEL,
   MAX_BATCH,
@@ -61,8 +62,15 @@ const recordForm = reactive({
 const recordFile = ref<File>()
 
 const revokeForm = reactive({
-  event: 'accepted' as 'assembled' | 'tested' | 'departed' | 'accepted',
+  event: 'accepted' as 'assembled' | 'tested' | 'inspected' | 'departed' | 'accepted',
   reason: '',
+})
+
+const allowedEvents = computed(() => {
+  const r = props.row
+  if (!r) return []
+  return (Object.entries(EVENT_TEXT) as Array<[keyof typeof EVENT_TEXT, string]>)
+    .filter(([k]) => mayRegisterEvent(k, r.rights)).map(([value, label]) => ({ value, label }))
 })
 
 const historyRows = ref<HistoryItem[]>([])
@@ -107,13 +115,7 @@ watch(selectedKeys, (keys) => {
   }
 })
 
-const allowedEvents = computed(() => {
-  const r = props.row
-  if (!r) return []
-  return (Object.entries(EVENT_TEXT) as Array<[keyof typeof EVENT_TEXT, string]>)
-    .filter(([k]) => (k === 'departed' ? r.rights.ship : k === 'assembled' || k === 'tested' ? r.rights.production : r.rights.manage))
-    .map(([value, label]) => ({ value, label }))
-})
+
 
 const unitRows = computed(() => {
   const r = props.row
@@ -247,7 +249,7 @@ function onPickRecordFile(e: Event) {
 </script>
 
 <template>
-  <a-drawer :open="open" width="900" :title="row ? `${row.wo} · ${row.name || row.customer}（合同 ${row.quantity} 台）` : '设备与交付档案'" @close="emit('close')">
+  <a-drawer :open="open" width="min(900px, 100vw)" :title="row ? `${row.wo} · ${row.name || row.customer}（合同 ${row.quantity} 台）` : '设备与交付档案'" @close="emit('close')">
     <template #extra>
       <a-space v-if="row">
         <NuxtLink :to="`/wo/${encodeURIComponent(row.wo)}`"><a-button size="small">工单详情</a-button></NuxtLink>
@@ -291,7 +293,7 @@ function onPickRecordFile(e: Event) {
             <template v-else-if="column.key === 'serial'">{{ record.u?.serial || '待编' }}<div v-if="record.u?.planBatch" class="sub">计划第 {{ record.u.planBatch }} 批</div></template>
             <template v-else-if="column.key === 'build'">
               <div class="mono">组装 {{ record.u?.assemblyMonth || '—' }} / {{ record.u?.assembled || '未报' }}</div>
-              <div class="sub mono">调试 {{ record.u?.tested || '未报' }}</div>
+              <div class="sub mono">调试 {{ record.u?.tested || '未报' }} · 出厂检验 {{ record.u?.inspected || '未报' }} {{ record.u?.inspectionRef }}</div>
             </template>
             <template v-else-if="column.key === 'ship'">
               <div class="mono">{{ record.u?.shipmentPlan || '未排' }} / {{ record.u?.departed || '未报' }}</div>
@@ -327,11 +329,11 @@ function onPickRecordFile(e: Event) {
             <a-select v-model:value="eventForm.event" :options="allowedEvents" size="small" style="width: 150px" @change="eventForm.note = ''" />
             <UiDatePicker v-model:value="eventForm.date" size="small" style="width: 140px" />
             <a-input
-              v-if="eventForm.event === 'departed' || eventForm.event === 'siteNote'"
+              v-if="eventForm.event === 'departed' || eventForm.event === 'siteNote' || eventForm.event === 'inspected'"
               v-model:value="eventForm.note"
               size="small"
               :maxlength="eventForm.event === 'siteNote' ? SITE_LIMIT : TEXT_LIMIT"
-              :placeholder="eventForm.event === 'departed' ? '离厂批次 / 运输信息（必填）' : '现场进展或未验收原因（必填）'"
+              :placeholder="eventForm.event === 'inspected' ? '出厂检验单号（必填）' : eventForm.event === 'departed' ? '离厂批次 / 运输信息（必填）' : '现场进展或未验收原因（必填）'"
               style="flex: 1; min-width: 180px"
             />
             <input v-if="eventForm.event === 'accepted'" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" @change="onPickEventFile" />
@@ -360,6 +362,7 @@ function onPickRecordFile(e: Event) {
               :options="[
                 { value: 'accepted', label: '客户验收单' },
                 { value: 'departed', label: '装车离厂' },
+                { value: 'inspected', label: '出厂检验合格' },
                 { value: 'tested', label: '调试完成' },
                 { value: 'assembled', label: '组装完成' },
               ]"

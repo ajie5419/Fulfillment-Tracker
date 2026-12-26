@@ -72,6 +72,13 @@ const totals = computed(() => {
 })
 
 const creating = ref(false)
+type FundingNeed = ClientResponse<'/api/payments/stats', 'GET'>['needs'][number]
+const selectedNeed = ref<FundingNeed>()
+function applyPayment(need?: FundingNeed) {
+  selectedNeed.value = need
+  creating.value = true
+}
+watch(() => filter.workOrderNumber, () => { pickupBatch.value = undefined })
 
 // ───── 财务改状态 ─────
 const acting = ref<{ row: PaymentRow; status: PaymentStatusKey } | null>(null)
@@ -167,6 +174,9 @@ function hasMoreActions(r: PaymentRow) {
   <div>
   <div class="ft-page">
   <a-result v-if="error" status="error" title="列表加载失败" :sub-title="apiError(error)"><template #extra><a-button @click="refresh()">重试</a-button></template></a-result>
+  <a-alert v-if="statsError" type="error" message="资金统计及重点需求加载失败" :description="apiError(statsError)">
+    <template #action><a-button size="small" @click="refreshStats()">重试</a-button></template>
+  </a-alert>
   <div v-if="!statsError && !error" class="ft-stats">
     <UiStatCard label="待付" :value="stats ? stats.pending : '—'" unit="笔" tone="primary" accent icon="dot" clickable :active="filter.status === 'PENDING' && !filter.blocking" @click="applyStatus('PENDING')" />
     <UiStatCard label="卡交期未付" :value="stats ? stats.blockingUnpaid : '—'" unit="笔" tone="late" accent icon="alert" clickable :active="filter.status === 'UNPAID' && filter.blocking === '1'" sub="待付及暂缓中卡交期" @click="applyStatus('UNPAID', '1')" />
@@ -188,13 +198,26 @@ function hasMoreActions(r: PaymentRow) {
         <a-segmented v-model:value="layout" :options="LAYOUT_OPTIONS" />
         <UiRefreshButton @click="refreshAll()" />
         <DailyPayments v-if="me?.can.seeAmount" />
-        <a-button v-if="canDoAny(me, 'payment')" type="primary" class="ft-btn-ink" @click="creating = true">申请付款</a-button>
+        <a-button v-if="canDoAny(me, 'payment')" type="primary" class="ft-btn-ink" @click="applyPayment()">申请付款</a-button>
       </div>
     </div>
     <a-space v-if="filter.workOrderNumber && (me?.isAdmin || me?.deptHeadOf.includes('PROJECT') || me?.roles.includes('PROJECT_DEPT_HEAD'))" wrap>
       指定提货 {{ filter.workOrderNumber }} <a-input-number v-model:value="pickupBatch" :min="1" placeholder="全部批次" /> 优先级 <a-input-number v-model:value="priority" :min="1" />
       <a-button @click="pickup()">指定提货</a-button><a-button @click="pickup(true)">取消指定</a-button>
     </a-space>
+    <details v-if="!statsError && !statsPending && stats?.needs?.length">
+      <summary>重点资金需求 · {{ stats.needs.length }} 项具备提货条件，待核实提货款申请</summary>
+      <UiListItem v-for="item in stats.needs" :key="item.id" tone="risk" compact>
+        <template #title>
+          <UiStatusTag tone="risk">顺序 {{ item.priority }}</UiStatusTag>
+          <NuxtLink :to="item.link">{{ item.workOrderNumber }} · {{ item.batch }} · {{ item.name }}</NuxtLink>
+        </template>
+        <template #desc>要求到货 {{ item.due }}</template>
+        <template #extra>
+          <a-button v-if="canDoAny(me, 'payment')" size="small" @click="applyPayment(item)">申请提货款</a-button>
+        </template>
+      </UiListItem>
+    </details>
     <UiFilterChips :items="filterChips" @clear-all="filter.blocking = undefined" />
     <div v-if="totals.count && !totals.amountHidden" class="totals muted">
       当前列表未付合计 <strong>{{ moneyText(totals.amount) }}</strong> 元
@@ -280,7 +303,7 @@ function hasMoreActions(r: PaymentRow) {
   </UiSectionCard>
   </div>
 
-  <PaymentCreateModal :open="creating" @close="creating = false" @done="creating = false; refreshAll()" />
+  <PaymentCreateModal :open="creating" :lines="selectedNeed ? [selectedNeed] : []" :pickup="!!selectedNeed" @close="creating = false" @done="creating = false; refreshAll()" />
 
   <a-modal :open="!!acting" :title="acting ? `标记为${PAYMENT_STATUS_TEXT[acting.status]}` : ''" ok-text="确定" :confirm-loading="busy" @ok="submitStatus" @cancel="acting = null">
     <p v-if="acting">{{ acting.row.workOrderNumber }} · {{ acting.row.lines.map((l) => l.materialName).join('、') }} · {{ moneyWithUnit(acting.row.amount) }}</p>

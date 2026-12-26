@@ -39,6 +39,7 @@ export function taskListLink(kind: TaskKind, workOrderNumber: string, id: string
       return `/parts?wo=${wo}`
     case 'assembly':
       return `/kitting?wo=${wo}&id=${encodeURIComponent(id)}`
+    case 'progress':
     case 'task':
       return `/plan?wo=${wo}${nodeId ? `&node=${encodeURIComponent(nodeId)}` : ''}`
   }

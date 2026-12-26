@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { fundingNeeds } from '../../services/purchases/workbench'
 import { paymentStats } from '../../services/purchases/payments'
 
 const query = z.object({ workOrderNumber: z.string().max(64).optional() })
@@ -7,7 +8,12 @@ const query = z.object({ workOrderNumber: z.string().max(64).optional() })
 export default defineFlowHandler(async (event) => {
   const q = parseQuery(event, query)
   if (q.workOrderNumber) await assertCanSee(event, q.workOrderNumber)
-  return paymentStats({ workOrderNumber: q.workOrderNumber || undefined, visibleWorkOrders: scopeWorkOrders(await getScope(event)) })
+  const visibleWorkOrders = scopeWorkOrders(await getScope(event))
+  const [counts, needs] = await Promise.all([
+    paymentStats({ workOrderNumber: q.workOrderNumber || undefined, visibleWorkOrders }),
+    fundingNeeds(q.workOrderNumber || undefined, visibleWorkOrders),
+  ])
+  return { ...counts, needs }
 })
 
 /** 客户端请求契约（仅类型导出）。 */

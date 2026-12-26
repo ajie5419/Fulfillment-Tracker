@@ -49,7 +49,7 @@ const { reasonOpen, reasonText, reasonFor, askDelete, submitReason } = usePlanNo
       <a-button v-if="view === 'table' && collapsibleIds.length" @click="toggleAll">{{ allOpen ? (phaseGroups.length ? '只看阶段' : '收起子节点') : '全部展开' }}</a-button>
       <UiRefreshButton @click="load()" />
       <template v-if="data?.canEdit">
-        <PlanEquipmentBatches :key="wo" :wo="wo" />
+        <PlanEquipmentBatches :key="wo" :wo="wo" @changed="load()" />
         <template v-if="!published">
           <a-select v-model:value="templateId" placeholder="模板" style="width: 140px" :options="templates.map((t) => ({ value: t.id, label: t.name }))" />
           <a-button @click="generate">按模板生成</a-button>
@@ -105,6 +105,7 @@ const { reasonOpen, reasonText, reasonFor, askDelete, submitReason } = usePlanNo
     <PlanNodeEditModal
       v-model:open="editOpen"
       :editing="editing"
+      :batches="data?.batches ?? []"
       :form="form"
       :published="published"
       :is-summary="isSummary"

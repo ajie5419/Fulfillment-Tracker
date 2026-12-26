@@ -3,6 +3,7 @@ import { dateFieldDay } from '../alerts/rules'
 import { type NodeFacts, forecastPlan, treeOrder } from './constants'
 import type { PlanSources } from './loaders'
 import type { PlanData } from './types'
+import { batchProgress, batchTasks } from './batch-progress'
 import { projectPlanTasks } from './projection'
 
 const day = (d: Date) => dateFieldDay(d)
@@ -24,10 +25,14 @@ export function calculatePlans(sources: PlanSources): Map<string, PlanData> {
   for (const wo of wos) {
     // 按层级排：一级节点按顺序号，子节点紧跟在上级后面
     const mine = treeOrder((nodesByOrder.get(wo) ?? []).map((n) => ({ id: n.id, parent: n.parentId, n }))).map((x) => x.n)
-    const myTasks = tasksByOrder.get(wo) ?? []
+    const batches = batchProgress(sources.batches, mine, wo, sources.names.user)
+    const computed = batchTasks(mine, batches)
+    for (const task of computed) tasksByNode.set(task.nodeId, [...(tasksByNode.get(task.nodeId) ?? []), task])
+    const myTasks = [...(tasksByOrder.get(wo) ?? []), ...computed]
     const facts: NodeFacts[] = mine.map((n) => ({
       id: n.id,
       name: n.name,
+      planBatch: n.planBatch, milestone: n.milestone,
       planDay: day(n.planDate),
       startDay: n.startDate ? day(n.startDate) : null,
       preds: n.customDeps ? (predsOf.get(n.id) ?? []) : null,
@@ -40,6 +45,7 @@ export function calculatePlans(sources: PlanSources): Map<string, PlanData> {
     const lastPlanDay = lastTop ? day(lastTop.planDate) : null
     out.set(wo, {
       workOrderNumber: wo,
+      batches,
       status: statusOf.get(wo) ?? null,
       publishedAt: publishedAtOf.get(wo) ?? null,
       deliveryDay,

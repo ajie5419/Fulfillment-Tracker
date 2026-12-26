@@ -3,6 +3,7 @@ import { MAX_BATCH, projectBody } from '#shared/project-center'
 import type { ClientResponse } from '../utils/transport'
 
 const props = defineProps<{ wo: string }>()
+const emit = defineEmits<{ changed: [] }>()
 const open = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -43,6 +44,7 @@ async function save() {
   busy.value = true
   try {
     await clientRequest('/api/projects', { method: 'POST', body: parsed.data })
+    emit('changed')
     message.success(`已将 ${selected.value.length} 台设备设为第 ${batch.value} 批`)
   } catch (e) {
     message.error(apiError(e))
@@ -62,7 +64,7 @@ async function save() {
     </a-result>
     <a-spin v-else-if="!data" />
     <template v-else>
-      <p class="muted">勾选同一批设备后设置批次。已离厂设备和已关联采购需求的批次不可调整。</p>
+      <p class="muted">勾选同一批设备后设置批次。请先完成分批，再关联计划节点。已离厂设备、已关联总计划节点或采购需求的批次不可调整。</p>
       <p v-if="!rows.length" class="muted">当前工单暂无设备</p>
       <div class="devices">
         <a-checkbox

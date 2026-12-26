@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { showTodoTransfer, workbenchTitle, workbenchNavigation } from '#shared/workbench'
+import { handoffLink, showTodoTransfer, workbenchTitle, workbenchNavigation } from '#shared/workbench'
 import { DUE_GROUP_TEXT, DUE_GROUP_TONE, dueStats, factoryDay, groupByDue, todoDueDay, todoPrimaryLabel, type DueGroup, type Tone } from '#shared/mobile-todo'
 
 definePageMeta({ layout: 'mobile' })
@@ -30,7 +30,7 @@ type Todo = (typeof todos.value)[number]
 async function open(t: Todo) {
   if (t.refType === 'issue') return navigateTo({ path: '/m/issues', query: { id: t.refId, tab: 'todo' } })
   if (t.refType === 'drawing') return navigateTo(`/m/drawings?id=${encodeURIComponent(t.refId)}`)
-  if (t.link) return navigateTo(t.link)
+  if (t.link) return navigateTo(handoffLink(t.link, true))
   // 接收计划节点（10-23）：到手机端"部门计划"接收 / 退回
   if (t.plan) return navigateTo(t.plan.mobileLink)
   // 完成部门任务（部门计划二次分解）：确认后标完成，完成日记今天

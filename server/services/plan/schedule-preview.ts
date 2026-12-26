@@ -33,12 +33,12 @@ export async function scheduleSnapshot(tx: Prisma.TransactionClient, wo: string)
   // Keep the calendar serializable and ordered so any calendar edit invalidates an old preview.
   const offDays = calendar.map((row) => dateFieldDay(row.date)).sort()
   const completion = new Map(estimateNodes(data.nodes.map((n) => ({
-    id: n.id, parent: n.parentId, planDay: dateFieldDay(n.planDate),
+    id: n.id, parent: n.parentId, planBatch: n.planBatch, planDay: dateFieldDay(n.planDate),
     manualDoneDay: n.manualDoneAt && n.actualDate ? dateFieldDay(n.actualDate) : null,
     tasks: data.tasks.filter((t) => t.nodeId === n.id).map((t) => t.facts),
   })), dateFieldDay(new Date())).map((n) => [n.id, n.done]))
   const nodes: ScheduleNode[] = data.nodes.map((n) => ({
-    id: n.id, name: n.name, parent: n.parentId,
+    id: n.id, name: n.name, parent: n.parentId, planBatch: n.planBatch,
     preds: n.customDeps ? deps.filter((d) => d.nodeId === n.id).map((d) => d.predId) : null,
     start: n.startDate ? dateFieldDay(n.startDate) : null, finish: dateFieldDay(n.planDate),
     done: completion.get(n.id) ?? false,

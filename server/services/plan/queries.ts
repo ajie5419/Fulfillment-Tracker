@@ -45,20 +45,25 @@ export async function getPlan(workOrderNumber: string, ctx: RoleContext, now = n
       select: { activeKey: true, level: true },
     }),
   ])
-  return projectPlan({ wo, data, plan, ext, logs, unlinked, names, mine, alerts }, workOrderNumber, ctx)
+  const result = projectPlan({ wo, data, plan, ext, logs, unlinked, names, mine, alerts }, workOrderNumber, ctx)
+  const batches = result.canEdit ? await prisma.projectUnit.findMany({
+    where: { workOrderNumber, planBatch: { not: null }, ordinal: { lte: wo.quantity } },
+    orderBy: { planBatch: 'asc' }, distinct: ['planBatch'], select: { planBatch: true },
+  }) : []
+  return { ...result, batches: batches.flatMap(u => u.planBatch ? [u.planBatch] : []) }
 }
 
 /** 部门记录弹窗的"所属总计划节点"下拉：只列同一工单的节点；published 时新建必选 */
 export async function planOptions(workOrderNumber: string) {
   const [plan, nodes] = await Promise.all([
     prisma.workOrderPlan.findUnique({ where: { workOrderNumber }, select: { status: true } }),
-    prisma.planNode.findMany({ where: { workOrderNumber }, orderBy: [{ seq: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], select: { id: true, seq: true, name: true, dept: true, planDate: true, parentId: true, phase: true } }),
+    prisma.planNode.findMany({ where: { workOrderNumber }, orderBy: [{ seq: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], select: { id: true, seq: true, name: true, dept: true, planBatch: true, planDate: true, parentId: true, phase: true } }),
   ])
   const ordered = treeOrder(nodes.map((n) => ({ ...n, parent: n.parentId })))
   const codes = outlineCodes(ordered)
   return {
     published: plan?.status === 'PUBLISHED',
-    nodes: ordered.map((n) => ({ id: n.id, seq: n.seq, code: codes.get(n.id), name: n.name, dept: n.dept, deptText: BUSINESS_DEPT_NAME[n.dept], planDate: day(n.planDate) })),
+    nodes: ordered.map((n) => ({ id: n.id, seq: n.seq, code: codes.get(n.id), name: n.planBatch ? '第' + n.planBatch + '批 · ' + n.name : n.name, dept: n.dept, deptText: BUSINESS_DEPT_NAME[n.dept], planDate: day(n.planDate) })),
   }
 }
 

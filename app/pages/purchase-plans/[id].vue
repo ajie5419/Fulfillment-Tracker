@@ -18,6 +18,7 @@ const selected = ref<string[]>([])
 const buyer = ref<string>()
 const allocations = ref<Array<{ batch: number; quantity: number; date: string }>>([])
 const groups = computed(() => [...new Set(plan.value?.units?.map(u => u.planBatch).filter((n): n is number => n !== null))].sort((a,b) => a-b))
+const requirement = (batch?: number) => (batch ? plan.value?.targets?.find(t => t.planBatch === batch) : plan.value?.targets?.[0])?.planDate.slice(0, 10)
 function distribute() {
   const units = plan.value?.units ?? []
   const count = units.length
@@ -25,7 +26,7 @@ function distribute() {
   allocations.value = groups.value.map((batch,i) => {
     const quantity = i === groups.value.length - 1 ? left : Math.floor(itemForm.quantity * units.filter(u => u.planBatch === batch).length / count)
     left = Number((left - quantity).toFixed(3))
-    return { batch, quantity, date: itemForm.needDate ?? '' }
+    return { batch, quantity, date: requirement(batch) ?? itemForm.needDate ?? '' }
   })
 }
 function printPlan() { window.print() }
@@ -46,8 +47,8 @@ function editHead() {
 }
 function editItem(item?: Item) {
   editingId.value = item?.id ?? null
-  Object.assign(itemForm, item ? { standard: item.standard ?? '', grade: item.grade ?? '', material: item.material ?? '', brand: item.brand ?? '', materialName: item.materialName, spec: item.spec ?? '', quantity: item.quantity, unit: item.unit ?? '', needDate: item.needDate?.slice(0, 10) ?? undefined, partId: item.partId ?? undefined, supplierName: item.supplierName ?? '', note: item.note ?? '', sortOrder: item.sortOrder } : { ...emptyItem(), needDate: plan.value?.planNode?.planDate?.slice(0,10), sortOrder: plan.value?.items.length ?? 0 })
-  allocations.value = item?.planBatch ? [{ batch: item.planBatch, quantity: item.quantity, date: itemForm.needDate ?? '' }] : []
+  Object.assign(itemForm, item ? { standard: item.standard ?? '', grade: item.grade ?? '', material: item.material ?? '', brand: item.brand ?? '', materialName: item.materialName, spec: item.spec ?? '', quantity: item.quantity, unit: item.unit ?? '', needDate: item.needDate?.slice(0, 10) ?? undefined, partId: item.partId ?? undefined, supplierName: item.supplierName ?? '', note: item.note ?? '', sortOrder: item.sortOrder } : { ...emptyItem(), needDate: requirement(), sortOrder: plan.value?.items.length ?? 0 })
+  allocations.value = item?.planBatch ? [{ batch: item.planBatch, quantity: item.quantity, date: requirement(item.planBatch) ?? itemForm.needDate ?? '' }] : []
   itemOpen.value = true
 }
 async function saveHead() { await action(async () => { await mutate(url.value, { method: 'PATCH', body: head }); headOpen.value = false }) }
@@ -93,7 +94,7 @@ const statusText = (item: Item) => !item.convertedLineId ? '未转入' : `已转
           <UiStatusTag :tone="plan.status === 'ISSUED' ? 'done' : 'none'">{{ PURCHASE_PLAN_STATUS_TEXT[plan.status] }}</UiStatusTag>
           <span>已转入 {{ plan.progress.converted }}/{{ plan.progress.total }}</span><span>已到货 {{ plan.progress.arrived }}/{{ plan.progress.total }}</span>
           <a-button v-if="editable" :disabled="busy" @click="editHead">编辑计划头</a-button>
-          <a-popconfirm v-if="editable" title="确认下发？未分批明细按已发布节点日期下发，已分批明细保留各批需求日。" @confirm="changeStatus('issue')"><a-button type="primary" :loading="busy">下发</a-button></a-popconfirm>
+          <a-popconfirm v-if="editable" title="确认下发？按项目部已发布的物料到货节点取需求日，共用物料取最早一批。未配置批次节点的旧计划沿用原规则。" @confirm="changeStatus('issue')"><a-button type="primary" :loading="busy">下发</a-button></a-popconfirm>
           <a-popconfirm v-if="plan.status === 'ISSUED' && me?.can.purchasePlan" title="撤回后可编辑，已经转入的物料采购保留，且不允许修改对应明细。" @confirm="changeStatus('withdraw')"><a-button :disabled="busy">撤回</a-button></a-popconfirm>
           <a-button v-if="plan.status === 'ISSUED'" @click="printPlan">打印采购计划 · V{{ plan.revision }}</a-button>
           <template v-if="plan.status === 'ISSUED' && me?.can.purchasePlanConvert">
@@ -146,11 +147,11 @@ const statusText = (item: Item) => !item.convertedLineId ? '未转入' : `已转
       <a-form-item label="规格型号"><a-input v-model:value="itemForm.spec" :maxlength="191" /></a-form-item>
       <a-space wrap><a-input v-model:value="itemForm.standard" placeholder="标准" /><a-input v-model:value="itemForm.grade" placeholder="级别" /><a-input v-model:value="itemForm.material" placeholder="材质" /><a-input v-model:value="itemForm.brand" placeholder="品牌" /></a-space>
       <a-form-item label="数量 / 单位" required><a-space><a-input-number v-model:value="itemForm.quantity" :min="0" :max="1e9" :precision="3" /><a-input v-model:value="itemForm.unit" placeholder="单位" :maxlength="20" /></a-space></a-form-item>
-      <a-form-item label="需求日（下发前必填）"><UiDatePicker v-model:value="itemForm.needDate" /></a-form-item>
+      <a-form-item v-if="!allocations.length" label="共用需求日"><span v-if="requirement()">{{ requirement() }} · 项目计划</span><UiDatePicker v-else v-model:value="itemForm.needDate" /></a-form-item>
       <a-form-item v-if="groups.length" label="分批后各批独立执行，合计应等于总需求">
         <a-button @click="distribute">按已分批设备台数分配</a-button>
         <div v-for="x in allocations" :key="x.batch">第 {{ x.batch }} 批 · {{ plan?.units.filter(u => u.planBatch === x.batch).map(u => u.serial || u.ordinal + '号').join('、') }}
-          <a-input-number v-model:value="x.quantity" :min="0" :precision="3" /><UiDatePicker v-model:value="x.date" />
+          <a-input-number v-model:value="x.quantity" :min="0" :precision="3" /><span v-if="requirement(x.batch)"> {{ requirement(x.batch) }} · 项目计划</span><UiDatePicker v-else v-model:value="x.date" />
         </div>
       </a-form-item>
       <a-form-item label="工件（可空）"><a-alert v-if="partError" type="error" message="工件列表加载失败"><template #action><a-button size="small" @click="refreshParts()">重试</a-button></template></a-alert><a-select v-else v-model:value="itemForm.partId" allow-clear show-search option-filter-prop="label" :options="parts?.map(p => ({ value: p.id, label: p.drawingNo ? `${p.name}（${p.drawingNo}）` : p.name }))" /></a-form-item>

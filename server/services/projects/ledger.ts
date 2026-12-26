@@ -1,3 +1,4 @@
+import { batchLabel } from '../../../shared/batch-plan'
 import { awaitingDispatch } from '../../../shared/purchases'
 import { planMetrics } from '../plan/metrics'
 import {
@@ -316,7 +317,9 @@ export async function ledger(ctx: RoleContext, visible?: string[]) {
     const kitReady = kitList.filter(
       (k) => k.parts.every((pItem) => pItem.part.status === 'DONE') && k.purchases.every((pu) => pu.purchase.status !== 'OPEN'),
     ).length
-    const kittingSummary = kitList.length ? `${kitReady}/${kitList.length}` : '未填报'
+    const kittingSummary = plan?.status === 'PUBLISHED' && plan.batches?.length
+      ? plan.batches.map(b => batchLabel(b.batch) + ' ' + (b.awaitingPlan ? '待下发' : b.total ? b.readyCount + '/' + b.total : '待关联')).join(' · ')
+      : kitList.length ? `${kitReady}/${kitList.length}` : '未填报'
 
     const deviceRecordList = recordsByWo(wo).map((rec) => ({
       id: rec.id,

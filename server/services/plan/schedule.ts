@@ -3,6 +3,7 @@ import { childrenOf, resolvePreds, topoOrder, treeOrder, waitsOn } from './graph
 import { FlowError } from '../flow/errors'
 
 export interface ScheduleNode {
+  planBatch?: number | null
   id: string
   name: string
   parent: string | null

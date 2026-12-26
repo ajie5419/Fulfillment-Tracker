@@ -188,6 +188,7 @@ const crossColumns = [
     <template v-else>
     <!-- 单个工单：节点卡片 -->
     <template v-if="filter.workOrderNumber">
+          <BatchProgressPanel v-if="data.batchProgress?.length" :rows="data.batchProgress" on-kit-page />
       <a-spin :spinning="pending">
         <a-empty v-if="!rows.length" :description="filter.incomplete ? '该工单没有未齐套的装配节点' : '该工单还没有装配节点'" />
         <KittingNodeCard

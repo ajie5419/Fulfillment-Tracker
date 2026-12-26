@@ -1,3 +1,4 @@
+import { batchFields } from '../../shared/batch-plan'
 import { splitReasonField } from './split-reason'
 /** 项目部总计划（R14）接口的 zod 片段。日期一律用 schemas/flow.ts 的 day（拒绝 2026-02-30 这类不存在的日期） */
 import { z } from 'zod'
@@ -22,6 +23,7 @@ const phase = z
   .transform((v) => (v === undefined ? undefined : v || null))
 
 const nodeFields = {
+  ...batchFields,
   name: z.string().trim().min(1, '请填写节点名称').max(191, '节点名称最多 191 字'),
   dept: businessDept,
   requiresProcess: z.boolean().optional(),

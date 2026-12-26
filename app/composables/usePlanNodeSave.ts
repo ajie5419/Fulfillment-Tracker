@@ -27,6 +27,7 @@ export function usePlanNodeSave(options: {
     if (isPlanAdjustmentReasonMissing(needReason.value, form.reason)) return message.warning('总计划已发布，请写调整原因')
     const body = {
       name: form.name,
+      ...(form.planBatch || editing.value?.planBatch ? { planBatch: form.planBatch ?? null, milestone: form.planBatch ? form.milestone ?? null : null } : {}),
       dept: form.dept,
       requiresProcess: form.requiresProcess,
       phase: form.phase || null,

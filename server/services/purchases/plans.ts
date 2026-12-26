@@ -1,3 +1,4 @@
+import { receivingTargets, targetFor } from './requirements'
 import { recordAudit } from '../audit/record'
 import { logEvent } from '../../observability/logger'
 import type { Prisma } from '@prisma/client'
@@ -54,7 +55,8 @@ export async function savePurchasePlanItem(planId: string, id: string | null, in
     if (old?.convertedLineId) throw new FlowError('已转采购行的明细不可修改')
     if (input.partId && !await tx.part.findFirst({ where: { id: input.partId, workOrderNumber: plan.workOrderNumber } })) throw new FlowError('工件不存在或不属于该工单')
     const { allocations, ...fields } = input
-    const data = { ...fields, needDate: input.needDate ?? null, partId: input.partId || null }
+    const targets = await receivingTargets(tx, plan.workOrderNumber)
+    const data = { ...fields, needDate: targetFor(targets, allocations ? null : old?.planBatch ?? null)?.planDate ?? input.needDate ?? null, partId: input.partId || null }
     if (allocations?.length) {
       const wo = plan.workOrderNumber
       await tx.$queryRaw`SELECT workOrderNumber FROM project_profile WHERE workOrderNumber = ${wo} FOR UPDATE`
@@ -67,7 +69,7 @@ export async function savePurchasePlanItem(planId: string, id: string | null, in
           allocations.reduce((n,x) => n + Math.round(x.quantity * scale), 0) !== Math.round(input.quantity * scale))
         throw new FlowError('每批最多三位小数，合计必须等于需求数量')
       // Persist one independently assignable line per batch in the same transaction.
-      const lines = allocations.map(x => ({ ...data, planBatch: x.batch, quantity: x.quantity, needDate: x.date }))
+      const lines = allocations.map(x => ({ ...data, planBatch: x.batch, quantity: x.quantity, needDate: targetFor(targets, x.batch)?.planDate ?? x.date }))
       if (lines.length > 1) await tx.purchasePlanItem.createMany({ data: lines.slice(1).map(line => ({ ...line, planId })) })
       Object.assign(data, lines[0])
     }
@@ -94,13 +96,20 @@ export async function changePurchasePlanStatus(id: string, action: 'issue' | 'wi
     if (action === 'issue') {
       const items = await tx.purchasePlanItem.findMany({ where: { planId: id } })
       if (!items.length) throw new FlowError('请先添加计划明细')
-      if (items.some(i => !i.needDate || Number(i.quantity) <= 0)) throw new FlowError('请补齐每行需求日和大于 0 的数量再下发')
-      // BOM 自动草稿可以暂不挂节点，下发时执行采购行的新建口径。
-      const link = await resolvePlanNode(tx, plan.workOrderNumber, plan.planNodeId, { creating: true })
-      // A published procurement milestone controls unbatched demand at issue time.
-      if (link.node && (await tx.workOrderPlan.findUnique({ where: { workOrderNumber: plan.workOrderNumber } }))?.status === 'PUBLISHED') {
-        await tx.purchasePlanItem.updateMany({ where: { planId: id, planBatch: null, convertedLineId: null }, data: { needDate: new Date(link.node.planDay) } })
+      const targets = await receivingTargets(tx, plan.workOrderNumber)
+      const link = await resolvePlanNode(tx, plan.workOrderNumber, plan.planNodeId ?? targets[0]?.id, { creating: true })
+      const legacy = !targets.length && link.node ? await tx.planNode.findUnique({
+        where: { id: link.node.id }, select: { dept: true, planDate: true },
+      }) : null
+      const published = legacy && (await tx.workOrderPlan.findUnique({ where: { workOrderNumber: plan.workOrderNumber } }))?.status === 'PUBLISHED'
+      if (published && legacy.dept !== 'PURCHASE') throw new FlowError('请先关联已发布的采购到货节点，技术下发日期不作为到货日')
+      const useLegacyDate = published && legacy.dept === 'PURCHASE'
+      for (const batch of new Set(items.filter(i => !i.convertedLineId).map(i => i.planBatch))) {
+        const due = targetFor(targets, batch)?.planDate ?? (!batch && useLegacyDate ? legacy.planDate : null)
+        if (due) await tx.purchasePlanItem.updateMany({ where: { planId: id, planBatch: batch, convertedLineId: null }, data: { needDate: due } })
+        else if (items.some(i => i.planBatch === batch && !i.convertedLineId && !i.needDate)) throw new FlowError('请补齐每行需求日和大于 0 的数量再下发')
       }
+      if (items.some(i => Number(i.quantity) <= 0)) throw new FlowError('请补齐每行需求日和大于 0 的数量再下发')
       let notified = 0
       if (items.some(i => i.convertedLineId === null)) {
         const heads = await tx.notifyRole.findMany({ where: { role: 'DEPT_HEAD', department: 'PURCHASE' }, select: { userId: true } })
@@ -134,7 +143,12 @@ export async function convertPurchasePlan(id: string, itemIds: string[] | undefi
         const item = await tx.purchasePlanItem.findFirstOrThrow({ where: { id: itemId, planId: id } })
         if (item.convertedLineId) throw new FlowError('这一行已转采购行，不可重复转入')
         if (!item.needDate || Number(item.quantity) <= 0) throw new FlowError('需求日或数量不完整')
-        const line = await createLine({ workOrderNumber: plan.workOrderNumber, materialName: item.materialName, spec: item.spec, quantity: Number(item.quantity), unit: item.unit, needDate: item.needDate, partId: item.partId, supplierName: item.supplierName, planNodeId: plan.planNodeId, buyerId, planBatch: item.planBatch, note: item.note }, actorId, tx)
+        const target = targetFor(await receivingTargets(tx, plan.workOrderNumber), item.planBatch)
+        if (!target && plan.planNodeId) {
+          const linked = await tx.planNode.findUnique({ where: { id: plan.planNodeId }, select: { dept: true } })
+          if (linked?.dept === 'TECH') throw new FlowError('请先由项目部设置采购到货节点，再分配采购员')
+        }
+        const line = await createLine({ workOrderNumber: plan.workOrderNumber, materialName: item.materialName, spec: item.spec, quantity: Number(item.quantity), unit: item.unit, needDate: target?.planDate ?? item.needDate, partId: item.partId, supplierName: item.supplierName, planNodeId: target?.id ?? plan.planNodeId, buyerId, planBatch: item.planBatch, note: item.note }, actorId, tx)
         await recordAudit(tx, { action: 'purchase.assign', entityType: 'PurchaseLine', entityId: line.id, actorId, metadata: { buyerId, itemId } })
         await tx.purchasePlanItem.update({ where: { id: itemId }, data: { convertedLineId: line.id } })
         if (!await tx.purchasePlanItem.count({ where: { planId: id, convertedLineId: null } })) {
@@ -158,7 +172,8 @@ export async function getPurchasePlan(id: string) {
   const plan = await prisma.purchasePlan.findUnique({ where: { id }, include })
   if (!plan) throw new FlowError('采购计划不存在')
   const units = await prisma.projectUnit.findMany({ where: { workOrderNumber: plan.workOrderNumber, planBatch: { not: null } }, select: { ordinal: true, serial: true, planBatch: true }, orderBy: { ordinal: 'asc' } })
-  return { ...describe(plan), units }
+  const targets = await receivingTargets(prisma, plan.workOrderNumber)
+  return { ...describe(plan), units, targets }
 }
 export async function listPurchasePlans(filter: { workOrderNumber?: string; status?: 'DRAFT' | 'ISSUED' | 'WITHDRAWN'; page?: number; pageSize?: number; visibleWorkOrders?: string[] }) {
   const where: Prisma.PurchasePlanWhereInput = { AND: [filter.visibleWorkOrders ? { workOrderNumber: { in: filter.visibleWorkOrders } } : {}, filter.workOrderNumber ? { workOrderNumber: filter.workOrderNumber } : {}, filter.status ? { status: filter.status } : {}] }
