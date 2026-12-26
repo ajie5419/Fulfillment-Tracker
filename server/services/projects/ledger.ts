@@ -6,6 +6,7 @@ import {
   DEVICE_RECORD_KIND,
   FOCUS_KIND,
   FOCUS_LEVEL,
+  LONG_UNACCEPTED_DAYS,
   MISSING_KIND,
   REVIEW_LABEL,
   REVIEW_STATE,
@@ -27,8 +28,6 @@ import { loadPlans } from '../plan/queries'
 import { processTaskWhere } from '../process/eligibility'
 import { planner, approver, reviewText } from './reviews'
 import { rights } from './commands'
-
-const LONG_UNACCEPTED_DAYS = 30
 
 function group<T extends { workOrderNumber: string }>(rows: T[]) {
   const index = new Map<string, T[]>()
@@ -307,6 +306,7 @@ export async function ledger(ctx: RoleContext, visible?: string[]) {
           actual: fact?.actualDay ?? null,
           delayDays: fact?.delayDays ?? 0,
           late: fact?.source,
+          preds: fact?.preds ?? [],
         }
       }) ?? []
 
@@ -329,6 +329,7 @@ export async function ledger(ctx: RoleContext, visible?: string[]) {
         actual: n.actual,
         delayDays: n.delayDays,
         source: Boolean(n.late),
+        preds: n.preds,
       })),
     })
 

@@ -31,7 +31,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
 
-const activePane = ref<'overview' | 'units' | 'profile' | 'history'>('overview')
+const activePane = ref<'units' | 'profile' | 'history'>('units')
 const busy = ref(false)
 const selectedKeys = ref<number[]>([])
 const issueModalOpen = ref(false)
@@ -252,6 +252,7 @@ function onPickRecordFile(e: Event) {
   <a-drawer :open="open" width="min(900px, 100vw)" :title="row ? `${row.wo} · ${row.name || row.customer}（合同 ${row.quantity} 台）` : '设备与交付档案'" @close="emit('close')">
     <template #extra>
       <a-space v-if="row">
+        <NuxtLink :to="`/delivery/${encodeURIComponent(row.wo)}`"><a-button size="small">归档与验收</a-button></NuxtLink>
         <NuxtLink :to="`/wo/${encodeURIComponent(row.wo)}`"><a-button size="small">工单详情</a-button></NuxtLink>
         <NuxtLink :to="{ path: '/plan', query: { wo: row.wo } }"><a-button size="small">项目总计划</a-button></NuxtLink>
         <a-button size="small" @click="issueModalOpen = true">上报异常/卡滞</a-button>
@@ -263,8 +264,7 @@ function onPickRecordFile(e: Event) {
         <a-segmented
           v-model:value="activePane"
           :options="[
-            { value: 'overview', label: '履约全貌与资料' },
-            { value: 'units', label: `现场验收与单台 (${row.quantity})` },
+            { value: 'units', label: `单台交付登记 (${row.quantity})` },
             { value: 'profile', label: row.focus ? '合同与重点关注 · 重点' : '合同与重点关注' },
             { value: 'history', label: `历史表格佐证 (${row.historyCount})` },
           ]"
@@ -272,10 +272,8 @@ function onPickRecordFile(e: Event) {
         <span class="meta-text">客户：{{ row.customer }} · 合同交期：{{ row.due }}</span>
       </div>
 
-      <ProjectArchiveOverview v-if="activePane === 'overview'" :wo="row.wo" />
-
       <!-- 单台设备列表与批量操作 -->
-      <div v-else-if="activePane === 'units'" class="pane-stack">
+      <div v-if="activePane === 'units'" class="pane-stack">
         <NuxtLink v-if="canPlan" :to="{ path: '/plan', query: { wo: row.wo } }">前往项目总计划设置设备分批</NuxtLink>
         <a-alert v-if="row.quantityConflict" type="warning" show-icon message="工单数量已变化，存在超出合同数量的设备记录，请核对。" />
         <a-alert v-if="row.planConflicts.length" type="error" show-icon :message="`排产与交期冲突：${row.planConflicts.join('；')}`" />

@@ -3,6 +3,7 @@ import type { RoleContext } from '../auth/permissions'
 import { FlowError } from '../flow/errors'
 import { loadNames } from '../flow/names'
 import { loadPlans } from '../plan/queries'
+import { rights } from './commands'
 import { loadArchiveSections } from './archive-sections'
 import { dateFieldDay, dayDiff, todayDay } from '../../../shared/dates'
 import { BUSINESS_DEPT_NAME, type BusinessDeptCode } from '../../../shared/business-depts'
@@ -11,11 +12,14 @@ import { ISSUE_CATEGORY_TEXT, ISSUE_STATUS_TEXT } from '../../../shared/issues'
 import { PLAN_CHANGE_KIND } from '../../../shared/plan-validation'
 import { DEVICE_RECORD_KIND, type DeviceRecordKind } from '../../../shared/project-center'
 import {
+  ARCHIVE_FOLDER_TEXT,
   ARCHIVE_MATERIAL_KIND_TEXT,
   ARCHIVE_START_SOURCE_TEXT,
   DELAY_REASON_SOURCE_TEXT,
+  isSourceDelayedNode,
   nodeDelayDays,
   summarizeFulfillment,
+  type ArchiveFolderKey,
   type ArchiveMaterialKind,
   type ArchiveNodeInput,
   type DelayReasonSource,
@@ -36,6 +40,8 @@ export interface ArchiveDelayReasonItem {
 }
 
 export interface ArchiveMaterialItem {
+  folder: ArchiveFolderKey
+  folderLabel: string
   kind: ArchiveMaterialKind
   kindLabel: string
   category: string
@@ -72,6 +78,9 @@ export async function getProjectArchive(workOrderNumber: string, ctx?: RoleConte
   const [
     planMap,
     units,
+    profile,
+    ext,
+    drawings,
     changeLogs,
     purchases,
     issues,
@@ -84,6 +93,12 @@ export async function getProjectArchive(workOrderNumber: string, ctx?: RoleConte
     prisma.projectUnit.findMany({
       where: { workOrderNumber, ordinal: { gte: 1, lte: order.quantity } },
       orderBy: { ordinal: 'asc' },
+    }),
+    prisma.projectProfile.findUnique({ where: { workOrderNumber } }),
+    prisma.workOrderExt.findUnique({ where: { workOrderNumber }, select: { projectManagerId: true } }),
+    prisma.drawingTask.findMany({
+      where: { workOrderNumber, status: { not: 'CANCELLED' } },
+      select: { status: true, drawnDate: true },
     }),
     prisma.planChangeLog.findMany({ where: { workOrderNumber }, orderBy: { createdAt: 'desc' } }),
     prisma.purchaseLine.findMany({
@@ -181,6 +196,7 @@ export async function getProjectArchive(workOrderNumber: string, ctx?: RoleConte
   const deptNameById = new Map(qmsDepts.map((d) => [d.id, d.name]))
 
   const userIds = [
+    ext?.projectManagerId ?? null,
     ...changeLogs.map((l) => l.actorId),
     ...purchases.map((p) => p.buyerId),
     ...issues.map((i) => i.reporterId),
@@ -208,6 +224,7 @@ export async function getProjectArchive(workOrderNumber: string, ctx?: RoleConte
       actual: fact?.actualDay ?? null,
       delayDays: published ? (fact?.delayDays ?? 0) : 0,
       source: published ? Boolean(fact?.source) : false,
+      preds: fact?.preds ?? [],
     }
   })
 
@@ -222,6 +239,7 @@ export async function getProjectArchive(workOrderNumber: string, ctx?: RoleConte
     nodes: published ? archiveNodes : [],
   })
 
+  const archiveNodeById = new Map(archiveNodes.map((n) => [n.id, n]))
   const nodeById = new Map((plan?.nodes ?? []).map((n) => [n.id, n]))
   const delayedNodes = published
     ? archiveNodes
@@ -239,12 +257,12 @@ export async function getProjectArchive(workOrderNumber: string, ctx?: RoleConte
             actualDate: n.actual,
             expectedDate: n.expected,
             delayDays: lateDays,
-            isSource: n.actual ? lateDays > 0 : n.source,
+            isSource: isSourceDelayedNode(n, archiveNodeById),
             rejectReason: raw?.rejectReason ?? null,
           }
         })
         .filter((n) => n.delayDays > 0)
-        .sort((a, b) => b.delayDays - a.delayDays)
+        .sort((a, b) => Number(b.isSource) - Number(a.isSource) || b.delayDays - a.delayDays)
     : []
 
   const delayReasons: ArchiveDelayReasonItem[] = []
@@ -348,7 +366,10 @@ export async function getProjectArchive(workOrderNumber: string, ctx?: RoleConte
       const rel = releaseById.get(file.releaseId)
       if (!rel) continue
       const typeLabel = rel.bomFileId === file.id ? '技术 BOM 表' : (RELEASE_TYPE_TEXT[rel.type] ?? rel.type)
+      const folder: ArchiveFolderKey = rel.type === 'PROCESS' ? 'PROCESS_QUALITY' : 'DESIGN'
       materials.push({
+        folder,
+        folderLabel: ARCHIVE_FOLDER_TEXT[folder],
         kind: 'RELEASE',
         kindLabel: ARCHIVE_MATERIAL_KIND_TEXT.RELEASE,
         category: typeLabel,
@@ -364,6 +385,8 @@ export async function getProjectArchive(workOrderNumber: string, ctx?: RoleConte
       const iss = issueById.get(file.issueId)
       if (!iss) continue
       materials.push({
+        folder: 'PROCESS_QUALITY',
+        folderLabel: ARCHIVE_FOLDER_TEXT.PROCESS_QUALITY,
         kind: 'ISSUE_FILE',
         kindLabel: ARCHIVE_MATERIAL_KIND_TEXT.ISSUE_FILE,
         category: ISSUE_CATEGORY_TEXT[iss.category] ?? iss.category,
@@ -383,6 +406,8 @@ export async function getProjectArchive(workOrderNumber: string, ctx?: RoleConte
     const file = fileById.get(unit.receipt)
     if (!file) continue
     materials.push({
+      folder: 'ACCEPTANCE',
+      folderLabel: ARCHIVE_FOLDER_TEXT.ACCEPTANCE,
       kind: 'ACCEPTANCE',
       kindLabel: ARCHIVE_MATERIAL_KIND_TEXT.ACCEPTANCE,
       category: '客户验收单',
@@ -401,7 +426,10 @@ export async function getProjectArchive(workOrderNumber: string, ctx?: RoleConte
     const file = fileById.get(rec.fileId)
     if (!file) continue
     const recKind = DEVICE_RECORD_KIND[rec.kind as DeviceRecordKind] ?? rec.kind
+    const folder: ArchiveFolderKey = rec.kind === 'ACCEPTANCE' ? 'ACCEPTANCE' : 'PROCESS_QUALITY'
     materials.push({
+      folder,
+      folderLabel: ARCHIVE_FOLDER_TEXT[folder],
       kind: 'DEVICE_RECORD',
       kindLabel: ARCHIVE_MATERIAL_KIND_TEXT.DEVICE_RECORD,
       category: recKind,
@@ -429,15 +457,43 @@ export async function getProjectArchive(workOrderNumber: string, ctx?: RoleConte
     openCoordCount: matchedCoords.filter((m) => m.caseRow.state !== 'CLOSED').length,
   })
 
+  const designDoneCount = drawings.filter((d) => d.status === 'DONE').length
+  const designDoneDate = drawings.length > 0 && designDoneCount === drawings.length
+    ? drawings.map((d) => (d.drawnDate ? dateFieldDay(d.drawnDate) : null)).filter((d): d is string => Boolean(d)).sort().at(-1) ?? null
+    : null
+  const purchaseDoneDate = purchases.length > 0 && sections.procurement.arrivedLines === purchases.length
+    ? purchases.map((p) => (p.arrivedDate ? dateFieldDay(p.arrivedDate) : null)).filter((d): d is string => Boolean(d)).sort().at(-1) ?? null
+    : null
+  const shippedCount = units.filter((u) => Boolean(u.departed)).length
+  const acceptedCount = units.filter((u) => Boolean(u.accepted)).length
+  const milestones = [
+    { key: 'effective', label: '合同生效', done: Boolean(effectiveDay), date: effectiveDay, detail: effectiveDay ? '已生效' : '未记录' },
+    { key: 'start', label: '项目启动', done: Boolean(summary.startedAt), date: summary.startedAt, detail: summary.startSource ? ARCHIVE_START_SOURCE_TEXT[summary.startSource] : '未启动' },
+    { key: 'design', label: '设计完成', done: drawings.length > 0 && designDoneCount === drawings.length, date: designDoneDate, detail: drawings.length ? `${designDoneCount}/${drawings.length} 项` : '无任务' },
+    { key: 'purchase', label: '采购到货', done: purchases.length > 0 && sections.procurement.arrivedLines === purchases.length, date: purchaseDoneDate, detail: purchases.length ? `${sections.procurement.arrivedLines}/${purchases.length} 项` : '无采购' },
+    { key: 'shipped', label: '装车离厂', done: Boolean(summary.shippedAt), date: summary.shippedAt, detail: `${shippedCount}/${order.quantity} 台` },
+    { key: 'accepted', label: '客户验收', done: Boolean(summary.completedAt), date: summary.completedAt, detail: `${acceptedCount}/${order.quantity} 台` },
+  ]
+
   return {
+    today,
     workOrderNumber: order.workOrderNumber,
     projectName: order.projectName,
     customerName: order.customerName,
+    division: order.division,
     quantity: order.quantity,
     dueDate: dueDay,
     effectiveDate: effectiveDay,
+    contract: profile?.contract ?? null,
+    sales: profile?.sales ?? null,
+    manager: userName(ext?.projectManagerId),
+    focus: profile?.focus ?? null,
+    version: profile?.version ?? 0,
+    rights: ctx ? rights(ctx, workOrderNumber) : { manage: false, production: false, quality: false, ship: false, archive: false, revoke: false },
+    units,
     planStatus: plan?.status ?? 'NONE',
     startSourceLabel: summary.startSource ? ARCHIVE_START_SOURCE_TEXT[summary.startSource] : null,
+    milestones,
     summary,
     ...sections,
     delayedNodes,
