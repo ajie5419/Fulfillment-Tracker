@@ -18,6 +18,7 @@ const item = { id: 'item-failed', planId, partId: null, convertedLineId: null, n
 beforeEach(() => {
   resetServiceDb()
   vi.mocked(createLine).mockReset()
+  returns('workOrderPlan.findUnique', null)
   returns('purchasePlan.findUnique', { id: planId, status: 'ISSUED', workOrderNumber: 'WO', planNodeId: null })
   returns('purchasePlanItem.findMany', [{ id: item.id }, { id: 'item-ok' }])
   method('purchasePlanItem.findFirst').mockImplementation(async ({ where }) => ({ ...item, id: where.id }))

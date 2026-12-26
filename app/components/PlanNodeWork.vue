@@ -40,7 +40,7 @@ const splitItems = computed<{ key: SplitKey; label: string }[]>(() => {
   const n = props.node
   const items: { key: SplitKey; label: string }[] = []
   if (n.dept === 'TECH' && c.drawing) items.push({ key: 'drawing', label: '＋ 新建设计任务' })
-  if (n.dept === 'PURCHASE' && c.purchase) items.push({ key: 'purchase', label: '＋ 新建物料采购' })
+  if (n.dept === 'PURCHASE' && c.purchase && !n.milestone) items.push({ key: 'purchase', label: '＋ 补充物料采购' })
   if (n.dept === 'PRODUCTION' && c.route) items.push({ key: 'steps', label: '＋ 关联已有工序 / 外协' })
   if (n.dept === 'PRODUCTION' && c.kitting) items.push({ key: 'assembly', label: '＋ 新建装配节点' })
   return items
@@ -190,6 +190,7 @@ const stepSelection = computed(() => ({
 </script>
 
 <template>
+  <NuxtLink v-if="!viewOnly && node.dept === 'PURCHASE'" :to="{ path: '/purchase-plans', query: { wo, status: 'ISSUED' } }">查看技术下发的采购计划并分配</NuxtLink>
   <div v-if="node.tasks.length || !hideAddButton" class="work">
     <div v-if="node.tasks.length" class="task-list">
       <div v-for="t in node.tasks" :key="`${t.kind}:${t.id}`" class="task-row">

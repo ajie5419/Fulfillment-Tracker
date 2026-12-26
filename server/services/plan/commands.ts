@@ -1,3 +1,4 @@
+import { checkBatchLink, ensureUnbound } from './batch-links'
 import { recordPlanChange } from '../audit/record'
 /** 总计划命令：各事务、加锁与副作用顺序按原服务整块保留。 */
 import { isPlanStartLate, planAdjustmentNeedsReason, isPlanAdjustmentReasonMissing } from '../../../shared/plan-validation'
@@ -87,10 +88,10 @@ async function assertNoCycle(tx: Tx, workOrderNumber: string) {
   const rows = await tx.planNode.findMany({
     where: { workOrderNumber },
     orderBy: [{ seq: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
-    select: { id: true, name: true, customDeps: true, parentId: true },
+    select: { id: true, name: true, customDeps: true, parentId: true, planBatch: true },
   })
   const deps = await tx.planNodeDep.findMany({ where: { nodeId: { in: rows.map((n) => n.id) } } })
-  const facts = treeOrder(rows.map((n) => ({ id: n.id, parent: n.parentId, preds: n.customDeps ? deps.filter((d) => d.nodeId === n.id).map((d) => d.predId) : null })))
+  const facts = treeOrder(rows.map((n) => ({ id: n.id, parent: n.parentId, planBatch: n.planBatch, preds: n.customDeps ? deps.filter((d) => d.nodeId === n.id).map((d) => d.predId) : null })))
   // 子节点等自己的上级：上级又要等子节点做完，必成环，单独说清楚
   const nameOf = new Map(rows.map((n) => [n.id, n.name]))
   const bad = facts.find((n) => n.parent && n.preds?.includes(n.parent))
@@ -110,8 +111,9 @@ const startCheck = (start: Date | null | undefined, plan: Date) => {
 async function checkParent(tx: Tx, workOrderNumber: string, nodeId: string | null, parentId: string | null | undefined) {
   if (!parentId) return null
   if (parentId === nodeId) throw new FlowError('上级节点不能选自己')
-  const parent = await tx.planNode.findUnique({ where: { id: parentId }, select: { id: true, workOrderNumber: true, parentId: true, phase: true, planDate: true, name: true } })
+  const parent = await tx.planNode.findUnique({ where: { id: parentId }, select: { id: true, workOrderNumber: true, parentId: true, phase: true, planDate: true, name: true, milestone: true, planBatch: true } })
   if (!parent || parent.workOrderNumber !== workOrderNumber) throw new FlowError('上级节点要是同一个工单总计划里的节点，请刷新后重选')
+  if (parent.milestone) throw new FlowError('联动节点须为末级节点')
   if (parent.parentId) throw new FlowError(`"${parent.name}"本身是子节点：子节点下面不能再挂子节点`)
   if (nodeId && (await tx.planNode.count({ where: { parentId: nodeId } }))) throw new FlowError('这个节点下面有子节点，不能再挂到别的节点下面')
   return parent
@@ -237,12 +239,14 @@ export async function createNode(workOrderNumber: string, input: NodeInput, acto
     const seq = input.seq ?? ((await tx.planNode.aggregate({ where: { workOrderNumber }, _max: { seq: true } }))._max.seq ?? 0) + 1
     startCheck(input.startDate, input.planDate)
     const parent = await checkParent(tx, workOrderNumber, null, input.parentId)
+    const link = { workOrderNumber, planBatch: input.planBatch ?? null, milestone: input.milestone ?? null, dept: input.dept }
+    if (parent?.planBatch && parent.planBatch !== link.planBatch) throw new FlowError('子节点批次须与上级一致')
+    await checkBatchLink(tx, link)
     const node = await tx.planNode.create({
       data: {
-        workOrderNumber,
+        ...link,
         seq,
         name: input.name.trim(),
-        dept: input.dept,
         requiresProcess: input.requiresProcess ?? true,
         parentId: parent?.id ?? null,
         // 子节点的阶段跟上级
@@ -275,6 +279,12 @@ export async function updateNode(id: string, input: Partial<NodeInput> & { linke
     const old = await tx.planNode.findUnique({ where: { id } })
     if (!old) throw new FlowError('总计划节点不存在')
     const published = plan.status === 'PUBLISHED'
+    const planBatch = input.planBatch === undefined ? old.planBatch : input.planBatch
+    const milestone = input.milestone === undefined ? old.milestone : input.milestone
+    const bindingChanged = planBatch !== old.planBatch || milestone !== old.milestone
+    if (bindingChanged || old.milestone) {
+      await checkBatchLink(tx, { workOrderNumber: old.workOrderNumber, planBatch, milestone, dept: input.dept ?? old.dept }, old)
+    }
     const dateChanged = input.planDate !== undefined && day(input.planDate) !== day(old.planDate)
     const deptChanged = input.dept !== undefined && input.dept !== old.dept
     const processChanged = input.requiresProcess !== undefined && input.requiresProcess !== old.requiresProcess
@@ -284,9 +294,11 @@ export async function updateNode(id: string, input: Partial<NodeInput> & { linke
     if (input.preview && !linked) throw new FlowError('日期未变化，请关闭预览后重新保存')
     const before = linked ? await scheduleSnapshot(tx, old.workOrderNumber) : null
     const hasKids = (await tx.planNode.count({ where: { parentId: id } })) > 0
+    if (hasKids && bindingChanged) throw new FlowError('汇总节点请在末级节点设置批次关联')
     summaryDateCheck(hasKids, dateChanged || startChanged, old.name)
     if (planAdjustmentNeedsReason(published, day(old.planDate), input.planDate ? day(input.planDate) : undefined, old.startDate ? day(old.startDate) : null, input.startDate === undefined ? undefined : input.startDate ? day(input.startDate) : null)) needReason(published, input.reason, '改计划日期')
     const data: Prisma.PlanNodeUpdateInput = {}
+    if (bindingChanged) Object.assign(data, { planBatch, milestone })
     if (input.name !== undefined) data.name = input.name.trim()
     if (input.dept !== undefined) data.dept = input.dept
     if (input.requiresProcess !== undefined) data.requiresProcess = input.requiresProcess
@@ -302,8 +314,9 @@ export async function updateNode(id: string, input: Partial<NodeInput> & { linke
     const parent = parentChanged
       ? await checkParent(tx, old.workOrderNumber, id, newParentId)
       : old.parentId
-        ? await tx.planNode.findUnique({ where: { id: old.parentId }, select: { phase: true } })
+        ? await tx.planNode.findUnique({ where: { id: old.parentId }, select: { phase: true, planBatch: true } })
         : null
+    if (parent?.planBatch && parent.planBatch !== planBatch) throw new FlowError('子节点批次须与上级一致')
     if (parentChanged) data.parent = newParentId ? { connect: { id: newParentId } } : { disconnect: true }
     if (parent) data.phase = parent.phase
     const processWork = processChanged ? await lockProcessRequirementWork(tx, [id]) : null
@@ -318,10 +331,10 @@ export async function updateNode(id: string, input: Partial<NodeInput> & { linke
       if (depsChanged) await saveDeps(tx, node.workOrderNumber, id, input.preds)
     }
     const seqChanged = input.seq != null && input.seq !== old.seq
-    if (depsChanged || seqChanged || parentChanged) await assertNoCycle(tx, node.workOrderNumber)
+    if (bindingChanged || depsChanged || seqChanged || parentChanged) await assertNoCycle(tx, node.workOrderNumber)
     const adjustmentReason = input.reason?.trim() ?? ''
     if (before) {
-      if (depsChanged || seqChanged || parentChanged) throw new FlowError('联动日期时请先单独保存前置、顺序或上级关系，再调整日期')
+      if (bindingChanged || depsChanged || seqChanged || parentChanged) throw new FlowError('联动日期时请先单独保存前置、顺序或上级关系，再调整日期')
       const after = await scheduleSnapshot(tx, node.workOrderNumber)
       const { preview: _preview, previewToken: _token, ...intent } = input
       const preview = schedulePreview(before, after.nodes, id, intent)
@@ -344,13 +357,13 @@ export async function updateNode(id: string, input: Partial<NodeInput> & { linke
     }
     if (published && startChanged) await recordPlanChange(tx, { data: { workOrderNumber: node.workOrderNumber, nodeId: id, nodeName: node.name, kind: 'START', oldDate: old.startDate, newDate: node.startDate, reason: adjustmentReason, actorId } })
     let reconfirm = false
-    if (published && !hasKids && (dateChanged || startChanged || deptChanged)) {
+    if (published && !hasKids && (bindingChanged || dateChanged || startChanged || deptChanged)) {
       await requestConfirm(tx, node)
       reconfirm = true
     }
     // 子节点的日期、上级变了：重算汇总行（原上级、新上级）
     if (!before && (dateChanged || startChanged || parentChanged)) await rollupParents(tx, node.workOrderNumber, published)
-    if (dateChanged || seqChanged || depsChanged || startChanged || parentChanged) await clearDelayAlerts(tx, node.workOrderNumber)
+    if (bindingChanged || dateChanged || seqChanged || depsChanged || startChanged || parentChanged) await clearDelayAlerts(tx, node.workOrderNumber)
     if (processWork) {
       await settleProcessRequirementWork(tx, processWork, actorId, node.requiresProcess)
       await recordPlanChange(tx, { data: { workOrderNumber: node.workOrderNumber, nodeId: id, nodeName: node.name, kind: 'PROCESS', reason: node.requiresProcess ? '启用工艺处理' : '取消工艺处理', actorId } })
@@ -383,6 +396,7 @@ export async function deleteNode(id: string, reason: string | null | undefined, 
     // 节点下的其他任务随节点一起删（外键级联），待办作废
     await cancelTaskTodos(tx, (await tx.planTask.findMany({ where: { planNodeId: id }, select: { id: true } })).map((t) => t.id))
     await clearAlertKeys(tx, [w9Key(id), w9ConfirmKey(id), w9SplitKey(id)])
+    if (node.planBatch) await ensureUnbound(tx, id)
     await tx.planNode.delete({ where: { id } }) // 前置关系两头都级联删除
     await settleProcessRequirementWork(tx, processWork, actorId, true)
     if (node.parentId) await rollupParents(tx, node.workOrderNumber, published)
@@ -491,6 +505,7 @@ export async function completeNode(id: string, date: Date | null | undefined, ac
     if (!target) throw new FlowError('总计划节点不存在')
     await lockPlan(tx, target.workOrderNumber, actorId)
     const { node } = await lockNode(tx, id)
+    if (node.milestone) throw new FlowError('联动节点根据业务实绩自动完成')
     if (node.manualDoneAt) throw new FlowError('这个节点已经标记完成了，请刷新')
     // 本事务显式使用 READ COMMITTED：锁后重读子节点和预测来源，不能沿用定位读的 RR 快照。
     const kids = await tx.planNode.findMany({ where: { parentId: id }, select: { id: true, name: true } })

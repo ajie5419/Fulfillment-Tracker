@@ -212,6 +212,8 @@ async function createLineInTx(tx: Tx, input: NewLineInput, actorId: string, manu
   await assertBuyer(tx, input.buyerId)
   const supplier = await resolveSupplier(tx, input.supplierId, input.supplierName)
   const link = await resolvePlanNode(tx, wo.workOrderNumber, input.planNodeId, { creating: true })
+  if (manual && link.value && await tx.planNode.count({ where: { id: link.value, milestone: { in: ['ISSUE', 'MATERIAL'] } } }))
+    throw new FlowError('该节点由技术采购计划下发，请从采购计划分配，补充采购请关联普通节点')
   if (manual) await recordSplit(tx, link.value, actorId, input.splitReason, input.materialName)
   const line = await tx.purchaseLine.create({
     data: {
@@ -265,6 +267,11 @@ export async function updateLine(id: string, input: PatchLineInput, actorId?: st
       const supplier = await resolveSupplier(tx, input.supplierId ?? null, input.supplierName ?? null)
       if (old.contractNo && supplier.supplierName !== old.supplierName) throw new FlowError('已关联合同，供应商须与合同一致')
       Object.assign(data, supplier)
+    }
+    if ((input.needDate && +input.needDate !== +old.needDate) || (input.planNodeId !== undefined && input.planNodeId !== old.planNodeId)) {
+      const linked = [old.planNodeId, input.planNodeId].filter((id): id is string => !!id)
+      if (linked.length && await tx.planNode.count({ where: { id: { in: linked }, milestone: { in: ['ISSUE', 'MATERIAL'] } } }))
+        throw new FlowError('批次到货节点和要求日期由项目部计划控制，请更新供应商承诺日或预计到货日')
     }
     if (input.needDate !== undefined) data.needDate = input.needDate
     if (input.promisedDate !== undefined) data.promisedDate = input.promisedDate

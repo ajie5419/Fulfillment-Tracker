@@ -61,6 +61,7 @@ export interface KitStats {
 }
 
 export interface KitList {
+  batchProgress?: ClientResponse<'/api/kitting', 'GET'>['batchProgress']
   rows: KitNode[]
   total: number
   stats: KitStats | null

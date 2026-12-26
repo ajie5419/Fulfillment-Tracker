@@ -72,6 +72,7 @@ export function todoPrimaryLabel(t: {
   release?: unknown
   step?: { status: string; mode: string } | null
 }): string | null {
+  if (t.refType === 'handoff') return '去处理'
   if (t.refType === 'drawing') return '查看任务'
   if (t.action === RESOLVE_ISSUE || t.action === VERIFY_ISSUE || t.action === ACCEPT_ISSUE) return TODO_ACTION_TEXT[t.action]
   if (t.action === 'PURCHASE_PLAN_ISSUED') return '查看采购计划'

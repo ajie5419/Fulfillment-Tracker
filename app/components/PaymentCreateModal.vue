@@ -5,7 +5,7 @@ import { MAX_PAYMENT_LINES, PAYMENT_KIND_TEXT, type PaymentKindKey } from '#shar
  * 新建付款申请（R10）：关联同一工单的采购行、款项类型、金额、申请日、是否卡交期、说明。不审批，财务标记已付 / 暂缓。
  * 从采购到货页勾选几行进来时预先选好；从付款申请页进来时先选工单再选采购行。
  */
-const props = defineProps<{ open: boolean; lines?: PurchaseRow[] }>()
+const props = defineProps<{ open: boolean; lines?: Pick<PurchaseRow, 'id' | 'workOrderNumber'>[]; pickup?: boolean }>()
 const emit = defineEmits<{ close: []; done: [] }>()
 const { data: workOrders } = await useWorkOrders()
 
@@ -23,7 +23,7 @@ const kindHint = computed(() =>
   form.kind === 'PREPAYMENT'
     ? '提交后关联物料将自动推进至「预付款」；财务标为已付后自动推进至「生产中」'
     : form.kind === 'DELIVERY_PAYMENT'
-      ? '提交后关联物料将自动推进至「付款提货」；财务标为已付后自动推进至「已发货」'
+      ? '财务确认提货款付清后提醒采购员通知供应商，登记实际发货后才转为「已发货」'
       : '仅登记付款申请，不自动变更物料采购阶段',
 )
 const saving = ref(false)
@@ -62,7 +62,7 @@ watch(
     const version = ++opening
     if (!open) return
     const pre = props.lines ?? []
-    Object.assign(form, { workOrderNumber: pre[0]?.workOrderNumber, purchaseLineIds: pre.map((l) => l.id), kind: 'PREPAYMENT', amount: undefined, requestDate: dayAfter(0), blocksDelivery: false, note: '' })
+    Object.assign(form, { workOrderNumber: pre[0]?.workOrderNumber, purchaseLineIds: pre.map((l) => l.id), kind: props.pickup ? 'DELIVERY_PAYMENT' : 'PREPAYMENT', amount: undefined, requestDate: dayAfter(0), blocksDelivery: false, note: '' })
     search.value = ''
     picked.value.clear()
     if (form.workOrderNumber && pre.length) void hydrate(form.purchaseLineIds, form.workOrderNumber, version)

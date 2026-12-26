@@ -31,6 +31,8 @@ export interface TaskEstimate {
 // ───────────── 节点与前置关系 ─────────────
 
 export interface NodeFacts {
+  planBatch?: number | null
+  milestone?: string | null
   id: string
   name?: string
   planDay: string

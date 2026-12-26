@@ -154,7 +154,7 @@ function canSplitNode(n: DeptPlanNode, c: CanCreate): boolean {
                 <div class="node-head">
                   <div class="node-main">
                     <div class="node-title">
-                      <span>{{ n.name }}</span>
+                      <span>{{ n.name }}<template v-if="n.planBatch"> · 第{{ n.planBatch }}批</template></span>
                       <UiStatusTag v-if="n.dateConflict" tone="risk">{{ NODE_STATE_TEXT.REVIEW }}</UiStatusTag>
                       <UiAlertMark :level="showNodeDelay(n) ? 'late' : n.confirmAlertLevel && n.confirmStatus === 'PENDING' ? 'risk' : null" />
                       <span v-if="n.parentName" class="parent-tag">{{ n.parentName }}</span>

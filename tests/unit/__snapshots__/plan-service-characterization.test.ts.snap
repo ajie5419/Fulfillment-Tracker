@@ -409,10 +409,12 @@ exports[`plan service 搬移前特征 > create 命令的完整副作用顺序 1`
       {
         "data": {
           "dept": "TECH",
+          "milestone": null,
           "name": "新节点",
           "note": null,
           "parentId": null,
           "phase": null,
+          "planBatch": null,
           "planDate": 2026-11-04T00:00:00.000Z,
           "requiresProcess": true,
           "seq": 2,
@@ -440,6 +442,7 @@ exports[`plan service 搬移前特征 > create 命令的完整副作用顺序 1`
           "id": true,
           "name": true,
           "parentId": true,
+          "planBatch": true,
         },
         "where": {
           "workOrderNumber": "WO 1",
@@ -936,6 +939,7 @@ exports[`plan service 搬移前特征 > delete 命令的完整副作用顺序 1`
           "id": true,
           "name": true,
           "parentId": true,
+          "planBatch": true,
         },
         "where": {
           "workOrderNumber": "WO 1",
@@ -1298,6 +1302,7 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
         "select": {
           "arrivedDate": true,
           "buyerId": true,
+          "forecastDate": true,
           "id": true,
           "materialName": true,
           "needDate": true,
@@ -1585,6 +1590,7 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
         "select": {
           "arrivedDate": true,
           "buyerId": true,
+          "forecastDate": true,
           "id": true,
           "materialName": true,
           "needDate": true,
@@ -1747,6 +1753,7 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
   ],
   "loaded": Map {
     "WO 1" => {
+      "batches": [],
       "deliveryDay": "2026-11-03",
       "forecast": {
         "dateConflicts": [],
@@ -2022,6 +2029,8 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
     },
   },
   "result": {
+    "batchProgress": [],
+    "batches": [],
     "canCreate": {
       "drawing": false,
       "kitting": false,
@@ -2081,11 +2090,13 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
         "id": "n1",
         "lateCount": 1,
         "manualDoneByName": null,
+        "milestone": null,
         "name": "节点",
         "note": null,
         "overdueCount": 0,
         "parentId": null,
         "phase": "设计",
+        "planBatch": undefined,
         "planDate": "2026-11-02",
         "preds": [],
         "pushedBy": {
@@ -2168,11 +2179,13 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
         "id": "n2",
         "lateCount": 2,
         "manualDoneByName": null,
+        "milestone": null,
         "name": "节点",
         "note": null,
         "overdueCount": 0,
         "parentId": "n1",
         "phase": "设计",
+        "planBatch": undefined,
         "planDate": "2026-11-03",
         "preds": [],
         "pushedBy": null,
@@ -2464,6 +2477,7 @@ exports[`plan service 搬移前特征 > 发布：先锁计划、逐节点锁基�
         "select": {
           "arrivedDate": true,
           "buyerId": true,
+          "forecastDate": true,
           "id": true,
           "materialName": true,
           "needDate": true,
@@ -3115,6 +3129,7 @@ exports[`plan service 搬移前特征 > 已发布节点改日期：锁、校验�
         "select": {
           "arrivedDate": true,
           "buyerId": true,
+          "forecastDate": true,
           "id": true,
           "materialName": true,
           "needDate": true,
@@ -3485,6 +3500,7 @@ exports[`plan service 搬移前特征 > 模板生成：取消旧任务、逐节�
           "id": true,
           "name": true,
           "parentId": true,
+          "planBatch": true,
         },
         "where": {
           "workOrderNumber": "WO 1",
@@ -3603,6 +3619,7 @@ exports[`plan service 搬移前特征 > 模板生成：取消旧任务、逐节�
         "select": {
           "arrivedDate": true,
           "buyerId": true,
+          "forecastDate": true,
           "id": true,
           "materialName": true,
           "needDate": true,

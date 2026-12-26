@@ -5,6 +5,7 @@ import {
   DEVICE_DETAIL_LIMIT,
   DEVICE_RECORD_KIND,
   EVENT_TEXT,
+  mayRegisterEvent,
   FOCUS_KIND,
   FOCUS_LEVEL,
   MAX_BATCH,
@@ -34,7 +35,6 @@ const profile = reactive({
 })
 
 const selected = ref<number[]>([])
-const planBatch = ref(1)
 const serial = ref('')
 const form = reactive({ assemblyMonth: '', shipmentPlan: '', acceptancePlan: '', reason: '', syncPlan: false })
 const date = ref(props.today)
@@ -42,7 +42,7 @@ const note = ref('')
 const file = ref<File>()
 
 const revokeForm = reactive({
-  event: 'accepted' as 'assembled' | 'tested' | 'departed' | 'accepted',
+  event: 'accepted' as 'assembled' | 'tested' | 'inspected' | 'departed' | 'accepted',
   reason: '',
 })
 
@@ -72,13 +72,7 @@ async function loadHistory() {
 }
 
 const events = computed(() =>
-  Object.entries(EVENT_TEXT).filter(([k]) =>
-    k === 'departed'
-      ? props.row.rights.ship
-      : k === 'assembled' || k === 'tested'
-        ? props.row.rights.production
-        : props.row.rights.manage,
-  ),
+  Object.entries(EVENT_TEXT).filter(([k]) => mayRegisterEvent(k, props.row.rights)),
 )
 const event = ref<keyof typeof EVENT_TEXT>(events.value[0]?.[0] as keyof typeof EVENT_TEXT)
 const page = ref(1)
@@ -234,7 +228,7 @@ function submitRecord() {
           <input v-model="selected" type="checkbox" :value="n" :disabled="selected.length >= MAX_BATCH && !selected.includes(n)" />
           <strong>{{ n }} 号</strong> · {{ u?.serial || '待编出厂编号' }} <span v-if="u?.planBatch">计划第 {{ u.planBatch }} 批</span>
         </label>
-        <span>组装 {{ u?.assemblyMonth || '未排' }} / {{ u?.assembled || '未报' }}　调试 {{ u?.tested || '未报' }}</span>
+        <span>组装 {{ u?.assemblyMonth || '未排' }} / {{ u?.assembled || '未报' }}　调试 {{ u?.tested || '未报' }}　出厂检验 {{ u?.inspected || '未报' }} {{ u?.inspectionRef }}</span>
         <span>离厂 {{ u?.shipmentPlan || '未排' }} / {{ u?.departed || '未报' }} {{ u?.batch }}</span>
         <span>
           验收 {{ u?.acceptancePlan || '未排' }} / {{ u?.accepted || '未报' }}
@@ -257,11 +251,8 @@ function submitRecord() {
       <button type="button" :disabled="page * size >= row.quantity" @click="page++">下页</button>
     </div>
 
+    <NuxtLink v-if="canPlan" :to="{ path: '/plan', query: { wo: row.wo } }">前往项目总计划设置设备分批</NuxtLink>
     <template v-if="selected.length">
-      <form v-if="canPlan && selected.length" @submit.prevent="emit('save', { type: 'PLAN_BATCH', units: selected, planBatch })">
-        <label>计划批次<input v-model.number="planBatch" type="number" min="1" :max="MAX_BATCH" required /></label>
-        <button :disabled="busy">设置批次</button>
-      </form>
       <form
         v-if="row.rights.ship && selected.length === 1"
         @submit.prevent="emit('save', { type: 'SERIAL', ordinal: Number(selected[0]), serial })"
@@ -308,6 +299,7 @@ function submitRecord() {
           </select>
         </label>
         <label>实际日期<input v-model="date" type="date" :max="today" required /></label>
+        <label v-if="event === 'inspected'">出厂检验单号<input v-model.trim="note" :maxlength="TEXT_LIMIT" required /></label>
         <label v-if="event === 'departed' || event === 'siteNote'">
           {{ event === 'departed' ? '离厂批次 / 运输信息' : '现场进展或未验收原因' }}
           <input v-model.trim="note" :maxlength="event === 'siteNote' ? SITE_LIMIT : TEXT_LIMIT" required />
@@ -348,6 +340,7 @@ function submitRecord() {
             <select v-model="revokeForm.event">
               <option value="accepted">客户验收单</option>
               <option value="departed">装车离厂</option>
+              <option value="inspected">出厂检验合格</option>
               <option value="tested">调试完成</option>
               <option value="assembled">组装完成</option>
             </select>

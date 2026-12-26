@@ -24,6 +24,8 @@ export interface PlanTask {
   canDone: boolean
 }
 export interface PlanNodeRow {
+  planBatch?: number | null
+  milestone?: import('./batch-plan').Milestone | null
   splitDeadline?: string | null
   dateConflict?: boolean
   dateConflicts: import('./plan-schedule').PlanDateConflict[]

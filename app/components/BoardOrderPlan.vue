@@ -267,6 +267,7 @@ const blockedChain = computed(() => {
         </div>
       </div>
 
+      <BatchProgressPanel v-if="published && data.batchProgress?.length" :rows="data.batchProgress" :mobile="mobile" />
       <PlanDelayDetails v-if="published" :key="wo" :nodes="data.nodes" :mobile="mobile" />
       <div v-if="conflictsOpen && data.dateConflicts.length" class="conflict-box" role="alert">
         <ul>

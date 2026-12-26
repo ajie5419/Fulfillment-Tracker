@@ -6,6 +6,8 @@ import type { PlanData } from './usePlanData'
 
 /** 新增 / 编辑节点弹窗的表单 */
 export interface PlanNodeForm {
+  planBatch?: number
+  milestone?: NonNullable<PlanNodeRow['milestone']>
   name: string
   dept: BusinessDeptCode
   requiresProcess: boolean
@@ -33,6 +35,8 @@ export function usePlanNodeForm(data: Ref<PlanData | null>) {
     const last = data.value?.nodes.at(-1)
     Object.assign(form, {
       name: n?.name ?? '',
+      planBatch: n?.planBatch ?? under?.planBatch ?? undefined,
+      milestone: n?.milestone ?? undefined,
       dept: n?.dept ?? under?.dept ?? 'PROJECT',
       requiresProcess: n?.requiresProcess ?? under?.requiresProcess ?? true,
       phase: n?.phase ?? (n ? '' : (last?.phase ?? '')),
@@ -60,7 +64,7 @@ export function usePlanNodeForm(data: Ref<PlanData | null>) {
   /** 默认前置：一级节点 = 上一个一级节点；子节点 = 没有前置（和兄弟子节点同时开始） */
   const defaultPredText = computed(() => {
     if (formParent.value) return '没有前置（可以和同一上级下的其他子节点同时开始）'
-    const list = (data.value?.nodes ?? []).filter((x) => !x.parentId)
+    const list = (data.value?.nodes ?? []).filter((x) => !x.parentId && (x.planBatch ?? undefined) === form.planBatch)
     const cur = editing.value
     if (cur && !cur.parentId) {
       const i = list.findIndex((x) => x.id === cur.id)

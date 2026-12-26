@@ -6,6 +6,9 @@ import { dateFieldDay } from '../alerts/rules'
 import { shanghaiDay } from '../alerts/rules'
 import { BUSINESS_DEPT_NAME } from '../auth/departments'
 import { type RoleContext, canCompilePlan, canOperate, isDeptHead } from '../auth/permissions'
+import { shipmentNodes } from './graph'
+import { batchView } from './batch-progress'
+import { isMilestone } from '../../../shared/batch-plan'
 import { DRAWING_STATUS_TEXT, drawingLink } from '../drawings/constants'
 import { MODE_TEXT, type NameMaps } from '../flow/names'
 import { kittingLink } from '../kitting/constants'
@@ -38,7 +41,7 @@ export function projectPlanTasks({ drawings, purchases, steps, assemblies, other
       nodeId: l.planNodeId,
       name: l.spec ? `${l.materialName}（${l.spec}）` : l.materialName,
       ...(l.buyerId ? { owner: { id: l.buyerId, name: names.user.get(l.buyerId) ?? l.buyerId } } : {}),
-      dateLabel: l.promisedDate ? '承诺到货日' : '需求日',
+      dateLabel: l.forecastDate ? '预计到货日' : l.promisedDate ? '承诺到货日' : '需求日',
       statusText: l.status === 'CANCELLED' ? PURCHASE_STATUS_TEXT.CANCELLED : PURCHASE_STAGE_TEXT[l.stage],
       link: purchaseLink(l.id),
       facts: purchaseFacts(l),
@@ -109,7 +112,8 @@ export function projectPlan({ wo, data, plan, ext, logs, unlinked, names, mine, 
   const codeOf = outlineCodes(data.nodes)
   const seqName = new Map(data.nodes.map((n) => [n.id, { seq: n.seq, code: codeOf.get(n.id) ?? String(n.seq), name: n.name }]))
   /** 用了前置节点、开始日或子节点（多条线并行）：页面才显示余量 / 关键节点；一条主线时每个节点都"关键"，不显示 */
-  const network = data.nodes.some((n) => n.customDeps || n.startDate || n.parentId)
+  const network = data.nodes.some((n) => n.planBatch || n.customDeps || n.startDate || n.parentId)
+  const terminals = shipmentNodes(data.nodes)
   // 有后续 = 能推后别的节点（汇总行自己的前置不推任何节点，不算）
   const hasSucc = new Set(data.forecast.nodes.flatMap((e) => pushersOf(e)))
   const affects = downstreamOf(data.forecast.nodes)
@@ -125,6 +129,7 @@ export function projectPlan({ wo, data, plan, ext, logs, unlinked, names, mine, 
       projectManagerName: user(ext?.projectManagerId),
     },
     plan: plan ? { status: plan.status, templateName: plan.templateName, publishedAt: plan.publishedAt, publishedByName: user(plan.publishedBy) } : null,
+    batchProgress: batchView(data),
     dateConflicts: data.forecast.dateConflicts,
     expectedDelivery: metrics.expectedDelivery,
     deliveryDelayDays: metrics.delayDays,
@@ -137,7 +142,7 @@ export function projectPlan({ wo, data, plan, ext, logs, unlinked, names, mine, 
     unlinked,
     network,
     /** 没有后续节点接着的节点（最后一个除外）：它们晚了不影响预计交期，多半是漏连了前置关系 */
-    dangling: network ? data.nodes.filter((n) => n.id !== lastId && !hasSucc.has(n.id)).map((n) => ({ id: n.id, seq: n.seq, code: codeOf.get(n.id) ?? String(n.seq), name: n.name })) : [],
+    dangling: network ? data.nodes.filter((n) => n.id !== lastId && !terminals.has(n.id) && n.milestone !== 'ACCEPTED' && !hasSucc.has(n.id)).map((n) => ({ id: n.id, seq: n.seq, code: codeOf.get(n.id) ?? String(n.seq), name: n.name })) : [],
     /** 对应交期的节点（最后一个一级节点） */
     lastNodeId: lastId,
     /** 阶段下拉（已用过的阶段名，按出现顺序） */
@@ -165,6 +170,8 @@ export function projectPlan({ wo, data, plan, ext, logs, unlinked, names, mine, 
         name: n.name,
         dept: n.dept,
         requiresProcess: n.requiresProcess,
+        planBatch: n.planBatch,
+        milestone: isMilestone(n.milestone) ? n.milestone : null,
         deptText: BUSINESS_DEPT_NAME[n.dept],
         note: n.note,
         /** 上级节点（子节点）；子节点数 */

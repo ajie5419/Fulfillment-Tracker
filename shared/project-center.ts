@@ -33,6 +33,7 @@ export const REVIEW_STATE = { PENDING: '待审批', APPROVED: '已批准', RETUR
 export const EVENT_TEXT = {
   assembled: '组装完成',
   tested: '调试完成',
+  inspected: '出厂检验合格',
   departed: '装车离厂',
   siteNote: '现场跟进',
   accepted: '取得客户验收单',
@@ -136,7 +137,7 @@ export const projectAction = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('REVOKE_EVENT'),
     units,
-    event: z.enum(['assembled', 'tested', 'departed', 'accepted']),
+    event: z.enum(['assembled', 'tested', 'inspected', 'departed', 'accepted']),
     reason: id,
   }),
   z.object({
@@ -158,6 +159,7 @@ export const projectBody = z.object({
   version: z.number().int().nonnegative(),
   action: projectAction,
 })
+export const batchQuery = projectBody.pick({ workOrderNumber: true })
 export const reportQuery = z.object({ day: calendarDay, mode: z.enum(['week', 'month']) })
 export const archiveBody = reportQuery.extend({ note: z.string().trim().max(REPORT_NOTE_LIMIT) })
 export const reportCommentBody = z.object({
@@ -167,10 +169,18 @@ export const reportCommentBody = z.object({
 
 export type ProjectAction = z.infer<typeof projectAction>
 export type Schedule = z.infer<typeof schedule>
+export function mayRegisterEvent(event: string, rights: { ship: boolean; production: boolean; quality: boolean; manage: boolean }) {
+  if (event === 'inspected') return rights.quality
+  if (event === 'departed') return rights.ship
+  if (event === 'assembled' || event === 'tested') return rights.production
+  return rights.manage
+}
+
 export type Progress = {
   serial: string | null
   assembled: string | null
   tested: string | null
+  inspected?: string | null
   departed: string | null
   accepted: string | null
 }
@@ -182,16 +192,19 @@ export function eventError(unit: Progress, action: Extract<ProjectAction, { type
   if (event === 'siteNote' && note.length > SITE_LIMIT) return '现场进展最多 ' + SITE_LIMIT + ' 字'
   if (event === 'siteNote') return !unit.departed || date < unit.departed || !note ? '请在离厂后填写现场进展' : ''
   if (unit[event]) return '所选设备已登记该节点'
+  if (event === 'inspected' && (!unit.serial || !unit.tested || !note.trim())) return '请先维护出厂编号、调试完成记录和出厂检验单号'
   if (event === 'departed' && (!unit.serial || !note)) return '离厂前请补齐出厂编号和发货批次'
   if (event === 'accepted' && (!unit.departed || !receipt)) return '验收需要离厂记录和客户验收单'
   const next = { ...unit, [event]: date }
-  const dates = [next.assembled, next.tested, next.departed, next.accepted].filter((v): v is string => !!v)
+  const dates = [next.assembled, next.tested, next.inspected, next.departed, next.accepted].filter((v): v is string => !!v)
   return dates.some((d, i) => i && d < (dates[i - 1] ?? '')) ? '日期应按组装、调试、离厂、验收排序' : ''
 }
 
 /** Revoking an earlier milestone requires downstream milestones to be cleared first. */
 export function revokeEventError(unit: Progress, event: Extract<ProjectAction, { type: 'REVOKE_EVENT' }>['event']) {
   if (!unit[event]) return '所选设备尚未登记该节点，无需撤销'
+  if ((event === 'assembled' || event === 'tested') && unit.inspected) return '请先撤销出厂检验记录'
+  if (event === 'inspected' && (unit.departed || unit.accepted)) return '请先撤销离厂或验收记录'
   if (event === 'assembled' && (unit.tested || unit.departed || unit.accepted)) return '请先撤销调试、离厂或验收记录'
   if (event === 'tested' && (unit.departed || unit.accepted)) return '请先撤销离厂或验收记录'
   if (event === 'departed' && unit.accepted) return '请先撤销客户验收记录'
