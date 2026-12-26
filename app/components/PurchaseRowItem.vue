@@ -67,6 +67,7 @@ const isUrgent = computed(() => {
       <div class="pur-mat-top">
         <button v-if="canEdit" type="button" class="pur-name-btn" @click="emit('edit')">{{ row.materialName }}</button>
         <span v-else class="pur-name">{{ row.materialName }}</span>
+        <span v-if="row.planBatch"> · 第 {{ row.planBatch }} 批</span>
         <span class="pur-qty">{{ qtyText(row) }}</span>
         <span v-if="row.spec" class="pur-spec" :title="row.spec">{{ row.spec }}</span>
         <UiAlertMark :level="row.alertLevel === 'RED' || row.late ? 'late' : row.alertLevel === 'YELLOW' ? 'risk' : null" />

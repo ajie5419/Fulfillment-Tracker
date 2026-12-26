@@ -34,6 +34,7 @@ const profile = reactive({
 })
 
 const selected = ref<number[]>([])
+const planBatch = ref(1)
 const serial = ref('')
 const form = reactive({ assemblyMonth: '', shipmentPlan: '', acceptancePlan: '', reason: '', syncPlan: false })
 const date = ref(props.today)
@@ -231,7 +232,7 @@ function submitRecord() {
       <div class="device">
         <label>
           <input v-model="selected" type="checkbox" :value="n" :disabled="selected.length >= MAX_BATCH && !selected.includes(n)" />
-          <strong>{{ n }} 号</strong> · {{ u?.serial || '待编出厂编号' }}
+          <strong>{{ n }} 号</strong> · {{ u?.serial || '待编出厂编号' }} <span v-if="u?.planBatch">计划第 {{ u.planBatch }} 批</span>
         </label>
         <span>组装 {{ u?.assemblyMonth || '未排' }} / {{ u?.assembled || '未报' }}　调试 {{ u?.tested || '未报' }}</span>
         <span>离厂 {{ u?.shipmentPlan || '未排' }} / {{ u?.departed || '未报' }} {{ u?.batch }}</span>
@@ -257,6 +258,10 @@ function submitRecord() {
     </div>
 
     <template v-if="selected.length">
+      <form v-if="canPlan && selected.length" @submit.prevent="emit('save', { type: 'PLAN_BATCH', units: selected, planBatch })">
+        <label>计划批次<input v-model.number="planBatch" type="number" min="1" :max="MAX_BATCH" required /></label>
+        <button :disabled="busy">设置批次</button>
+      </form>
       <form
         v-if="row.rights.ship && selected.length === 1"
         @submit.prevent="emit('save', { type: 'SERIAL', ordinal: Number(selected[0]), serial })"

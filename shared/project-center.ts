@@ -123,6 +123,7 @@ export const projectAction = z.discriminatedUnion('type', [
     nextFollow: calendarDay.nullable().optional(),
     decision: note.nullable().optional(),
   }),
+  z.object({ type: z.literal('PLAN_BATCH'), units, planBatch: z.number().int().positive().max(MAX_BATCH) }),
   z.object({ type: z.literal('SERIAL'), ordinal: z.number().int().positive(), serial: code }),
   z.object({
     type: z.literal('EVENT'),

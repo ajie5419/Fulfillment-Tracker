@@ -46,6 +46,7 @@ export type Tx = Prisma.TransactionClient
 
 export interface LineInput {
   splitReason?: string
+  planBatch?: number | null
   partId?: string | null
   materialName: string
   spec?: string | null
@@ -214,6 +215,7 @@ async function createLineInTx(tx: Tx, input: NewLineInput, actorId: string, manu
   const line = await tx.purchaseLine.create({
     data: {
       workOrderNumber: wo.workOrderNumber,
+      planBatch: input.planBatch,
       partId: input.partId || null,
       materialName: input.materialName.trim(),
       spec: input.spec?.trim() || null,

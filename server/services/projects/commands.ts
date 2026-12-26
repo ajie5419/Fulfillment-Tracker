@@ -28,6 +28,8 @@ function auditMetadata(a: z.infer<typeof projectAction>, version: number): Prism
         ...(a.focusLevel !== undefined ? { focusLevel: a.focusLevel } : {}),
         ...(a.focusKind !== undefined ? { focusKind: a.focusKind } : {}),
       }
+    case 'PLAN_BATCH':
+      return { version, units: a.units, planBatch: a.planBatch }
     case 'SERIAL':
       return { version, ordinal: a.ordinal }
     case 'SCHEDULE':
@@ -145,6 +147,18 @@ export async function projectCommand(ctx: RoleContext, { workOrderNumber: wo, ve
             ...(coordinated ? { coordinatedAt: new Date() } : {}),
           },
         })
+      } else if (a.type === 'PLAN_BATCH') {
+        requirePlanner(ctx)
+        const members = await tx.projectUnit.findMany({ where: key })
+        const affected = new Set([a.planBatch])
+        for (const member of members.filter(u => a.units.includes(u.ordinal))) {
+          if (member.departed) throw new FlowError('已离厂设备不可调整计划批次')
+          if (member.planBatch) affected.add(member.planBatch)
+        }
+        // Changing membership would silently transfer an existing purchase to another device.
+        if (await tx.purchasePlanItem.count({ where: { plan: key, planBatch: { in: [...affected] } } }))
+          throw new FlowError('该批次已关联采购需求，请先核对采购计划')
+        for (const n of a.units) await save(n, { planBatch: a.planBatch })
       } else if (a.type === 'SERIAL') {
         if (!access.ship) throw new FlowForbidden('无设备维护权限')
         const old = await tx.projectUnit.findUnique({ where: { workOrderNumber_ordinal: { ...key, ordinal: a.ordinal } } })

@@ -34,7 +34,7 @@ describe('采购计划状态机', () => {
 describe('采购计划专用权限', () => {
   const ctx = (businessDept: RoleContext['businessDept'], isAdmin = false): RoleContext => ({ businessDept, isAdmin, userId: 'u', roles: [], deptHeadOf: [], pmOf: new Set(['WO']) })
   it('技术部可建/下发，不可转入', () => { expect(canOperate(ctx('TECH'), 'purchasePlan')).toBe(true); expect(canOperate(ctx('TECH'), 'purchasePlanConvert')).toBe(false) })
-  it('采购部可转入，不可建/下发', () => { expect(canOperate(ctx('PURCHASE'), 'purchasePlan')).toBe(false); expect(canOperate(ctx('PURCHASE'), 'purchasePlanConvert')).toBe(true) })
+  it('采购负责人可分配，普通采购员不可自行分配', () => { expect(canOperate(ctx('PURCHASE'), 'purchasePlan')).toBe(false); expect(canOperate(ctx('PURCHASE'), 'purchasePlanConvert')).toBe(false); expect(canOperate({ ...ctx('PURCHASE'), deptHeadOf: ['PURCHASE'] }, 'purchasePlanConvert')).toBe(true) })
   it('项目经理只读，管理员两项均可', () => {
     expect(canOperate(ctx('PROJECT'), 'purchasePlan')).toBe(false)
     expect(canOperate(ctx('PROJECT'), 'purchasePlanConvert')).toBe(false)

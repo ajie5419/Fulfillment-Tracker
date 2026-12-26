@@ -1428,7 +1428,9 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
       expect((await send(tech, 'POST', `/api/purchase-plans/${p.id}/convert`, {})).status).toBe(403)
       expect((await get(`/api/purchase-plans/${p.id}`, pm)).status).toBe(403)
       expect((await send(pm, 'POST', `/api/purchase-plans/${p.id}/convert`, {})).status).toBe(403)
-      const converted = await send(buyer, 'POST', `/api/purchase-plans/${p.id}/convert`, { itemIds: [item.id] })
+      const assignment = { buyerId: 'h-buyer', itemIds: [item.id] }
+      expect((await send(buyer, 'POST', `/api/purchase-plans/${p.id}/convert`, assignment)).status).toBe(403)
+      const converted = await send(await login('h-admin'), 'POST', `/api/purchase-plans/${p.id}/convert`, assignment)
       expect(converted.status).toBe(200)
       expect(await readApiBody(converted)).toMatchObject({ succeeded: 1, failed: 0 })
       const detail = await readApiBody((await get(`/api/purchase-plans/${p.id}`, tech))) as { progress: object }

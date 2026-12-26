@@ -757,6 +757,7 @@ model ProjectUnit {
   assembled String? @db.VarChar(10)
   tested String? @db.VarChar(10)
   departed String? @db.VarChar(10)
+  planBatch Int?
   batch String?
   siteNote String?
   accepted String? @db.VarChar(10)
@@ -907,6 +908,7 @@ enum PurchaseStage {
 /// 采购跟踪行：只跟踪关键物料（长周期、进口、大件），采购员手工录入或 Excel 导入。不导入全 BOM。
 /// 责任人：buyerId（指定到人）；为空时是采购部负责人（notify_role 里 DEPT_HEAD + 部门"采购部"）。
 model PurchaseLine {
+  planBatch Int?
   id              String                 @id @default(cuid())
   workOrderNumber String                 @db.VarChar(64)
   /// 用这批物料的工件（R8 工件，可空）。工件的关键物料全部到货时给第一道工序负责人发"可以开工"待办
@@ -1470,6 +1472,7 @@ enum PurchasePlanSource {
 }
 
 model PurchasePlan {
+  revision Int @default(0)
   id              String             @id @default(cuid())
   workOrderNumber String             @db.VarChar(64)
   title           String             @db.VarChar(191)
@@ -1493,6 +1496,11 @@ model PurchasePlan {
 }
 
 model PurchasePlanItem {
+  planBatch Int?
+  standard String? @db.VarChar(191)
+  grade String? @db.VarChar(191)
+  material String? @db.VarChar(191)
+  brand String? @db.VarChar(191)
   id              String        @id @default(cuid())
   planId          String
   materialName    String        @db.VarChar(191)

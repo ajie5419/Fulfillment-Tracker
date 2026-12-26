@@ -35,6 +35,28 @@ describe.skipIf(!DB)('采购计划下发集成', () => {
     await db.qmsUser.deleteMany({ where: { id: { in: ['pp-tech', 'pp-buyer', 'pp-head'] } } })
     await db.$disconnect()
   })
+  it('splits a single demand into independent batches, preserving quantity and buyer', async () => {
+    await db.projectUnit.deleteMany({ where: { workOrderNumber: WO } })
+    await db.projectUnit.createMany({ data: [1,2,3,4].map(ordinal => ({ workOrderNumber: WO, ordinal, planBatch: ordinal <= 2 ? 1 : 2 })) })
+    try {
+      const p = await plans.createPurchasePlan(head(), 'pp-tech')
+      const allocations = [1,2].map(batch => ({ batch, quantity: 2, date: new Date('2026-12-0' + batch) }))
+      await expect(plans.savePurchasePlanItem(p.id, null, { ...item(), allocations })).rejects.toThrow('合计')
+      expect((await plans.getPurchasePlan(p.id)).items).toHaveLength(0)
+      await plans.savePurchasePlanItem(p.id, null, { ...item(), quantity: 4, allocations })
+      await plans.changePurchasePlanStatus(p.id, 'issue', 'pp-tech')
+      const detail = await plans.getPurchasePlan(p.id)
+      expect(detail.revision).toBe(1)
+      const first = detail.items.find(i => i.planBatch === 1)!
+      expect((await plans.convertPurchasePlan(p.id, [first.id], 'pp-head', 'pp-buyer')).succeeded).toBe(1)
+      const lines = await db.purchaseLine.findMany({ where: { purchasePlanItem: { planId: p.id } } })
+      expect(lines).toHaveLength(1)
+      expect(lines[0]).toMatchObject({ planBatch: 1, buyerId: 'pp-buyer', needDate: allocations[0]!.date })
+      expect(Number(lines[0]!.quantity)).toBe(2)
+    } finally {
+      await db.projectUnit.deleteMany({ where: { workOrderNumber: WO } })
+    }
+  })
   const head = () => ({ workOrderNumber: WO, title: '第一批外购件', category: '主要外购件' })
   const item = (name = '减速机') => ({ materialName: name, spec: 'X1', quantity: 2.5, unit: '套', needDate: new Date('2026-12-01'), supplierName: '手填供应商', sortOrder: 0 })
   it('建计划→下发→负责人待办→逐行转入回链→到货完成度', async () => {

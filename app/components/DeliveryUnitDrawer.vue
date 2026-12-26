@@ -46,6 +46,7 @@ const profile = reactive({
   decision: '',
 })
 
+const planBatch = ref(1)
 const serialValue = ref('')
 const eventForm = reactive({
   event: 'departed' as keyof typeof EVENT_TEXT,
@@ -287,7 +288,7 @@ function onPickRecordFile(e: Event) {
         >
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'ordinal'"><b>{{ record.ordinal }} 号</b></template>
-            <template v-else-if="column.key === 'serial'">{{ record.u?.serial || '待编' }}</template>
+            <template v-else-if="column.key === 'serial'">{{ record.u?.serial || '待编' }}<div v-if="record.u?.planBatch" class="sub">计划第 {{ record.u.planBatch }} 批</div></template>
             <template v-else-if="column.key === 'build'">
               <div class="mono">组装 {{ record.u?.assemblyMonth || '—' }} / {{ record.u?.assembled || '未报' }}</div>
               <div class="sub mono">调试 {{ record.u?.tested || '未报' }}</div>
@@ -315,6 +316,11 @@ function onPickRecordFile(e: Event) {
         <div v-if="selectedKeys.length" class="ops-tray">
           <div class="ops-title">已选 {{ selectedKeys.length }} 台设备（{{ selectedKeys.join('、') }} 号）</div>
 
+          <div v-if="canPlan" class="ops-card">
+            <span class="ops-label">计划批次</span>
+            <a-input-number v-model:value="planBatch" :min="1" :precision="0" />
+            <a-button size="small" :loading="busy" @click="runCommand({ type: 'PLAN_BATCH', units: selectedKeys, planBatch }, undefined, '已保存计划批次')">设置批次</a-button>
+          </div>
           <div v-if="row.rights.ship && selectedKeys.length === 1" class="ops-card">
             <span class="ops-label">维护出厂编号</span>
             <a-input v-model:value="serialValue" :maxlength="CODE_LIMIT" size="small" placeholder="输入全局唯一出厂编号" style="max-width: 240px" />

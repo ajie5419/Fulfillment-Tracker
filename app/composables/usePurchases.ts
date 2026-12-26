@@ -60,6 +60,7 @@ export type PaymentStatusKey = keyof typeof PAYMENT_STATUS_TEXT
 
 /** 采购行（GET /api/purchases 的 rows、GET /api/purchases/:id） */
 export interface PurchaseRow {
+  planBatch?: ClientResponse<'/api/purchases', 'GET'>['rows'][number]['planBatch']
   id: string
   workOrderNumber: string
   partId: string | null
