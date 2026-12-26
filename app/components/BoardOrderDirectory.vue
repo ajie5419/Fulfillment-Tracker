@@ -34,6 +34,42 @@ const index = computed(() => {
   return pos >= 0 ? pos : route.query.edge === 'last' ? rows.value.length - 1 : 0
 })
 const selected = computed(() => rows.value[index.value])
+const canArchiveVerify = computed(() => params.value.life === 'VERIFY' && Boolean(data.value?.canArchiveVerify))
+const checkedOrders = ref<string[]>([])
+const archiving = ref(false)
+watch([() => params.value.life, () => params.value.page, () => params.value.q], () => { checkedOrders.value = [] })
+const allPageChecked = computed(() => rows.value.length > 0 && rows.value.every((r) => checkedOrders.value.includes(r.workOrderNumber)))
+function toggleCheck(wo: string) {
+  checkedOrders.value = checkedOrders.value.includes(wo)
+    ? checkedOrders.value.filter((x) => x !== wo)
+    : [...checkedOrders.value, wo]
+}
+function toggleAllPage() {
+  checkedOrders.value = allPageChecked.value ? [] : rows.value.map((r) => r.workOrderNumber)
+}
+function archiveSelected(mode: 'ACCEPTED' | 'SHIPPED') {
+  const targets = checkedOrders.value.filter((wo) => rows.value.some((r) => r.workOrderNumber === wo))
+  if (!targets.length || archiving.value) return
+  const label = mode === 'ACCEPTED' ? '履约完成（已发货已验收）' : '待验收（已发货，后续跟进验收）'
+  Modal.confirm({
+    title: `确认将 ${targets.length} 个历史工单批量设为「${label}」？`,
+    content: '仅补齐缺失的离厂/验收日期（默认取各工单合同交期，不晚于今天），不会覆盖已登记的日期，也不会改动 QMS 状态。',
+    okText: '确认归档',
+    onOk: async () => {
+      archiving.value = true
+      try {
+        const res = await clientRequest('/api/projects/verify-archive', { method: 'POST', body: { workOrderNumbers: targets, mode } })
+        message.success(`已归档 ${res.archived} 个历史工单`)
+        checkedOrders.value = []
+        await Promise.all([refresh(), tree.value?.refresh()])
+      } catch (e) {
+        message.error(apiError(e))
+      } finally {
+        archiving.value = false
+      }
+    },
+  })
+}
 const list = ref<HTMLElement>()
 const workspace = ref<HTMLElement>()
 const tree = ref<{ refresh: () => unknown }>()
@@ -169,12 +205,32 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
       <aside aria-label="工单目录">
         <div class="aside-head line">
           <strong>{{ LIFE_LABEL[params.life] }} · {{ data?.total ?? '—' }} 项</strong>
+          <label v-if="canArchiveVerify && rows.length" class="verify-all">
+            <input type="checkbox" :checked="allPageChecked" @change="toggleAllPage">
+            全选本页
+          </label>
+        </div>
+        <div v-if="canArchiveVerify && rows.length" class="verify-bar">
+          <button type="button" :disabled="!checkedOrders.length || archiving" @click="archiveSelected('ACCEPTED')">批量归档完成 ({{ checkedOrders.length }})</button>
+          <button type="button" :disabled="!checkedOrders.length || archiving" @click="archiveSelected('SHIPPED')">批量转待验收</button>
         </div>
         <div ref="list" class="orders">
           <p v-if="error" role="alert">目录加载失败 · {{ apiError(error) }} <button @click="refresh()">重试</button></p>
           <p v-else-if="!ready">正在读取工单…</p>
           <button v-for="r in rows" :key="r.workOrderNumber" class="order" :aria-pressed="r.workOrderNumber === selected?.workOrderNumber" @click="select(r.workOrderNumber)">
-            <span class="line"><b>{{ r.projectName || r.workOrderNumber }}</b>
+            <span class="line">
+              <span class="order-title">
+                <input
+                  v-if="canArchiveVerify"
+                  type="checkbox"
+                  class="verify-check"
+                  :aria-label="`选择 ${r.workOrderNumber}`"
+                  :checked="checkedOrders.includes(r.workOrderNumber)"
+                  @click.stop
+                  @change="toggleCheck(r.workOrderNumber)"
+                >
+                <b>{{ r.projectName || r.workOrderNumber }}</b>
+              </span>
               <small v-if="r.lifecycle && r.lifecycle.stage !== 'WORKING'">{{ LIFE_LABEL[r.lifecycle.stage] }}</small>
               <small v-else-if="r.review" class="ft-text-risk">交期待核实</small>
               <small v-else-if="r.late" class="late">预计拖期 {{ r.delayDays }} 天</small>
@@ -241,6 +297,11 @@ defineExpose({ refresh: () => Promise.all([refresh(), tree.value?.refresh()]) })
 .directory { display: grid; grid-template-columns: clamp(245px, 23%, 345px) minmax(0, 1fr); height: clamp(460px, calc(100dvh - 148px), 860px); border: 1px solid var(--ft-border); border-radius: 12px; overflow: hidden; background: var(--ft-fill); }
 aside { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--ft-border); background: var(--ft-card-bg); }
 .aside-head, .pager { padding: 12px 14px; }
+.verify-all { display: inline-flex; align-items: center; gap: 4px; color: var(--ft-text-2); }
+.verify-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; border-bottom: 1px solid var(--ft-border); }
+.verify-bar button { font-size: 12px; padding: 4px 8px; }
+.order-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.verify-check { flex: none; margin: 0; }
 .line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 button, select, input[type=search] { font: inherit; color: var(--ft-text); background: var(--ft-card-bg); border: 1px solid var(--ft-border); border-radius: 6px; padding: 5px 10px; }
 button, select, label { cursor: pointer; }

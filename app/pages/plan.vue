@@ -77,6 +77,23 @@ function openPlan(no: unknown) {
 }
 const donePct = (r: Row) => planProgressPercent(r.doneNodes, r.nodeCount)
 const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.canEdit && !r.closed ? '查看 / 调整' : '查看')
+function removeDraft(workOrderNumber: string) {
+  Modal.confirm({
+    title: `删除 ${workOrderNumber} 的草稿总计划？`,
+    content: '将清空本工单所有草稿节点，并取消尚未审批的发布申请；已关联的部门记录会变为未挂节点，工单恢复为“未建计划”状态。',
+    okText: '确认删除',
+    okType: 'danger',
+    onOk: async () => {
+      try {
+        await clientRequest('/api/plan', { method: 'DELETE', body: { workOrderNumber } })
+        message.success('已删除草稿计划')
+        await refresh()
+      } catch (e) {
+        message.error(apiError(e))
+      }
+    },
+  })
+}
 </script>
 
 <template>
@@ -178,9 +195,12 @@ const opText = (r: Row) => (r.canEdit && r.status === 'NONE' ? '去编制' : r.c
               </div>
 
               <div class="col-op" @click.stop>
-                <NuxtLink :to="{ path: '/plan', query: { wo: r.workOrderNumber } }">
-                  <a-button size="small" type="primary" ghost>{{ opText(r) }}</a-button>
-                </NuxtLink>
+                <a-space size="small">
+                  <a-button v-if="r.status === 'DRAFT' && r.canEdit && !r.closed" size="small" danger ghost @click="removeDraft(r.workOrderNumber)">删除草稿</a-button>
+                  <NuxtLink :to="{ path: '/plan', query: { wo: r.workOrderNumber } }">
+                    <a-button size="small" type="primary" ghost>{{ opText(r) }}</a-button>
+                  </NuxtLink>
+                </a-space>
               </div>
             </article>
           </div>

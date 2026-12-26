@@ -15,4 +15,4 @@
 export type { PlanData } from './types'
 export { loadPlans, getPlan, planOptions, nodeTarget, describePlanTodos } from './queries'
 export type { NodeInput } from './commands'
-export { deptHeads, generateFromTemplate, createNode, updateNode, deleteNode, publishPlan, confirmNode, rejectNode, completeNode, undoCompleteNode } from './commands'
+export { deptHeads, generateFromTemplate, deleteDraftPlan, createNode, updateNode, deleteNode, publishPlan, confirmNode, rejectNode, completeNode, undoCompleteNode } from './commands'

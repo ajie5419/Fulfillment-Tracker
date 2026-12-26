@@ -14,7 +14,7 @@ const now = new Date('2026-11-01T04:00:00Z')
 const d = (value: string) => new Date(`${value}T00:00:00Z`)
 const ctx: RoleContext = { userId: 'owner', isAdmin: false, roles: [], deptHeadOf: [], businessDept: null, pmOf: new Set() }
 const node = (id = 'n1', fields = {}) => ({
-  id, workOrderNumber: 'WO 1', seq: 1, name: '节点', dept: 'TECH', requiresProcess: true, planDate: d('2026-11-02'), startDate: null,
+  id, workOrderNumber: 'WO 1', seq: 1, name: '节点', dept: 'TECH', requiresProcess: true, completeOnPublish: false, planDate: d('2026-11-02'), startDate: null,
   baselineDate: null, parentId: null, phase: '设计', customDeps: false, actualDate: null, manualDoneAt: null,
   manualDoneBy: null, confirmStatus: 'PENDING', confirmedBy: null, confirmedAt: null, rejectReason: null,
   note: null, createdAt: now, ...fields,
@@ -83,6 +83,32 @@ describe('plan service 搬移前特征', () => {
     returns('workOrderPlan.findMany', [{ workOrderNumber: 'WO 1', status: 'DRAFT', publishedAt: null }])
     returns('planNode.findMany', [n, node('n2', { parentId: 'n1' })])
     expect({ result: await plan.publishPlan('WO 1', 'actor'), calls: serviceCalls }).toMatchSnapshot()
+  })
+
+  it('发布：设为 completeOnPublish 的节点自动确认并完成，不发部门确认待办', async () => {
+    const kickoff = node('n-kickoff', { name: '开工通知', dept: 'PROJECT', completeOnPublish: true, confirmStatus: null })
+    const drawing = node('n-draw', { seq: 2, name: '结构图纸', dept: 'TECH', completeOnPublish: false, confirmStatus: null, startDate: d('2026-11-03'), planDate: d('2026-11-05') })
+    returns('workOrderPlan.findUniqueOrThrow', { status: 'DRAFT' })
+    returns('workOrderPlan.findMany', [{ workOrderNumber: 'WO 1', status: 'DRAFT', publishedAt: null }])
+    returns('planNode.findMany', [kickoff, drawing])
+    const res = await plan.publishPlan('WO 1', 'actor')
+    expect(res).toEqual({ nodes: 2, todos: 1, deptsWithoutHead: [] })
+    expect(method('planNode.update')).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'n-kickoff' },
+      data: expect.objectContaining({
+        baselineDate: d('2026-11-02'),
+        confirmStatus: 'CONFIRMED',
+        confirmedBy: 'actor',
+        confirmedAt: now,
+        actualDate: d('2026-11-01'),
+        manualDoneBy: 'actor',
+        manualDoneAt: now,
+      }),
+    }))
+    expect(method('todo.createMany')).toHaveBeenCalledTimes(1)
+    expect(method('todo.createMany')).toHaveBeenCalledWith({
+      data: [{ ownerId: 'head', action: 'CONFIRM_PLAN_NODE', refType: 'planNode', refId: 'n-draw' }],
+    })
   })
 
   it('日期冲突在发布事务内拦截，未写基线或发送确认且回滚', async () => {

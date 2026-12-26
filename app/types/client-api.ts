@@ -10,6 +10,12 @@ export interface ClientApi {
   '/api/projects/batches': {
     GET: Endpoint<typeof import('../../server/api/projects/batches.get').default, never, z.input<typeof import('../../shared/project-center').batchQuery>>
   }
+  '/api/projects/archive': {
+    GET: Endpoint<typeof import('../../server/api/projects/archive.get').default, never, z.input<typeof import('../../shared/project-center').batchQuery>>
+  }
+  '/api/projects/verify-archive': {
+    POST: Endpoint<typeof import('../../server/api/projects/verify-archive.post').default, z.input<typeof import('../../shared/project-center').verifyArchiveBody>, never>
+  }
   '/api/projects/history': {
     GET: Endpoint<typeof import('../../server/api/projects/history.get').default, never, z.input<typeof import('../../shared/project-history').historyQuery>>
     POST: Endpoint<typeof import('../../server/api/projects/history.post').default, z.input<typeof import('../../shared/project-history').historyBatch>>
@@ -91,7 +97,7 @@ export interface ClientApi {
   '/api/payments/stats': { GET: Endpoint<typeof import('../../server/api/payments/stats.get').default, never, import('../../server/api/payments/stats.get').RequestQuery> }
   '/api/plan/dept': { GET: Endpoint<typeof import('../../server/api/plan/dept.get').default, never, z.input<typeof import('../../server/schemas/plan').deptPlanQuery>> }
   '/api/plan/generate': { POST: Endpoint<typeof import('../../server/api/plan/generate.post').default, z.input<typeof import('../../server/schemas/plan').generateBody>, never> }
-  '/api/plan': { GET: Endpoint<typeof import('../../server/api/plan/index.get').default, never, z.input<typeof import('../../server/schemas/plan').woQuery>> }
+  '/api/plan': { GET: Endpoint<typeof import('../../server/api/plan/index.get').default, never, z.input<typeof import('../../server/schemas/plan').woQuery>>; DELETE: Endpoint<typeof import('../../server/api/plan/index.delete').default, z.input<typeof import('../../server/schemas/plan').woBody>, never> }
   '/api/plan/list': { GET: Endpoint<typeof import('../../server/api/plan/list.get').default, never, import('../../server/api/plan/list.get').RequestQuery> }
   '/api/plan/nodes/:id/complete': { POST: Endpoint<typeof import('../../server/api/plan/nodes/[id]/complete.post').default, z.input<typeof import('../../server/schemas/plan').completeBody>, never> }
   '/api/plan/nodes/:id/confirm': { POST: Endpoint<typeof import('../../server/api/plan/nodes/[id]/confirm.post').default, never, never> }

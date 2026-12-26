@@ -250,6 +250,18 @@ describe('PlanEditor 生成 / 发布', () => {
     v.unmount()
   })
 
+  it('删除草稿：二次确认后调 DELETE /api/plan 并刷新', async () => {
+    const v = await open()
+    v.state.removeDraft()
+    expect(modals).toHaveLength(1)
+    expect(modals[0]).toMatchObject({ title: '删除草稿总计划？', okType: 'danger' })
+    await modals[0]?.onOk()
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([{ url: '/api/plan', method: 'DELETE', body: { workOrderNumber: 'WO1' }, query: undefined }])
+    expect(toasts.at(-1)).toEqual(['success', '已删除草稿计划'])
+    expect(v.events).toEqual([['changed']])
+    v.unmount()
+  })
+
   it('接口失败：提示错误，仍重载并通知 changed', async () => {
     const v = await open()
     failNext = '/api/plan/generate'
@@ -268,7 +280,7 @@ describe('PlanEditor 节点编辑表单与保存', () => {
     v.state.openEdit(null)
     expect(v.state.editOpen).toBe(true)
     expect(v.state.editing).toBeNull()
-    expect({ ...v.state.form }).toEqual({ name: '', dept: 'PROJECT', requiresProcess: true, phase: '', startDate: undefined, planDate: undefined, seq: undefined, parentId: undefined, depMode: 'default', preds: [], note: '', reason: '' })
+    expect({ ...v.state.form }).toEqual({ name: '', dept: 'PROJECT', requiresProcess: true, completeOnPublish: false, historicalDone: false, historicalDoneDate: undefined, phase: '', startDate: undefined, planDate: undefined, seq: undefined, parentId: undefined, depMode: 'default', preds: [], note: '', reason: '' })
     expect(v.state.predOptions.map((o: any) => o.value)).toEqual(['n1', 'n2', 'n3', 'n4', 'n5', 'n6'])
     expect(v.state.parentOptions).toEqual([1, 2, 5, 6].map((i) => ({ value: NODES[i - 1]!.id, label: `${NODES[i - 1]!.code} ${NODES[i - 1]!.name}` })).filter((o) => o.value !== 'n3'))
     expect(v.state.phaseOptions).toEqual([{ value: '设计' }, { value: '采购' }])
@@ -328,14 +340,14 @@ describe('PlanEditor 节点编辑表单与保存', () => {
     v.state.openEdit(null)
     Object.assign(v.state.form, { name: '新节点', dept: 'PROCUREMENT', phase: '采购', seq: 3, note: '备注', depMode: 'custom', preds: ['n1'], startDate: dayjs('2026-11-02'), planDate: dayjs('2026-11-10') })
     await v.state.saveNode()
-    expect(planCalls()).toEqual([{ url: '/api/plan/nodes', method: 'POST', query: undefined, body: { workOrderNumber: 'WO1', name: '新节点', dept: 'PROCUREMENT', requiresProcess: true, phase: '采购', startDate: '2026-11-02', planDate: '2026-11-10', seq: 3, parentId: null, preds: ['n1'], note: '备注', reason: null } }])
+    expect(planCalls()).toEqual([{ url: '/api/plan/nodes', method: 'POST', query: undefined, body: { workOrderNumber: 'WO1', name: '新节点', dept: 'PROCUREMENT', requiresProcess: true, completeOnPublish: false, phase: '采购', startDate: '2026-11-02', planDate: '2026-11-10', seq: 3, parentId: null, preds: ['n1'], note: '备注', reason: null } }])
     expect(toasts.at(-1)).toEqual(['success', '已保存'])
     expect(v.state.editOpen).toBe(false)
     expect(v.events).toEqual([['changed']])
 
     v.state.openEdit(NODES[0])
     await v.state.saveNode()
-    expect(planCalls().at(-1)).toEqual({ url: '/api/plan/nodes/n1', method: 'PATCH', query: undefined, body: { name: '图纸下发', dept: 'DESIGN', requiresProcess: true, phase: '设计', startDate: '2026-11-01', planDate: '2026-11-05', seq: 1, parentId: null, preds: null, note: null, reason: null } })
+    expect(planCalls().at(-1)).toEqual({ url: '/api/plan/nodes/n1', method: 'PATCH', query: undefined, body: { name: '图纸下发', dept: 'DESIGN', requiresProcess: true, completeOnPublish: false, phase: '设计', startDate: '2026-11-01', planDate: '2026-11-05', seq: 1, parentId: null, preds: null, note: null, reason: null } })
     expect(toasts.at(-1)).toEqual(['success', '已提交变更审批，批准前沿用原计划'])
     expect(v.events).toHaveLength(2)
     v.unmount()
@@ -361,6 +373,15 @@ describe('PlanEditor 节点编辑表单与保存', () => {
     v.state.form.requiresProcess = true
     await v.state.saveNode()
     expect(planCalls().at(-1)?.body).toMatchObject({ requiresProcess: true })
+    v.unmount()
+  })
+
+  it('草稿一键标记/取消历史完成：提交 historicalDoneDate', async () => {
+    const v = await open()
+    await v.state.toggleHistorical({ ...NODES[0], planDate: '2026-11-05', done: false, doneBy: null })
+    expect(planCalls().at(-1)).toEqual({ url: '/api/plan/nodes/n1', method: 'PATCH', query: undefined, body: { historicalDoneDate: '2026-11-05' } })
+    await v.state.toggleHistorical({ ...NODES[0], done: true, doneBy: 'MANUAL' })
+    expect(planCalls().at(-1)).toEqual({ url: '/api/plan/nodes/n1', method: 'PATCH', query: undefined, body: { historicalDoneDate: null } })
     v.unmount()
   })
 })

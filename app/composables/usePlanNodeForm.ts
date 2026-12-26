@@ -11,6 +11,9 @@ export interface PlanNodeForm {
   name: string
   dept: BusinessDeptCode
   requiresProcess: boolean
+  completeOnPublish: boolean
+  historicalDone: boolean
+  historicalDoneDate: Dayjs | undefined
   phase: string
   startDate: Dayjs | undefined
   planDate: Dayjs | undefined
@@ -28,7 +31,7 @@ export interface PlanNodeForm {
 export function usePlanNodeForm(data: Ref<PlanData | null>) {
   const editOpen = ref(false)
   const editing = ref<PlanNodeRow | null>(null)
-  const form = reactive<PlanNodeForm>({ name: '', dept: 'PROJECT', requiresProcess: true, phase: '', startDate: undefined, planDate: undefined, seq: undefined, parentId: undefined, depMode: 'default', preds: [], note: '', reason: '' })
+  const form = reactive<PlanNodeForm>({ name: '', dept: 'PROJECT', requiresProcess: true, completeOnPublish: false, historicalDone: false, historicalDoneDate: undefined, phase: '', startDate: undefined, planDate: undefined, seq: undefined, parentId: undefined, depMode: 'default', preds: [], note: '', reason: '' })
   /** 编辑节点；新增时 under = 加在哪个节点下面（子节点，责任部门、计划完成日先按上级填） */
   function openEdit(n: PlanNodeRow | null, under: PlanNodeRow | null = null) {
     editing.value = n
@@ -39,6 +42,9 @@ export function usePlanNodeForm(data: Ref<PlanData | null>) {
       milestone: n?.milestone ?? undefined,
       dept: n?.dept ?? under?.dept ?? 'PROJECT',
       requiresProcess: n?.requiresProcess ?? under?.requiresProcess ?? true,
+      completeOnPublish: n?.completeOnPublish ?? false,
+      historicalDone: Boolean(n?.done && n?.doneBy === 'MANUAL' && !n?.completeOnPublish),
+      historicalDoneDate: n?.done && n?.doneBy === 'MANUAL' && !n?.completeOnPublish && n.actualDate ? dayjs(n.actualDate) : undefined,
       phase: n?.phase ?? (n ? '' : (last?.phase ?? '')),
       startDate: n?.startDate ? dayjs(n.startDate) : undefined,
       planDate: n ? dayjs(n.planDate) : under ? dayjs(under.planDate) : undefined,

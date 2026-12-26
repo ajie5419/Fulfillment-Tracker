@@ -42,6 +42,11 @@ export async function projectWorkbook(data: Board, month: string) {
     '重点关注',
     '协调措施',
     '需领导决策',
+    '启动时间',
+    '全量离厂',
+    '验收完成',
+    '节点延期率',
+    '延期部门',
   ])
   const schedule = sheet('组装排产', ['工单号', '设备名称', '合同数量', ...months])
   const delivery = sheet('发货验收', [
@@ -87,6 +92,11 @@ export async function projectWorkbook(data: Board, month: string) {
       r.focus,
       r.nextAction,
       r.decision,
+      r.fulfillment.startedAt,
+      r.fulfillment.shippedAt,
+      r.fulfillment.completedAt,
+      r.fulfillment.delayRate == null ? null : `${r.fulfillment.delayRate}%`,
+      r.fulfillment.delayedDepts.map((d) => `${d.label}(${d.delayedNodes})`).join('、') || null,
     ])
     schedule.addRow([
       r.wo,

@@ -14,6 +14,7 @@
  * 地址栏 ?node= 定位节点（W9 提醒、任务待办跳过来）。所有人可见（看不到的工单接口会拒绝；手里有接收待办的部门负责人例外，见 server/utils/auth.ts）。
  */
 import type { PlanTemplateOption } from '../composables/usePlanGeneration'
+import type { PlanNodeRow } from '#shared/plan-view'
 import { isPlanStartLate, planAdjustmentNeedsReason } from '#shared/plan-validation'
 
 const props = defineProps<{ wo: string }>()
@@ -29,7 +30,7 @@ const { focusNode, expanded, view, today, selectFromGantt } = focus
 
 // ───── 按模板生成 / 发布 ─────
 const { data: templates } = await useApiFetch<PlanTemplateOption[]>('/api/plan/templates', { default: () => [] })
-const { templateId, generate, publish } = usePlanGeneration({ wo, data, templates, act })
+const { templateId, generate, publish, removeDraft } = usePlanGeneration({ wo, data, templates, act })
 
 // ───── 新增 / 编辑节点 ─────
 const { editOpen, editing, form, openEdit, predOptions, phaseOptions, parentOptions, formParent, defaultPredText, isSummary } = usePlanNodeForm(data)
@@ -40,6 +41,14 @@ const { saveNode } = usePlanNodeSave({ wo, published, editing, form, editOpen, s
 
 // ───── 删除 ─────
 const { reasonOpen, reasonText, reasonFor, askDelete, submitReason } = usePlanNodeDelete({ published, act })
+function toggleHistorical(node: PlanNodeRow) {
+  const done = node.done && node.doneBy === 'MANUAL'
+  const targetDay = node.planDate <= today.value ? node.planDate : today.value
+  return act(
+    () => clientRequest(`/api/plan/nodes/${node.id}`, { method: 'PATCH', body: { historicalDoneDate: done ? null : targetDay } }),
+    done ? '已取消历史完成标记' : `已标为上线前完成（${targetDay}），发布后不发待办`,
+  )
+}
 </script>
 
 <template>
@@ -55,6 +64,7 @@ const { reasonOpen, reasonText, reasonFor, askDelete, submitReason } = usePlanNo
           <a-button @click="generate">按模板生成</a-button>
         </template>
         <a-button @click="openEdit(null)">新增节点</a-button>
+        <a-button v-if="!published && (data.plan || data.nodes.length)" danger @click="removeDraft">删除草稿</a-button>
         <a-button v-if="!published" type="primary" :disabled="!data.nodes.length || data.dateConflicts.some((conflict) => conflict.blocksPublish)" @click="publish">提交审批</a-button>
       </template>
     </div>
@@ -95,6 +105,7 @@ const { reasonOpen, reasonText, reasonFor, askDelete, submitReason } = usePlanNo
           @edit="openEdit($event)"
           @add-child="openEdit(null, $event)"
           @remove="askDelete"
+          @toggle-historical="toggleHistorical"
           @changed="onWorkChanged"
         />
       </UiSectionCard>

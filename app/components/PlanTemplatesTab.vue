@@ -7,7 +7,7 @@ import type { BusinessDeptCode } from '#shared/business-depts'
 import { BUSINESS_DEPT_OPTIONS } from '#shared/business-depts'
 
 /** 编辑中的行：key 稳定（上下移动、删行时前置关系、上级跟着行走，不按位置错位）；preds、parent 存行 key，NONE = 没有前置 */
-interface EditRow { key: number; name: string; dept: BusinessDeptCode; requiresProcess: boolean; daysBeforeDelivery: number; phase: string; durationDays: number | undefined; preds: number[]; parent: number | undefined }
+interface EditRow { key: number; name: string; dept: BusinessDeptCode; requiresProcess: boolean; completeOnPublish: boolean; daysBeforeDelivery: number; phase: string; durationDays: number | undefined; preds: number[]; parent: number | undefined }
 const NONE = -1
 
 const DEPTS = BUSINESS_DEPT_OPTIONS
@@ -21,7 +21,7 @@ const saving = ref(false)
 const editingId = ref<string | null>(null)
 const form = reactive<{ name: string; description: string; nodes: EditRow[] }>({ name: '', description: '', nodes: [] })
 let nextKey = 1
-const blank = (from?: EditRow): EditRow => ({ key: nextKey++, name: '', dept: from?.dept ?? 'PROJECT', requiresProcess: from?.requiresProcess ?? true, daysBeforeDelivery: from?.daysBeforeDelivery ?? 0, phase: from?.phase ?? '', durationDays: undefined, preds: [], parent: undefined })
+const blank = (from?: EditRow): EditRow => ({ key: nextKey++, name: '', dept: from?.dept ?? 'PROJECT', requiresProcess: from?.requiresProcess ?? true, completeOnPublish: false, daysBeforeDelivery: from?.daysBeforeDelivery ?? 0, phase: from?.phase ?? '', durationDays: undefined, preds: [], parent: undefined })
 
 function edit(t: Tpl | null) {
   editingId.value = t?.id ?? null
@@ -35,6 +35,7 @@ function edit(t: Tpl | null) {
       name: n.name,
       dept: n.dept,
       requiresProcess: n.requiresProcess,
+      completeOnPublish: n.completeOnPublish,
       daysBeforeDelivery: n.daysBeforeDelivery,
       phase: n.phase ?? '',
       durationDays: n.durationDays ?? undefined,
@@ -104,6 +105,7 @@ async function save() {
       name: n.name,
       dept: n.dept,
       requiresProcess: n.requiresProcess,
+      completeOnPublish: hasChildren(n) ? false : n.completeOnPublish,
       daysBeforeDelivery: n.daysBeforeDelivery,
       phase: n.phase.trim() || null,
       durationDays: n.durationDays || null,
@@ -165,7 +167,7 @@ const columns = [
           <template v-for="(n, i) in record.nodes" :key="n.seq">
             <div v-if="n.phase && n.phase !== record.nodes[i - 1]?.phase" class="phase">{{ n.phase }}</div>
             <a-tag class="node-tag" :class="{ child: n.parent }">
-              <template v-if="n.parent">└ </template>{{ n.seq }}. {{ n.name }}（{{ n.deptText }}，交期前 {{ n.daysBeforeDelivery }} 天<template v-if="n.durationDays">，工期 {{ n.durationDays }} 天</template><template v-if="n.preds">，前置 {{ n.preds.length ? n.preds.map((p: number) => `#${p}`).join(' ') : '无' }}</template><template v-if="!n.requiresProcess">，不需工艺</template>）
+              <template v-if="n.parent">└ </template>{{ n.seq }}. {{ n.name }}（{{ n.deptText }}，交期前 {{ n.daysBeforeDelivery }} 天<template v-if="n.durationDays">，工期 {{ n.durationDays }} 天</template><template v-if="n.preds">，前置 {{ n.preds.length ? n.preds.map((p: number) => `#${p}`).join(' ') : '无' }}</template><template v-if="!n.requiresProcess">，不需工艺</template><template v-if="n.completeOnPublish">，发布即完成</template>）
             </a-tag>
           </template>
         </template>
@@ -210,6 +212,7 @@ const columns = [
             <div class="node-name">
               <a-input v-model:value="n.name" placeholder="节点名称" :maxlength="191" />
               <a-checkbox v-model:checked="n.requiresProcess">需要工艺处理</a-checkbox>
+              <a-checkbox v-if="!hasChildren(n)" v-model:checked="n.completeOnPublish">发布时自动完成</a-checkbox>
             </div>
             <a-select v-model:value="n.dept" :options="DEPTS" style="width: 100px" />
             <a-input-number v-model:value="n.daysBeforeDelivery" :min="-365" :max="2000" :precision="0" style="width: 84px" aria-label="交期前天数" />

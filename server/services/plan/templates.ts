@@ -33,6 +33,7 @@ function assertNodes(nodes: TemplateInput['nodes']) {
     const label = `第 ${i + 1} 个节点"${names[i]}"`
     if (n.parent < 1 || n.parent >= i + 1) throw new FlowError(`${label}的上级节点要是排在它前面的节点`)
     if (nodes[n.parent - 1]?.parent != null) throw new FlowError(`${label}的上级"${names[n.parent - 1]}"本身是子节点：子节点下面不能再挂子节点`)
+    if (nodes[n.parent - 1]?.completeOnPublish) throw new FlowError(`${label}的上级"${names[n.parent - 1]}"设为发布时自动完成，不能再挂子节点`)
     if (n.preds?.includes(n.parent)) throw new FlowError(`${label}的前置节点不能是自己的上级（上级要等子节点做完）`)
   }
   const ids = nodes.map((_, i) => String(i + 1))
@@ -54,6 +55,7 @@ export async function listTemplates() {
       name: n.name,
       dept: n.dept,
       requiresProcess: n.requiresProcess,
+      completeOnPublish: n.completeOnPublish,
       deptText: BUSINESS_DEPT_NAME[n.dept],
       daysBeforeDelivery: n.daysBeforeDelivery,
       phase: n.phase,
@@ -66,12 +68,13 @@ export async function listTemplates() {
   }))
 }
 
-const nodeRows = (nodes: TemplateInput['nodes'], previous: { requiresProcess: boolean }[] = []) =>
+const nodeRows = (nodes: TemplateInput['nodes'], previous: { requiresProcess: boolean; completeOnPublish: boolean }[] = []) =>
   nodes.map((n, i) => ({
     seq: i + 1,
     name: n.name.trim(),
     dept: n.dept,
     requiresProcess: n.requiresProcess ?? previous[i]?.requiresProcess ?? true,
+    completeOnPublish: n.completeOnPublish ?? previous[i]?.completeOnPublish ?? false,
     daysBeforeDelivery: n.daysBeforeDelivery,
     phase: n.phase?.trim() || null,
     durationDays: n.durationDays ?? null,
@@ -99,7 +102,7 @@ export async function updateTemplate(id: string, input: TemplateInput) {
   assertNodes(input.nodes)
   try {
     return await prisma.$transaction(async (tx) => {
-      const t = await tx.planTemplate.findUnique({ where: { id }, select: { id: true, nodes: { orderBy: { seq: 'asc' }, select: { requiresProcess: true } } } })
+      const t = await tx.planTemplate.findUnique({ where: { id }, select: { id: true, nodes: { orderBy: { seq: 'asc' }, select: { requiresProcess: true, completeOnPublish: true } } } })
       if (!t) throw new FlowError('模板不存在')
       await tx.planTemplateNode.deleteMany({ where: { templateId: id } })
       await tx.planTemplate.update({

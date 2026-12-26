@@ -16,7 +16,7 @@ import { prisma } from '../../server/utils/prisma'
 const row: PlanNode = {
   planBatch: null, milestone: null,
   id: 'a', workOrderNumber: 'WO', name: '采购计划', dept: 'TECH', parentId: null, phase: null, seq: 1,
-  planDate: parseDay('2026-11-05'), startDate: parseDay('2026-11-01'), requiresProcess: true, customDeps: true,
+  planDate: parseDay('2026-11-05'), startDate: parseDay('2026-11-01'), requiresProcess: true, completeOnPublish: false, customDeps: true,
   baselineDate: null, actualDate: null, manualDoneAt: null, manualDoneBy: null, confirmStatus: null,
   confirmedBy: null, confirmedAt: null, rejectReason: null, note: null,
   createdAt: parseDay('2026-11-01'), updatedAt: parseDay('2026-11-01'),

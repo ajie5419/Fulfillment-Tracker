@@ -1,5 +1,5 @@
 import { checkBatchLink, ensureUnbound } from './batch-links'
-import { recordPlanChange } from '../audit/record'
+import { recordAudit, recordPlanChange } from '../audit/record'
 /** 总计划命令：各事务、加锁与副作用顺序按原服务整块保留。 */
 import { isPlanStartLate, planAdjustmentNeedsReason, isPlanAdjustmentReasonMissing } from '../../../shared/plan-validation'
 import { parseDay as parse } from '../../../shared/dates'
@@ -17,7 +17,7 @@ import { todayDate } from '../purchases/constants'
 import { lockProcessRequirementWork, settleProcessRequirementWork } from '../process/requirements'
 import { cancelTaskTodos } from './tasks'
 import { CONFIRM_PLAN_NODE, PLAN_REF, addDays, childrenOf, planLink, resolvePreds, topoOrder, treeOrder,
-  w9ConfirmKey, w9Key, w9SplitKey, waitsOn } from './constants'
+  w9ConfirmKey, w9Key, w9PlanKey, w9SplitKey, waitsOn } from './constants'
 import { loadPlans } from './queries'
 import { scheduleSnapshot, schedulePreview, SchedulePreviewRollback, type SchedulePreview } from './schedule-preview'
 
@@ -50,6 +50,46 @@ export async function deptHeads(db: Db, dept: BusinessDept): Promise<string[]> {
     select: { userId: true },
   })
   return [...new Set(roles.map((r) => r.userId))]
+}
+
+/** 校验草稿阶段设置的历史完成日期 */
+function assertHistoricalDone(
+  date: Date,
+  published: boolean,
+  hasKids: boolean,
+  milestone: string | null | undefined,
+  completeOnPublish: boolean,
+) {
+  if (published) throw new FlowError('仅草稿总计划可设置历史完成日期')
+  if (hasKids) throw new FlowError('汇总节点随子节点自动完成，无需设历史完成日期')
+  if (milestone) throw new FlowError('联动节点根据业务实绩自动完成，无需设历史完成日期')
+  if (completeOnPublish) throw new FlowError('发布时自动完成的节点无需设历史完成日期')
+  if (day(date) > shanghaiDay(new Date())) throw new FlowError('完成日期不能晚于今天')
+}
+
+/** 发布时自动确认并完成节点（如开工通知），避免再发部门确认待办或等待手动标完成 */
+async function autoCompletePublishedNode(
+  tx: Tx,
+  node: Pick<PlanNode, 'id' | 'actualDate' | 'manualDoneBy' | 'manualDoneAt'>,
+  actorId: string | null,
+  now: Date,
+  extra: Prisma.PlanNodeUpdateInput = {},
+) {
+  await tx.planNode.update({
+    where: { id: node.id },
+    data: {
+      ...extra,
+      confirmStatus: 'CONFIRMED',
+      confirmedBy: actorId,
+      confirmedAt: now,
+      rejectReason: null,
+      actualDate: node.actualDate ?? todayDate(now),
+      manualDoneBy: node.manualDoneBy ?? actorId,
+      manualDoneAt: node.manualDoneAt ?? now,
+    },
+  })
+  await closeConfirmTodos(tx, node.id, now)
+  await clearAlertKeys(tx, [w9Key(node.id), w9ConfirmKey(node.id), w9SplitKey(node.id)])
 }
 
 /** 请部门确认：状态改为待确认，作废没处理的旧确认待办，给责任部门负责人发新待办；超时未确认的旧预警清掉（从新待办重新计时） */
@@ -111,9 +151,10 @@ const startCheck = (start: Date | null | undefined, plan: Date) => {
 async function checkParent(tx: Tx, workOrderNumber: string, nodeId: string | null, parentId: string | null | undefined) {
   if (!parentId) return null
   if (parentId === nodeId) throw new FlowError('上级节点不能选自己')
-  const parent = await tx.planNode.findUnique({ where: { id: parentId }, select: { id: true, workOrderNumber: true, parentId: true, phase: true, planDate: true, name: true, milestone: true, planBatch: true } })
+  const parent = await tx.planNode.findUnique({ where: { id: parentId }, select: { id: true, workOrderNumber: true, parentId: true, phase: true, planDate: true, name: true, milestone: true, planBatch: true, completeOnPublish: true } })
   if (!parent || parent.workOrderNumber !== workOrderNumber) throw new FlowError('上级节点要是同一个工单总计划里的节点，请刷新后重选')
   if (parent.milestone) throw new FlowError('联动节点须为末级节点')
+  if (parent.completeOnPublish) throw new FlowError('发布时自动完成的节点须为末级节点')
   if (parent.parentId) throw new FlowError(`"${parent.name}"本身是子节点：子节点下面不能再挂子节点`)
   if (nodeId && (await tx.planNode.count({ where: { parentId: nodeId } }))) throw new FlowError('这个节点下面有子节点，不能再挂到别的节点下面')
   return parent
@@ -124,8 +165,11 @@ async function checkParent(tx: Tx, workOrderNumber: string, nodeId: string | nul
  * 有子节点的节点，计划完成日 = 子节点里最晚的计划完成日，计划开始日 = 子节点里最早的开始日（没填开始日的按完成日算）。
  * 加、改、删、挪子节点和按模板生成后调一次。已发布时汇总行不用部门确认（作废待确认）；不再有子节点的恢复成普通节点，重新请部门确认。
  */
-async function rollupParents(tx: Tx, workOrderNumber: string, published: boolean) {
-  const nodes = await tx.planNode.findMany({ where: { workOrderNumber }, select: { id: true, dept: true, parentId: true, planDate: true, startDate: true, confirmStatus: true } })
+async function rollupParents(tx: Tx, workOrderNumber: string, published: boolean, actorId: string | null = null) {
+  const nodes = await tx.planNode.findMany({
+    where: { workOrderNumber },
+    select: { id: true, dept: true, parentId: true, planDate: true, startDate: true, confirmStatus: true, completeOnPublish: true, actualDate: true, manualDoneBy: true, manualDoneAt: true },
+  })
   const kids = new Map<string, typeof nodes>()
   for (const n of nodes) if (n.parentId) kids.set(n.parentId, [...(kids.get(n.parentId) ?? []), n])
   for (const n of nodes) {
@@ -149,7 +193,8 @@ async function rollupParents(tx: Tx, workOrderNumber: string, published: boolean
       if (Object.keys(data).length) await tx.planNode.update({ where: { id: n.id }, data })
     } else if (published && !n.confirmStatus) {
       // 发布后所有普通节点都有确认状态；没有的 = 以前是汇总行、子节点都挪走了
-      await requestConfirm(tx, n)
+      if (n.completeOnPublish) await autoCompletePublishedNode(tx, n, actorId, new Date())
+      else await requestConfirm(tx, n)
     }
   }
 }
@@ -193,6 +238,7 @@ export async function generateFromTemplate(workOrderNumber: string, templateId: 
           name: n.name,
           dept: n.dept,
           requiresProcess: n.requiresProcess,
+          completeOnPublish: n.completeOnPublish ?? false,
           phase: n.phase,
           planDate: parse(plan),
           startDate: n.durationDays && n.durationDays > 0 ? parse(addDays(plan, -(n.durationDays - 1))) : null,
@@ -227,6 +273,51 @@ export async function generateFromTemplate(workOrderNumber: string, templateId: 
   }, { isolationLevel: 'ReadCommitted' })
 }
 
+/**
+ * 删除草稿总计划：清空草稿节点、作废草稿下未处理的任务与待审批发布申请，并删除草稿计划头使工单回到“未建计划”状态。
+ * 挂在草稿节点上的部门记录外键自动置空，并同步重算工艺与开工前提。已发布计划禁止删除。
+ */
+export async function deleteDraftPlan(workOrderNumber: string, actorId: string) {
+  return prisma.$transaction(async (tx) => {
+    await assertWorkOrder(tx, workOrderNumber)
+    await tx.$queryRaw`SELECT workOrderNumber FROM work_order_plan WHERE workOrderNumber = ${workOrderNumber} FOR UPDATE`
+    const plan = await tx.workOrderPlan.findUnique({ where: { workOrderNumber } })
+    const nodes = await tx.planNode.findMany({ where: { workOrderNumber }, select: { id: true, requiresProcess: true } })
+    if (!plan && !nodes.length) throw new FlowError('当前工单还没有草稿总计划')
+    if (plan?.status === 'PUBLISHED') throw new FlowError('总计划已发布，不能删除草稿')
+    const now = new Date()
+    const nodeIds = nodes.map((n) => n.id)
+    const processWork = await lockProcessRequirementWork(
+      tx,
+      nodeIds,
+      nodes.filter((n) => !n.requiresProcess).map((n) => n.id),
+    )
+    await cancelTaskTodos(tx, (await tx.planTask.findMany({ where: { workOrderNumber }, select: { id: true } })).map((t) => t.id))
+    if (nodeIds.length) {
+      await tx.todo.updateMany({ where: { refType: PLAN_REF, refId: { in: nodeIds }, status: 'OPEN' }, data: { status: 'CANCELLED', doneAt: now } })
+    }
+    await clearAlertKeys(tx, [
+      w9PlanKey(workOrderNumber),
+      ...nodeIds.flatMap((id) => [w9Key(id), w9ConfirmKey(id), w9SplitKey(id)]),
+    ])
+    const returned = await tx.projectReview.updateMany({
+      where: { workOrderNumber, state: 'PENDING', kind: { not: 'SCHEDULE' } },
+      data: { state: 'RETURNED', decidedBy: actorId, decidedAt: now, comment: '草稿已删除' },
+    })
+    await tx.planNode.deleteMany({ where: { workOrderNumber } })
+    await tx.workOrderPlan.deleteMany({ where: { workOrderNumber } })
+    await settleProcessRequirementWork(tx, processWork, actorId, true)
+    await recordAudit(tx, {
+      entityType: 'WorkOrderPlan',
+      entityId: workOrderNumber,
+      action: 'plan.deleteDraft',
+      actorId,
+      metadata: { deletedNodes: nodes.length, returnedReviews: returned.count },
+    })
+    return { ok: true, deletedNodes: nodes.length, returnedReviews: returned.count }
+  }, { isolationLevel: 'ReadCommitted' })
+}
+
 export type NodeInput = Omit<z.output<typeof newNodeBody>, 'workOrderNumber'>
 
 /** 加节点。发布后加的节点没有基线，要写原因（记调整记录），并请责任部门确认 */
@@ -240,14 +331,21 @@ export async function createNode(workOrderNumber: string, input: NodeInput, acto
     startCheck(input.startDate, input.planDate)
     const parent = await checkParent(tx, workOrderNumber, null, input.parentId)
     const link = { workOrderNumber, planBatch: input.planBatch ?? null, milestone: input.milestone ?? null, dept: input.dept }
+    const completeOnPublish = input.completeOnPublish ?? false
+    if (completeOnPublish && link.milestone) throw new FlowError('联动节点不能同时设为发布时自动完成')
+    if (input.historicalDoneDate !== undefined && published) throw new FlowError('仅草稿总计划可设置历史完成日期')
+    if (input.historicalDoneDate) assertHistoricalDone(input.historicalDoneDate, published, false, link.milestone, completeOnPublish)
     if (parent?.planBatch && parent.planBatch !== link.planBatch) throw new FlowError('子节点批次须与上级一致')
     await checkBatchLink(tx, link)
+    const doneNow = input.historicalDoneDate ? new Date() : null
     const node = await tx.planNode.create({
       data: {
         ...link,
         seq,
         name: input.name.trim(),
         requiresProcess: input.requiresProcess ?? true,
+        completeOnPublish,
+        ...(input.historicalDoneDate ? { actualDate: input.historicalDoneDate, manualDoneBy: actorId, manualDoneAt: doneNow } : {}),
         parentId: parent?.id ?? null,
         // 子节点的阶段跟上级
         phase: parent ? parent.phase : input.phase?.trim() || null,
@@ -260,10 +358,11 @@ export async function createNode(workOrderNumber: string, input: NodeInput, acto
     await assertNoCycle(tx, workOrderNumber)
     if (published) {
       await recordPlanChange(tx, { data: { workOrderNumber, nodeId: node.id, nodeName: node.name, kind: 'ADD', newDate: node.planDate, reason: (input.reason ?? '').trim(), actorId } })
-      await requestConfirm(tx, node)
+      if (node.completeOnPublish) await autoCompletePublishedNode(tx, node, actorId, new Date())
+      else await requestConfirm(tx, node)
       await clearDelayAlerts(tx, workOrderNumber)
     }
-    if (parent) await rollupParents(tx, workOrderNumber, published)
+    if (parent) await rollupParents(tx, workOrderNumber, published, actorId)
     return { id: node.id, dateConflicts: (await loadPlans({ workOrderNumbers: [workOrderNumber] }, new Date(), tx)).get(workOrderNumber)?.forecast.dateConflicts ?? [] }
   })
 }
@@ -294,6 +393,11 @@ export async function updateNode(id: string, input: Partial<NodeInput> & { linke
     if (input.preview && !linked) throw new FlowError('日期未变化，请关闭预览后重新保存')
     const before = linked ? await scheduleSnapshot(tx, old.workOrderNumber) : null
     const hasKids = (await tx.planNode.count({ where: { parentId: id } })) > 0
+    const completeOnPublish = input.completeOnPublish ?? old.completeOnPublish
+    if (completeOnPublish && milestone) throw new FlowError('联动节点不能同时设为发布时自动完成')
+    if (hasKids && completeOnPublish) throw new FlowError('汇总节点不能设为发布时自动完成')
+    if (input.historicalDoneDate !== undefined && published) throw new FlowError('仅草稿总计划可设置历史完成日期')
+    if (input.historicalDoneDate) assertHistoricalDone(input.historicalDoneDate, published, hasKids, milestone, completeOnPublish)
     if (hasKids && bindingChanged) throw new FlowError('汇总节点请在末级节点设置批次关联')
     summaryDateCheck(hasKids, dateChanged || startChanged, old.name)
     if (planAdjustmentNeedsReason(published, day(old.planDate), input.planDate ? day(input.planDate) : undefined, old.startDate ? day(old.startDate) : null, input.startDate === undefined ? undefined : input.startDate ? day(input.startDate) : null)) needReason(published, input.reason, '改计划日期')
@@ -302,6 +406,18 @@ export async function updateNode(id: string, input: Partial<NodeInput> & { linke
     if (input.name !== undefined) data.name = input.name.trim()
     if (input.dept !== undefined) data.dept = input.dept
     if (input.requiresProcess !== undefined) data.requiresProcess = input.requiresProcess
+    if (input.completeOnPublish !== undefined) data.completeOnPublish = input.completeOnPublish
+    if (input.historicalDoneDate !== undefined) {
+      if (input.historicalDoneDate) {
+        data.actualDate = input.historicalDoneDate
+        data.manualDoneBy = actorId
+        data.manualDoneAt = new Date()
+      } else {
+        data.actualDate = null
+        data.manualDoneBy = null
+        data.manualDoneAt = null
+      }
+    }
     if (input.planDate !== undefined) data.planDate = input.planDate
     if (input.seq != null) data.seq = input.seq
     if (input.note !== undefined) data.note = input.note?.trim() || null
@@ -357,12 +473,16 @@ export async function updateNode(id: string, input: Partial<NodeInput> & { linke
     }
     if (published && startChanged) await recordPlanChange(tx, { data: { workOrderNumber: node.workOrderNumber, nodeId: id, nodeName: node.name, kind: 'START', oldDate: old.startDate, newDate: node.startDate, reason: adjustmentReason, actorId } })
     let reconfirm = false
-    if (published && !hasKids && (bindingChanged || dateChanged || startChanged || deptChanged)) {
-      await requestConfirm(tx, node)
-      reconfirm = true
+    if (published && !hasKids) {
+      if (node.completeOnPublish) {
+        if (!node.manualDoneAt || node.confirmStatus !== 'CONFIRMED') await autoCompletePublishedNode(tx, node, actorId, new Date())
+      } else if (bindingChanged || dateChanged || startChanged || deptChanged || old.completeOnPublish) {
+        await requestConfirm(tx, node)
+        reconfirm = true
+      }
     }
     // 子节点的日期、上级变了：重算汇总行（原上级、新上级）
-    if (!before && (dateChanged || startChanged || parentChanged)) await rollupParents(tx, node.workOrderNumber, published)
+    if (!before && (dateChanged || startChanged || parentChanged)) await rollupParents(tx, node.workOrderNumber, published, actorId)
     if (bindingChanged || dateChanged || seqChanged || depsChanged || startChanged || parentChanged) await clearDelayAlerts(tx, node.workOrderNumber)
     if (processWork) {
       await settleProcessRequirementWork(tx, processWork, actorId, node.requiresProcess)
@@ -399,7 +519,7 @@ export async function deleteNode(id: string, reason: string | null | undefined, 
     if (node.planBatch) await ensureUnbound(tx, id)
     await tx.planNode.delete({ where: { id } }) // 前置关系两头都级联删除
     await settleProcessRequirementWork(tx, processWork, actorId, true)
-    if (node.parentId) await rollupParents(tx, node.workOrderNumber, published)
+    if (node.parentId) await rollupParents(tx, node.workOrderNumber, published, actorId)
     // 删掉后，紧跟着它、默认等"上一个节点"的节点改等更前面的节点，可能成环：成环就整笔回滚
     await assertNoCycle(tx, node.workOrderNumber)
     await clearDelayAlerts(tx, node.workOrderNumber)
@@ -427,9 +547,16 @@ export async function publishPlan(workOrderNumber: string, actorId: string, oute
     const noHead = new Set<string>()
     const parents = new Set(nodes.map((n) => n.parentId).filter(Boolean))
     for (const n of nodes) {
-      await tx.planNode.update({ where: { id: n.id }, data: { baselineDate: n.planDate } })
       // 汇总行（有子节点）不用部门确认，确认落在子节点上
-      if (parents.has(n.id)) continue
+      if (parents.has(n.id)) {
+        await tx.planNode.update({ where: { id: n.id }, data: { baselineDate: n.planDate } })
+        continue
+      }
+      if (n.completeOnPublish || (n.manualDoneAt && n.actualDate)) {
+        await autoCompletePublishedNode(tx, n, actorId, now, { baselineDate: n.planDate })
+        continue
+      }
+      await tx.planNode.update({ where: { id: n.id }, data: { baselineDate: n.planDate } })
       const sent = await requestConfirm(tx, n)
       todos += sent
       if (!sent) noHead.add(BUSINESS_DEPT_NAME[n.dept])
@@ -529,6 +656,7 @@ export async function completeNode(id: string, date: Date | null | undefined, ac
 export async function undoCompleteNode(id: string) {
   return prisma.$transaction(async (tx) => {
     const { node } = await lockNode(tx, id)
+    if (node.completeOnPublish) throw new FlowError('发布时自动完成的节点随计划发布生效，无需撤销')
     if (!node.manualDoneAt) throw new FlowError('这个节点没有手动标记完成（挂靠任务全部完成时自动完成的不能撤销）')
     await tx.planNode.update({ where: { id }, data: { actualDate: null, manualDoneBy: null, manualDoneAt: null } })
     return { id }

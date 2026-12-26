@@ -160,6 +160,15 @@ export const projectBody = z.object({
   action: projectAction,
 })
 export const batchQuery = projectBody.pick({ workOrderNumber: true })
+export const MAX_VERIFY_ARCHIVE_BATCH = 100
+export const verifyArchiveBody = z.object({
+  workOrderNumbers: z
+    .array(z.string().trim().min(1).max(64))
+    .min(1, '请至少选择一个工单')
+    .max(MAX_VERIFY_ARCHIVE_BATCH, '单次最多处理 ' + MAX_VERIFY_ARCHIVE_BATCH + ' 个工单'),
+  mode: z.enum(['ACCEPTED', 'SHIPPED']),
+  date: calendarDay.nullish(),
+}).strict()
 export const reportQuery = z.object({ day: calendarDay, mode: z.enum(['week', 'month']) })
 export const archiveBody = reportQuery.extend({ note: z.string().trim().max(REPORT_NOTE_LIMIT) })
 export const reportCommentBody = z.object({
