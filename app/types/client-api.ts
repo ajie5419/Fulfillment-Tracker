@@ -7,6 +7,9 @@ type Endpoint<H extends EventHandler, B = never, Q = never> = { response: ApiPay
 
 /** 仅类型：响应取自端点，输入取自端点原有 schema；不引入服务端运行时代码。 */
 export interface ClientApi {
+  '/api/projects/batches': {
+    GET: Endpoint<typeof import('../../server/api/projects/batches.get').default, never, z.input<typeof import('../../shared/project-center').batchQuery>>
+  }
   '/api/projects/history': {
     GET: Endpoint<typeof import('../../server/api/projects/history.get').default, never, z.input<typeof import('../../shared/project-history').historyQuery>>
     POST: Endpoint<typeof import('../../server/api/projects/history.post').default, z.input<typeof import('../../shared/project-history').historyBatch>>

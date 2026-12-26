@@ -158,6 +158,7 @@ export const projectBody = z.object({
   version: z.number().int().nonnegative(),
   action: projectAction,
 })
+export const batchQuery = projectBody.pick({ workOrderNumber: true })
 export const reportQuery = z.object({ day: calendarDay, mode: z.enum(['week', 'month']) })
 export const archiveBody = reportQuery.extend({ note: z.string().trim().max(REPORT_NOTE_LIMIT) })
 export const reportCommentBody = z.object({

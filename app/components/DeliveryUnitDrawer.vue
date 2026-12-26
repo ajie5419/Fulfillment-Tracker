@@ -46,7 +46,6 @@ const profile = reactive({
   decision: '',
 })
 
-const planBatch = ref(1)
 const serialValue = ref('')
 const eventForm = reactive({
   event: 'departed' as keyof typeof EVENT_TEXT,
@@ -272,6 +271,7 @@ function onPickRecordFile(e: Event) {
 
       <!-- 单台设备列表与批量操作 -->
       <div v-if="activePane === 'units'" class="pane-stack">
+        <NuxtLink v-if="canPlan" :to="{ path: '/plan', query: { wo: row.wo } }">前往项目总计划设置设备分批</NuxtLink>
         <a-alert v-if="row.quantityConflict" type="warning" show-icon message="工单数量已变化，存在超出合同数量的设备记录，请核对。" />
         <a-alert v-if="row.planConflicts.length" type="error" show-icon :message="`排产与交期冲突：${row.planConflicts.join('；')}`" />
 
@@ -316,11 +316,6 @@ function onPickRecordFile(e: Event) {
         <div v-if="selectedKeys.length" class="ops-tray">
           <div class="ops-title">已选 {{ selectedKeys.length }} 台设备（{{ selectedKeys.join('、') }} 号）</div>
 
-          <div v-if="canPlan" class="ops-card">
-            <span class="ops-label">计划批次</span>
-            <a-input-number v-model:value="planBatch" :min="1" :precision="0" />
-            <a-button size="small" :loading="busy" @click="runCommand({ type: 'PLAN_BATCH', units: selectedKeys, planBatch }, undefined, '已保存计划批次')">设置批次</a-button>
-          </div>
           <div v-if="row.rights.ship && selectedKeys.length === 1" class="ops-card">
             <span class="ops-label">维护出厂编号</span>
             <a-input v-model:value="serialValue" :maxlength="CODE_LIMIT" size="small" placeholder="输入全局唯一出厂编号" style="max-width: 240px" />

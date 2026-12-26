@@ -34,7 +34,6 @@ const profile = reactive({
 })
 
 const selected = ref<number[]>([])
-const planBatch = ref(1)
 const serial = ref('')
 const form = reactive({ assemblyMonth: '', shipmentPlan: '', acceptancePlan: '', reason: '', syncPlan: false })
 const date = ref(props.today)
@@ -257,11 +256,8 @@ function submitRecord() {
       <button type="button" :disabled="page * size >= row.quantity" @click="page++">下页</button>
     </div>
 
+    <NuxtLink v-if="canPlan" :to="{ path: '/plan', query: { wo: row.wo } }">前往项目总计划设置设备分批</NuxtLink>
     <template v-if="selected.length">
-      <form v-if="canPlan && selected.length" @submit.prevent="emit('save', { type: 'PLAN_BATCH', units: selected, planBatch })">
-        <label>计划批次<input v-model.number="planBatch" type="number" min="1" :max="MAX_BATCH" required /></label>
-        <button :disabled="busy">设置批次</button>
-      </form>
       <form
         v-if="row.rights.ship && selected.length === 1"
         @submit.prevent="emit('save', { type: 'SERIAL', ordinal: Number(selected[0]), serial })"
