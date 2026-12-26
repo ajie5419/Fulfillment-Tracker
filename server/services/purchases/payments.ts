@@ -11,7 +11,7 @@ import { prisma } from '../../utils/prisma'
 import { recordAudit } from '../audit/record'
 import { FlowError, FlowForbidden } from '../flow/errors'
 import { loadNames } from '../flow/names'
-import { MAX_PAYMENT_LINES, PAYMENT_KIND_TEXT, PAYMENT_STATUS_TEXT, comparePayments, lineProgress, num } from './constants'
+import { todayDate, MAX_PAYMENT_LINES, PAYMENT_KIND_TEXT, PAYMENT_STATUS_TEXT, comparePayments, lineProgress, num } from './constants'
 
 export interface Actor {
   userId: string
@@ -83,14 +83,26 @@ export async function createPayment(input: NewPaymentInput, requesterId: string)
 }
 
 /** 改财务状态：财务或管理员。note 是处理意见（可空，不填时保留原来的） */
-export async function setPaymentStatus(id: string, status: PaymentStatus, note: string | null | undefined, actor: Actor) {
+export async function setPaymentStatus(id: string, status: PaymentStatus, note: string | null | undefined, actor: Actor, receipt?: { amount: number; previous: number; date: Date }) {
   if (!actor.isAdmin && !(await isFinance(actor.userId))) throw new FlowForbidden('只有财务或管理员可以改付款状态')
   return prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM payment_request WHERE id = ${id} FOR UPDATE`
     if (!rows.length) throw new FlowError('付款申请不存在')
+    const current = await tx.paymentRequest.findUniqueOrThrow({ where: { id } })
+    let paidAmount = current.paidAmount
+    if (receipt) {
+      if (status !== 'PAID' || receipt.date > todayDate(new Date()) || !paidAmount.equals(receipt.previous)) throw new FlowError('付款记录已变化或日期无效，请刷新核对')
+      paidAmount = paidAmount.plus(receipt.amount)
+      if (receipt.amount <= 0 || paidAmount.gt(current.amount)) throw new FlowError('本次付款须大于零且不超过剩余申请金额')
+      await tx.paymentReceipt.create({ data: { requestId: id, actorId: actor.userId, amount: receipt.amount, paidDate: receipt.date } })
+      if (paidAmount.lt(current.amount)) status = 'PENDING'
+    } else if (status === 'PAID') {
+      if (paidAmount.gt(0)) throw new FlowError('已有实付记录，请逐笔登记')
+      paidAmount = current.amount
+    } else if (current.status === 'PAID') throw new FlowError('已付清的申请不可回退')
     const updated = await tx.paymentRequest.update({
       where: { id },
-      data: { status, statusBy: actor.userId, statusAt: new Date(), ...(note !== undefined ? { financeNote: note?.trim() || null } : {}) },
+      data: { paidAmount, status, statusBy: actor.userId, statusAt: new Date(), ...(note !== undefined ? { financeNote: note?.trim() || null } : {}) },
       select: { id: true, status: true },
     })
     if (status === 'PAID') {
@@ -99,14 +111,10 @@ export async function setPaymentStatus(id: string, status: PaymentStatus, note: 
         where: { delayReason: 'PAYMENT', payments: { some: { paymentId: id }, none: { payment: { status: { not: 'PAID' } } } } },
         data: { delayReason: null, delayNote: null },
       })
-      // 付款完成联动推进采购阶段：预付款 → 生产中；付款提货 → 已发货（当无其他未付款申请阻塞时）
+      // Delivery payment never constitutes evidence of dispatch.
       await tx.purchaseLine.updateMany({
         where: { status: 'OPEN', stage: 'PREPAYMENT', payments: { some: { paymentId: id }, none: { payment: { status: { not: 'PAID' } } } } },
         data: { stage: 'PRODUCTION' },
-      })
-      await tx.purchaseLine.updateMany({
-        where: { status: 'OPEN', stage: 'DELIVERY_PAYMENT', payments: { some: { paymentId: id }, none: { payment: { status: { not: 'PAID' } } } } },
-        data: { stage: 'SHIPPED' },
       })
     }
     await recordAudit(tx, { action: 'payment.status', entityType: 'PaymentRequest', entityId: id, actorId: actor.userId, metadata: { status } })
@@ -121,7 +129,7 @@ export async function deletePayment(id: string, actor: Actor) {
     if (!rows.length) throw new FlowError('付款申请不存在')
     const p = await tx.paymentRequest.findUniqueOrThrow({ where: { id } })
     if (!actor.isAdmin && p.requesterId !== actor.userId) throw new FlowForbidden('只有申请人或管理员可以删除')
-    if (p.status === 'PAID') throw new FlowError('已付的不能删除')
+    if (p.status === 'PAID' || p.paidAmount.gt(0)) throw new FlowError('已付的不能删除')
     await tx.paymentRequest.delete({ where: { id } })
     await recordAudit(tx, { action: 'payment.delete', entityType: 'PaymentRequest', entityId: id, actorId: actor.userId, metadata: { status: p.status, amount: String(p.amount) } })
     return { ok: true }
@@ -178,7 +186,7 @@ export async function listPayments(filter: PaymentFilter, viewer: Actor, now = n
     statuses.length
       ? prisma.paymentRequest.findMany({
           where: { AND: [...scope, { status: { in: statuses } }] },
-          include: { lines: { include: { purchaseLine: true } } },
+          include: { receipts: { select: { amount: true, paidDate: true }, orderBy: { paidDate: 'desc' } }, lines: { include: { purchaseLine: true } } },
           orderBy: [{ blocksDelivery: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
           take: MAX_PAYMENT_ROWS,
         })
@@ -199,6 +207,9 @@ export async function listPayments(filter: PaymentFilter, viewer: Actor, now = n
     return {
       id: r.id,
       paymentNo: r.id,
+      priority: lines.reduce<number | null>((n,l) => l.pickupPriority == null ? n : Math.min(n ?? l.pickupPriority,l.pickupPriority), null),
+      paidAmount: !filter.amountVisible || filter.amountVisible(r.workOrderNumber) ? num(r.paidAmount) : null,
+      receipts: !filter.amountVisible || filter.amountVisible(r.workOrderNumber) ? r.receipts.map(x => ({ amount: Number(x.amount), date: x.paidDate })) : [],
       workOrderDeleted: !existing.has(r.workOrderNumber),
       workOrderNumber: r.workOrderNumber,
       amount: !filter.amountVisible || filter.amountVisible(r.workOrderNumber) ? num(r.amount) : null,
@@ -221,6 +232,7 @@ export async function listPayments(filter: PaymentFilter, viewer: Actor, now = n
       suppliers: [...new Set(lines.map((l) => l.supplierName).filter((x): x is string => !!x))],
       lines: lines.map((l) => ({
         id: l.id,
+        planBatch: l.planBatch,
         materialName: l.materialName,
         spec: l.spec,
         needDate: l.needDate,
@@ -230,11 +242,11 @@ export async function listPayments(filter: PaymentFilter, viewer: Actor, now = n
       })),
       permissions: {
         setStatus: finance,
-        delete: r.status !== 'PAID' && (viewer.isAdmin || r.requesterId === viewer.userId),
+        delete: r.status !== 'PAID' && !Number(r.paidAmount) && (viewer.isAdmin || r.requesterId === viewer.userId),
       },
     }
   })
-  return out.sort((a, b) => comparePayments(
+  return out.sort((a, b) => Number(a.status === 'PAID') - Number(b.status === 'PAID') || (a.priority ?? Infinity) - (b.priority ?? Infinity) || comparePayments(
     { ...a, nearestNeedDate: a.sortNeedDate },
     { ...b, nearestNeedDate: b.sortNeedDate },
   )).slice(0, MAX_PAYMENT_ROWS).map(({ sortNeedDate, ...row }) => row)

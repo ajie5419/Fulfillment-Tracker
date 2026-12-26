@@ -75,6 +75,24 @@ describe.skipIf(!DB)('采购计划下发集成', () => {
     expect((await db.purchaseLine.findUniqueOrThrow({ where: { id } })).stage).toBe('SHIPPED')
     await db.procurementContract.delete({ where: { number: plan.id } })
   })
+  it('records installments once and keeps paid goods unshipped', async () => {
+    const { createPayment, setPaymentStatus } = await import('../../server/services/purchases/payments')
+    const line = await purchases.createLine({ ...item(), workOrderNumber: WO }, 'pp-buyer')
+    const date = new Date('2026-01-01')
+    const actor = { userId: 'pp-head', isAdmin: true }
+    const p = await createPayment({ purchaseLineIds: [line.id], amount: 100, requestDate: date, kind: 'DELIVERY_PAYMENT', blocksDelivery: true }, 'pp-buyer')
+    try {
+      const pay = (amount: number, previous: number) => setPaymentStatus(p.id,'PAID',null,actor,{ amount, previous, date })
+      expect((await pay(40,0)).status).toBe('PENDING')
+      await expect(pay(40,0)).rejects.toThrow('刷新')
+      await expect(pay(61,40)).rejects.toThrow('剩余')
+      expect((await pay(60,40)).status).toBe('PAID')
+      expect(await purchases.getLine(line.id)).toMatchObject({ stage: 'DELIVERY_PAYMENT', awaitingDispatch: true })
+    } finally {
+      await db.paymentReceipt.deleteMany({ where: { requestId: p.id } })
+      await db.paymentRequest.delete({ where: { id: p.id } })
+    }
+  })
   const head = () => ({ workOrderNumber: WO, title: '第一批外购件', category: '主要外购件' })
   const item = (name = '减速机') => ({ materialName: name, spec: 'X1', quantity: 2.5, unit: '套', needDate: new Date('2026-12-01'), supplierName: '手填供应商', sortOrder: 0 })
   it('建计划→下发→负责人待办→逐行转入回链→到货完成度', async () => {

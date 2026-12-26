@@ -136,7 +136,8 @@ export const newPaymentBody = z
   })
   .strict()
 
-export const paymentStatusBody = z.object({ status: paymentStatus, note: optText(500, '处理意见') }).strict()
+export const pickupBody = z.object({ workOrderNumber: z.string().trim().min(1).max(64), planBatch: z.number().int().positive().nullish(), priority: z.number().int().positive().max(9999).nullable() }).strict()
+export const paymentStatusBody = z.object({ status: paymentStatus, receipt: z.object({ amount: z.number().positive().multipleOf(0.01), previous: z.number().nonnegative(), date: day }).optional(), note: optText(500, '处理意见') }).strict()
 
 export const paymentQuery = z.object({
   status: z.enum(['UNPAID', 'PENDING', 'PAID', 'ON_HOLD', 'ALL']).optional(),

@@ -1,7 +1,8 @@
+import { Prisma } from '@prisma/client'
 import { beforeEach, expect, it, vi } from 'vitest'
 const db = vi.hoisted(() => ({
   auditLog: { create: vi.fn() },
-  paymentRequest: { findMany: vi.fn(), count: vi.fn(), update: vi.fn() },
+  paymentRequest: { findUniqueOrThrow: vi.fn(), findMany: vi.fn(), count: vi.fn(), update: vi.fn() },
   qmsWorkOrder: { findMany: vi.fn() }, notifyRole: { findFirst: vi.fn() },
   purchaseLine: { updateMany: vi.fn() }, $transaction: vi.fn(), $queryRaw: vi.fn(),
 }))
@@ -9,7 +10,7 @@ vi.mock('../../server/utils/prisma', () => ({ prisma: db }))
 vi.mock('../../server/services/flow/names', () => ({ loadNames: async () => ({ user: new Map() }) }))
 import { listPayments, paymentStats, setPaymentStatus } from '../../server/services/purchases/payments'
 const day = new Date('2026-10-10')
-const records = ['PENDING', 'ON_HOLD', 'PAID'].map((status, i) => ({ id: `PAY-${i}`, status, workOrderNumber: i === 2 ? 'deleted' : 'WO', amount: 100, requestDate: day, createdAt: day, blocksDelivery: true, requesterId: 'u', lines: [{ purchaseLine: { id: `line-${i}`, materialName: 'Steel', spec: 'Q355', supplierName: 'supplier', needDate: day, status: i === 2 ? 'ARRIVED' : 'OPEN', arrivedDate: i === 2 ? day : null, promisedDate: null } }] }))
+const records = ['PENDING', 'ON_HOLD', 'PAID'].map((status, i) => ({ id: `PAY-${i}`, status, workOrderNumber: i === 2 ? 'deleted' : 'WO', amount: 100, receipts: [], paidAmount: i === 2 ? 100 : 0, requestDate: day, createdAt: day, blocksDelivery: true, requesterId: 'u', lines: [{ purchaseLine: { id: `line-${i}`, materialName: 'Steel', spec: 'Q355', supplierName: 'supplier', needDate: day, status: i === 2 ? 'ARRIVED' : 'OPEN', arrivedDate: i === 2 ? day : null, promisedDate: null } }] }))
 function matches(r: any, w: any): boolean {
   return Object.entries(w).every(([key, value]: [string, any]) => key === 'AND' ? value.every((x: any) => matches(r, x)) : value?.in ? value.in.includes(r[key]) : r[key] === value)
 }
@@ -20,6 +21,7 @@ beforeEach(() => {
   db.qmsWorkOrder.findMany.mockResolvedValue([{ workOrderNumber: 'WO' }])
   db.$transaction.mockImplementation(fn => fn(db))
   db.$queryRaw.mockResolvedValue([{ id: 'PAY-0' }])
+  db.paymentRequest.findUniqueOrThrow.mockResolvedValue({ amount: new Prisma.Decimal(100), paidAmount: new Prisma.Decimal(0), status: 'PENDING' })
   db.paymentRequest.update.mockResolvedValue({ id: 'PAY-0', status: 'PAID' })
 })
 it.each([['UNPAID', 2], ['PENDING', 1], ['ON_HOLD', 1], ['PAID', 1], ['ALL', 3]] as const)('keeps %s rows, group totals and stat filters consistent', async (status, count) => {

@@ -446,7 +446,7 @@ export interface LineFilter {
 export type AmountVisible = (workOrderNumber: string) => boolean
 
 type LineWithPayments = PurchaseLine & {
-  payments: { payment: { id: string; status: 'PENDING' | 'PAID' | 'ON_HOLD'; blocksDelivery: boolean; amount: Prisma.Decimal } }[]
+  payments: { payment: { id: string; kind?: string; status: 'PENDING' | 'PAID' | 'ON_HOLD'; blocksDelivery: boolean; amount: Prisma.Decimal } }[]
 }
 
 async function describeLines(rows: LineWithPayments[], now: Date, amountVisible: AmountVisible = () => true) {
@@ -470,6 +470,7 @@ async function describeLines(rows: LineWithPayments[], now: Date, amountVisible:
     const part = r.partId ? partOf.get(r.partId) : undefined
     return {
       ...r,
+      awaitingDispatch: r.status === 'OPEN' && r.stage === 'DELIVERY_PAYMENT' && payments.some(x => x.payment.kind === 'DELIVERY_PAYMENT' && x.payment.status === 'PAID') && !unpaid.some(x => x.blocksDelivery || x.kind === 'DELIVERY_PAYMENT'),
       unitPrice: amountVisible(r.workOrderNumber) ? num(r.unitPrice) : null,
       quantity: num(r.quantity),
       stageText: PURCHASE_STAGE_TEXT[r.stage],
@@ -501,7 +502,7 @@ async function describeLines(rows: LineWithPayments[], now: Date, amountVisible:
   })
 }
 
-const PAYMENTS_INCLUDE = { payments: { select: { payment: { select: { id: true, status: true, blocksDelivery: true, amount: true } } } } } as const
+const PAYMENTS_INCLUDE = { payments: { select: { payment: { select: { id: true, kind: true, status: true, blocksDelivery: true, amount: true } } } } } as const
 
 /** 延误（与 lineProgress 的 late 一致；日期都存为当天 UTC 零点，可以直接比较） */
 function lateWhere(today: Date): Prisma.PurchaseLineWhereInput {

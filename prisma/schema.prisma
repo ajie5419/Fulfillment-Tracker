@@ -918,6 +918,7 @@ model ProcurementContract {
 }
 
 model PurchaseLine {
+  pickupPriority Int?
   contractNo String? @db.VarChar(100)
   contract ProcurementContract? @relation(fields:[contractNo], references:[number])
   unitPrice Decimal? @db.Decimal(14,2)
@@ -1006,7 +1007,21 @@ enum PaymentKind {
 
 /// 付款申请：不做审批。财务（notify_role FINANCE）或管理员改状态（待付 / 已付 / 暂缓）。
 /// 关联的采购行必须是同一工单（可见范围按工单判断）。
+model PaymentReceipt {
+  id String @id @default(cuid())
+  requestId String
+  request PaymentRequest @relation(fields:[requestId], references:[id], onDelete:Restrict)
+  amount Decimal @db.Decimal(14,2)
+  paidDate DateTime
+  actorId String @db.VarChar(64)
+  createdAt DateTime @default(now())
+  @@index([requestId])
+  @@map("payment_receipt")
+}
+
 model PaymentRequest {
+  paidAmount Decimal @default(0) @db.Decimal(14,2)
+  receipts PaymentReceipt[]
   id              String        @id @default(cuid())
   workOrderNumber String        @db.VarChar(64)
   amount          Decimal       @db.Decimal(14, 2)

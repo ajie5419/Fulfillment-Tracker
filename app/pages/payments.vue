@@ -7,6 +7,7 @@
  * 前端改版第二轮：顶部统计卡（待付 / 暂缓 / 卡交期未付 / 已付，点了套用状态筛选；数字来自 GET /api/payments/stats，与列表同一范围、
  * 同一口径，不受状态筛选影响）；列表默认按工单分组（?layout=group|table），组标题带本组已付完成度。
  */
+import { shanghaiDay } from '#shared/dates'
 import type { ClientResponse } from '../utils/transport'
 import { factoryDateTimeText, groupByWorkOrder, groupProgress } from '#shared/workbench'
 
@@ -64,7 +65,7 @@ const totals = computed(() => {
   return {
     count: unpaid.length,
     blocking: unpaid.filter((r) => r.blocksDelivery).length,
-    amount: unpaid.reduce((n, r) => n + (r.amount ?? 0), 0),
+    amount: unpaid.reduce((n, r) => n + (r.amount ?? 0) - (r.paidAmount ?? 0), 0),
     // 有看不到金额的行时不显示合计，免得合计少算
     amountHidden: unpaid.some((r) => r.amount == null),
   }
@@ -74,8 +75,22 @@ const creating = ref(false)
 
 // ───── 财务改状态 ─────
 const acting = ref<{ row: PaymentRow; status: PaymentStatusKey } | null>(null)
+const pickupBatch = ref<number>()
+const priority = ref(1)
+async function pickup(clear = false) {
+  if (!filter.workOrderNumber) return message.warning('请先筛选工单')
+  try {
+    const result = await clientRequest('/api/payments/pickup', { method: 'POST', body: { workOrderNumber: filter.workOrderNumber, planBatch: pickupBatch.value, priority: clear ? null : priority.value } })
+    message.success('已更新 ' + result.count + ' 项待到货物料')
+    await refreshAll()
+  } catch (e) { message.error(apiError(e)) }
+}
+const paidDate = ref('')
+const installment = ref(0)
 const financeNote = ref('')
 function openStatus(row: PaymentRow, status: PaymentStatusKey) {
+  paidDate.value = shanghaiDay(new Date())
+  installment.value = Number(((row.amount ?? 0) - (row.paidAmount ?? 0)).toFixed(2))
   acting.value = { row, status }
   financeNote.value = row.financeNote ?? ''
 }
@@ -85,8 +100,8 @@ async function submitStatus() {
   if (!a) return
   busy.value = true
   try {
-    await purchaseSend(`/api/payments/${a.row.id}/status`, 'POST', { status: a.status, note: financeNote.value.trim() || null })
-    message.success(`已标记为${PAYMENT_STATUS_TEXT[a.status]}`)
+    await purchaseSend(`/api/payments/${a.row.id}/status`, 'POST', { status: a.status, receipt: a.status === 'PAID' ? { amount: installment.value, previous: a.row.paidAmount ?? 0, date: paidDate.value } : undefined, note: financeNote.value.trim() || null })
+    message.success(a.status === 'PAID' ? '已登记本次实付' : PAYMENT_STATUS_TEXT[a.status])
     acting.value = null
     await refreshAll()
   } catch (e) {
@@ -175,6 +190,10 @@ function hasMoreActions(r: PaymentRow) {
         <a-button v-if="canDoAny(me, 'payment')" type="primary" class="ft-btn-ink" @click="creating = true">申请付款</a-button>
       </div>
     </div>
+    <a-space v-if="filter.workOrderNumber && (me?.isAdmin || me?.deptHeadOf.includes('PROJECT') || me?.roles.includes('PROJECT_DEPT_HEAD'))" wrap>
+      指定提货 {{ filter.workOrderNumber }} <a-input-number v-model:value="pickupBatch" :min="1" placeholder="全部批次" /> 优先级 <a-input-number v-model:value="priority" :min="1" />
+      <a-button @click="pickup()">指定提货</a-button><a-button @click="pickup(true)">取消指定</a-button>
+    </a-space>
     <UiFilterChips :items="filterChips" @clear-all="filter.blocking = undefined" />
     <div v-if="totals.count && !totals.amountHidden" class="totals muted">
       当前列表未付合计 <strong>{{ moneyText(totals.amount) }}</strong> 元
@@ -198,6 +217,7 @@ function hasMoreActions(r: PaymentRow) {
         <template v-else-if="column.key === 'lines'">
           <div class="pay-cell" :title="lineDetailTitle(record as PaymentRow)">
             <div class="pay-title-row">
+              <UiStatusTag v-if="record.priority" tone="risk">提货顺序 {{ record.priority }}</UiStatusTag>
               <template v-if="record.lines.length">
                 <template v-for="(l, idx) in record.lines" :key="l.id">
                   <span v-if="idx" class="muted">、</span>
@@ -226,7 +246,7 @@ function hasMoreActions(r: PaymentRow) {
           <span v-if="record.nearestNeedDate" class="mono">{{ dayText(record.nearestNeedDate) }}</span>
           <span v-else class="muted">—</span>
         </template>
-        <template v-else-if="column.key === 'amount'"><span class="mono pay-amount">{{ moneyText(record.amount) }}</span></template>
+        <template v-else-if="column.key === 'amount'"><span class="mono pay-amount">{{ moneyText(record.amount) }}</span><div v-if="record.paidAmount">实付 {{ moneyText(record.paidAmount) }}</div><div v-for="(x,i) in record.receipts" :key="i" class="muted">{{ dayText(x.date) }} · {{ moneyText(x.amount) }}</div></template>
         <template v-else-if="column.key === 'status'">
           <div class="pay-status-cell">
             <a-tag :color="PAYMENT_STATUS_COLOR[record.status as PaymentStatusKey]" class="pay-status-tag">{{ record.statusText }}</a-tag>
@@ -263,6 +283,7 @@ function hasMoreActions(r: PaymentRow) {
 
   <a-modal :open="!!acting" :title="acting ? `标记为${PAYMENT_STATUS_TEXT[acting.status]}` : ''" ok-text="确定" :confirm-loading="busy" @ok="submitStatus" @cancel="acting = null">
     <p v-if="acting">{{ acting.row.workOrderNumber }} · {{ acting.row.lines.map((l) => l.materialName).join('、') }} · {{ moneyWithUnit(acting.row.amount) }}</p>
+    <a-space v-if="acting?.status === 'PAID'" wrap>本次实付（元）<a-input-number v-model:value="installment" :precision="2" :min="0" /><UiDatePicker v-model:value="paidDate" /></a-space>
     <a-input v-model:value="financeNote" :maxlength="500" placeholder="处理意见，可空（如：月底统一付）" />
   </a-modal>
   </div>
