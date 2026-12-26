@@ -71,16 +71,29 @@ class SkipMatch extends Error {}
 /** 自动匹配与人工确认共用同一套质检、入库、齐套和待办联动。 */
 export async function applyInspection(tx: Prisma.TransactionClient, ins: QmsInspection, line: PurchaseLine, actorId: string | null): Promise<IncomingResult> {
   // 按 QMS 进货检验结论驱动采购阶段：检验中 → 到货已报检；不合格 → 不合格返修；结案合格 → 合格入库（确认到货）
+  // The feed has no purchase item key. Never distribute excess units across batches by guesswork.
+  const completed = line.qualifiedQty + ins.quantity
+  if (ins.quantity <= 0 || completed > Number(line.quantity)) {
+    if (actorId) throw new FlowError('报检数量超过剩余需求或数量无效，请核对报检单')
+    await tx.incomingCheck.update({ where: { qmsInspectionId: ins.id }, data: { result: 'MULTIPLE', purchaseLineId: null } })
+    return { inspectionId: ins.id, result: 'MULTIPLE' }
+  }
+  const reportedAt = line.reportedAt && line.reportedAt > ins.submittedAt ? line.reportedAt : ins.submittedAt
   const failed = ins.inspectionResult === 'FAIL' || Boolean(ins.linkedIssueId || ins.linkedIssueNo)
   const passed = !failed && ins.status === 'CLOSED' && ins.inspectionResult === 'PASS'
   if (!passed) {
     const stage = failed ? 'UNQUALIFIED_REWORK' : 'ARRIVED_INSPECTING'
-    if (line.stage !== stage) await tx.purchaseLine.update({ where: { id: line.id }, data: { stage } })
+    if (line.stage !== stage || !line.reportedAt || +reportedAt !== +line.reportedAt) await tx.purchaseLine.update({ where: { id: line.id }, data: { stage, reportedAt } })
     return { inspectionId: ins.id, result: 'MATCHED', purchaseLineId: line.id }
   }
-  // 检验合格结案：到货日 = 结案日（无则取报检提交日）
-  const arrivedDate = todayDate(ins.closedAt ?? ins.submittedAt)
+  // Submission is the best available receipt proxy, never use QA close time as arrival.
+  const arrivedDate = todayDate(reportedAt)
   await tx.incomingCheck.update({ where: { qmsInspectionId: ins.id }, data: { result: 'MATCHED' } })
+  await tx.purchaseLine.update({ where: { id: line.id }, data: { reportedAt, qualifiedQty: completed } })
+  if (completed < Number(line.quantity)) {
+    await tx.purchaseLine.update({ where: { id: line.id }, data: { stage: 'ARRIVED_INSPECTING' } })
+    return { inspectionId: ins.id, result: 'MATCHED', purchaseLineId: line.id }
+  }
   try {
     await applyArrival(tx, line, { arrivedDate, source: 'QMS_INSPECTION', qmsInspectionId: ins.id }, actorId)
   } catch (err) {

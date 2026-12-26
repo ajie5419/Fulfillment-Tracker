@@ -17,7 +17,7 @@ const buyers = computed(() => master.value.users.filter(u => u.businessDept === 
 const selected = ref<string[]>([])
 const buyer = ref<string>()
 const allocations = ref<Array<{ batch: number; quantity: number; date: string }>>([])
-const groups = computed(() => [...new Set(plan.value?.units.map(u => u.planBatch).filter((n): n is number => n !== null))].sort((a,b) => a-b))
+const groups = computed(() => [...new Set(plan.value?.units?.map(u => u.planBatch).filter((n): n is number => n !== null))].sort((a,b) => a-b))
 function distribute() {
   const units = plan.value?.units ?? []
   const count = units.length

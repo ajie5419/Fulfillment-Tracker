@@ -304,6 +304,16 @@ describe.skipIf(!DB)('关键物料到货与付款（R10）', () => {
     await expect(s.imp.importPurchases(await s.imp.buildTemplate(), 'u-buyer', canSee)).rejects.toThrow('没有数据')
   })
 
+  it('accumulates distinct incoming inspections and releases only a fully qualified batch', async () => {
+    const batch = await line({ materialName: '批次电机', quantity: 2, planBatch: 1 })
+    for (const id of ['PART-A', 'PART-B']) await incomingInspection(id, { partName: '批次电机', status: 'CLOSED' })
+    await s.incoming.matchIncoming('PART-A')
+    await s.incoming.matchIncoming('PART-A')
+    expect(await s.pur.getLine(batch.id)).toMatchObject({ qualifiedQty: 1, status: 'OPEN' })
+    await s.incoming.matchIncoming('PART-B')
+    expect(await s.pur.getLine(batch.id)).toMatchObject({ qualifiedQty: 2, status: 'ARRIVED' })
+  })
+
   it('QMS 进货检验（INCOMING）：唯一匹配后跟进检验，合格结案才入库；多条或不同供应商不自动；不进外协"待确认匹配"', async () => {
     await db.paymentRequest.deleteMany()
     await db.purchaseLine.deleteMany()

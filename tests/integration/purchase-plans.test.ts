@@ -97,7 +97,7 @@ describe.skipIf(!DB)('采购计划下发集成', () => {
   const item = (name = '减速机') => ({ materialName: name, spec: 'X1', quantity: 2.5, unit: '套', needDate: new Date('2026-12-01'), supplierName: '手填供应商', sortOrder: 0 })
   it('建计划→下发→负责人待办→逐行转入回链→到货完成度', async () => {
     const p = await plans.createPurchasePlan(head(), 'pp-tech')
-    const i = await plans.savePurchasePlanItem(p.id, null, item())
+    const i = await plans.savePurchasePlanItem(p.id, null, { ...item('独立减速机'), quantity: 2 })
     const j = await plans.savePurchasePlanItem(p.id, null, item('电机'))
     expect((await plans.changePurchasePlanStatus(p.id, 'issue', 'pp-tech')).notified).toBeGreaterThan(0)
     expect(await db.todo.count({ where: { ownerId: 'pp-head', action: 'PURCHASE_PLAN_ISSUED', refId: p.id, status: 'OPEN' } })).toBe(1)
@@ -108,9 +108,18 @@ describe.skipIf(!DB)('采购计划下发集成', () => {
     expect(r).toMatchObject({ succeeded: 1, failed: 0 })
     const lineId = r.results[0]!.lineId!
     expect(await db.purchasePlanItem.findUnique({ where: { id: i.id } })).toMatchObject({ convertedLineId: lineId })
-    expect(await db.purchaseLine.findUnique({ where: { id: lineId } })).toMatchObject({ materialName: '减速机', supplierName: '手填供应商', supplierId: null, buyerId: 'pp-buyer', workOrderNumber: WO })
+    expect(await db.purchaseLine.findUnique({ where: { id: lineId } })).toMatchObject({ materialName: '独立减速机', supplierName: '手填供应商', supplierId: null, buyerId: 'pp-buyer', workOrderNumber: WO })
     expect((await plans.getPurchasePlan(p.id)).progress).toEqual({ total: 2, converted: 1, arrived: 0 })
-    await purchases.confirmArrival(lineId, { source: 'PC' }, 'pp-buyer')
+    await expect(purchases.confirmArrival(lineId, { source: 'PC' }, 'pp-buyer')).rejects.toThrow('QMS')
+    const incoming = await import('../../server/services/purchases/incoming')
+    const now = new Date()
+    await db.qmsInspection.create({ data: { id: lineId, requestNo: lineId, workOrderNumber: WO, partName: '独立减速机', processName: '进货检验', category: 'INCOMING', quantity: 2, status: 'CLOSED', inspectionResult: 'PASS', submittedAt: now, updatedAt: now } })
+    try {
+      expect(await incoming.matchIncoming(lineId)).toMatchObject({ result: 'MATCHED', purchaseLineId: lineId })
+    } finally {
+      await db.incomingCheck.deleteMany({ where: { qmsInspectionId: lineId } })
+      await db.qmsInspection.delete({ where: { id: lineId } })
+    }
     expect((await plans.getPurchasePlan(p.id)).progress).toEqual({ total: 2, converted: 1, arrived: 1 })
     expect((await plans.listPurchasePlans({ workOrderNumber: WO })).rows.find(x => x.id === p.id)?.progress.arrived).toBe(1)
     await purchases.undoArrival(lineId)

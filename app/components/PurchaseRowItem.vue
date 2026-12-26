@@ -71,6 +71,7 @@ const isUrgent = computed(() => {
         <UiStatusTag v-if="row.awaitingDispatch" tone="late">已付未发</UiStatusTag>
         <span v-if="row.planBatch"> · 第 {{ row.planBatch }} 批</span>
         <span class="pur-qty">{{ qtyText(row) }}</span>
+        <span v-if="row.reportedAt">报检 {{ dayText(row.reportedAt) }} · 合格 {{ row.qualifiedQty }}/{{ row.quantity }}</span>
         <span v-if="row.spec" class="pur-spec" :title="row.spec">{{ row.spec }}</span>
         <UiAlertMark :level="row.alertLevel === 'RED' || row.late ? 'late' : row.alertLevel === 'YELLOW' ? 'risk' : null" />
       </div>

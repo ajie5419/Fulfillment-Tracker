@@ -60,7 +60,7 @@ export type PaymentStatusKey = keyof typeof PAYMENT_STATUS_TEXT
 
 /** 采购行（GET /api/purchases 的 rows、GET /api/purchases/:id） */
 type ExecutionRow = ClientResponse<'/api/purchases', 'GET'>['rows'][number]
-export interface PurchaseRow extends Partial<Pick<ExecutionRow, 'pickupPriority' | 'awaitingDispatch' | 'contractNo' | 'readyAt' | 'notifiedAt' | 'dispatchedAt' | 'checkedAt' | 'tracking'>> {
+export interface PurchaseRow extends Partial<Pick<ExecutionRow, 'reportedAt' | 'qualifiedQty' | 'pickupPriority' | 'awaitingDispatch' | 'contractNo' | 'readyAt' | 'notifiedAt' | 'dispatchedAt' | 'checkedAt' | 'tracking'>> {
   planBatch?: ClientResponse<'/api/purchases', 'GET'>['rows'][number]['planBatch']
   id: string
   workOrderNumber: string

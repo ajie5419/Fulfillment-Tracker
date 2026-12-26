@@ -918,6 +918,8 @@ model ProcurementContract {
 }
 
 model PurchaseLine {
+  qualifiedQty Int @default(0)
+  reportedAt DateTime?
   pickupPriority Int?
   contractNo String? @db.VarChar(100)
   contract ProcurementContract? @relation(fields:[contractNo], references:[number])

@@ -255,7 +255,10 @@ export async function updateLine(id: string, input: PatchLineInput, actorId?: st
     }
     if (input.materialName !== undefined) data.materialName = input.materialName.trim()
     if (input.spec !== undefined) data.spec = input.spec?.trim() || null
-    if (input.quantity !== undefined) data.quantity = input.quantity
+    if (input.quantity !== undefined) {
+      if (old.reportedAt && input.quantity !== Number(old.quantity)) throw new FlowError('已报检的物料不可修改需求数量')
+      data.quantity = input.quantity
+    }
     if (input.unit !== undefined) data.unit = input.unit?.trim() || null
     if (input.supplierId !== undefined || input.supplierName !== undefined) {
       Object.assign(data, await resolveSupplier(tx, input.supplierId ?? null, input.supplierName ?? null))
@@ -333,6 +336,8 @@ export async function applyArrival(tx: Tx, line: PurchaseLine, input: ArrivalInp
   if (line.status === 'ARRIVED') throw new FlowError('这一项已经确认到货了，请刷新')
   if (line.status === 'CANCELLED') throw new FlowError('这一项已取消，不用确认到货')
   const now = new Date()
+  // Legacy standalone entries retain manual confirmation until partial quantities have been credited.
+  if (!input.qmsInspectionId && (line.planBatch || line.qualifiedQty || await tx.purchasePlanItem.count({ where: { convertedLineId: line.id } })) && !line.qmsInspectionId) throw new FlowError('分批或已报检物料须由 QMS 检验完成后确认')
   const arrivedDate = input.arrivedDate ?? todayDate(now)
   assertNotFuture(arrivedDate, now)
   const late = lineProgress({ ...line, status: 'ARRIVED', arrivedDate }, now).late
