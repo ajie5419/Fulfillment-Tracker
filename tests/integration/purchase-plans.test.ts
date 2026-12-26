@@ -53,6 +53,10 @@ describe.skipIf(!DB)('采购计划下发集成', () => {
       expect(lines).toHaveLength(1)
       expect(lines[0]).toMatchObject({ planBatch: 1, buyerId: 'pp-buyer', needDate: allocations[0]!.date })
       expect(Number(lines[0]!.quantity)).toBe(2)
+      await plans.convertPurchasePlan(p.id, undefined, 'pp-head', 'pp-buyer')
+      const all = await db.purchaseLine.findMany({ where: { purchasePlanItem: { planId: p.id } } })
+      const { workOrderOfLines } = await import('../../server/services/purchases/payments')
+      await expect(workOrderOfLines(all.map(l => l.id))).rejects.toThrow('批次')
     } finally {
       await db.projectUnit.deleteMany({ where: { workOrderNumber: WO } })
     }
@@ -68,6 +72,9 @@ describe.skipIf(!DB)('采购计划下发集成', () => {
     await expect(executePurchase(contract, 'pp-tech', false)).rejects.toThrow('本人')
     await executePurchase(contract, 'pp-buyer', false)
     await expect(executePurchase({ ...contract, total: 200 }, 'pp-buyer', false)).rejects.toThrow('不一致')
+    await executePurchase({ ids: [id], action: 'EXPECT', date: new Date('2026-01-06') }, 'pp-buyer', false)
+    expect(await purchases.getLine(id)).toMatchObject({ promisedDate: null, contract: { total: 100 } })
+    expect(await purchases.getLine(id, new Date(), () => false)).toMatchObject({ contract: null, unitPrice: null })
     await executePurchase({ ids: [id], action: 'READY' }, 'pp-buyer', false)
     await executePurchase({ ids: [id], action: 'NOTICE' }, 'pp-buyer', false)
     expect((await db.purchaseLine.findUniqueOrThrow({ where: { id } })).stage).toBe('CONTRACT_SIGNED')

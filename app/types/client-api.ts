@@ -77,6 +77,10 @@ export interface ClientApi {
   '/api/kitting/options': { GET: Endpoint<typeof import('../../server/api/kitting/options.get').default, never, z.input<typeof import('../../server/schemas/kitting').optionsQuery>> }
   '/api/parts/:id/apply-template': { POST: Endpoint<typeof import('../../server/api/parts/[id]/apply-template.post').default, import('../../server/api/parts/[id]/apply-template.post').RequestBody, never> }
   '/api/parts/:id/save-template': { POST: Endpoint<typeof import('../../server/api/parts/[id]/save-template.post').default, import('../../server/api/parts/[id]/save-template.post').RequestBody, never> }
+  '/api/payments/daily': {
+    GET: Endpoint<typeof import('../../server/api/payments/daily.get').default, never, z.input<typeof import('../../server/schemas/purchases').receiptDay>>
+    POST: Endpoint<typeof import('../../server/api/payments/daily.post').default, z.input<typeof import('../../server/schemas/purchases').publishReceipts>>
+  }
   '/api/payments/pickup': { POST: Endpoint<typeof import('../../server/api/payments/pickup.post').default, z.input<typeof import('../../server/schemas/purchases').pickupBody>, never> }
   '/api/payments/:id/status': { POST: Endpoint<typeof import('../../server/api/payments/[id]/status.post').default, z.input<typeof import('../../server/schemas/purchases').paymentStatusBody>, never> }
   '/api/payments/:id': { DELETE: Endpoint<typeof import('../../server/api/payments/[id].delete').default, never, never> }

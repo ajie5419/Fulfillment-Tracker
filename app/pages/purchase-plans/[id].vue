@@ -93,7 +93,7 @@ const statusText = (item: Item) => !item.convertedLineId ? '未转入' : `已转
           <UiStatusTag :tone="plan.status === 'ISSUED' ? 'done' : 'none'">{{ PURCHASE_PLAN_STATUS_TEXT[plan.status] }}</UiStatusTag>
           <span>已转入 {{ plan.progress.converted }}/{{ plan.progress.total }}</span><span>已到货 {{ plan.progress.arrived }}/{{ plan.progress.total }}</span>
           <a-button v-if="editable" :disabled="busy" @click="editHead">编辑计划头</a-button>
-          <a-popconfirm v-if="editable" title="确认下发给采购部？下发后锁定明细。" @confirm="changeStatus('issue')"><a-button type="primary" :loading="busy">下发</a-button></a-popconfirm>
+          <a-popconfirm v-if="editable" title="确认下发？未分批明细按已发布节点日期下发，已分批明细保留各批需求日。" @confirm="changeStatus('issue')"><a-button type="primary" :loading="busy">下发</a-button></a-popconfirm>
           <a-popconfirm v-if="plan.status === 'ISSUED' && me?.can.purchasePlan" title="撤回后可编辑，已经转入的物料采购保留，且不允许修改对应明细。" @confirm="changeStatus('withdraw')"><a-button :disabled="busy">撤回</a-button></a-popconfirm>
           <a-button v-if="plan.status === 'ISSUED'" @click="printPlan">打印采购计划 · V{{ plan.revision }}</a-button>
           <template v-if="plan.status === 'ISSUED' && me?.can.purchasePlanConvert">

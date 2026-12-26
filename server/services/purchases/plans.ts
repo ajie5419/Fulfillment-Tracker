@@ -96,7 +96,11 @@ export async function changePurchasePlanStatus(id: string, action: 'issue' | 'wi
       if (!items.length) throw new FlowError('请先添加计划明细')
       if (items.some(i => !i.needDate || Number(i.quantity) <= 0)) throw new FlowError('请补齐每行需求日和大于 0 的数量再下发')
       // BOM 自动草稿可以暂不挂节点，下发时执行采购行的新建口径。
-      await resolvePlanNode(tx, plan.workOrderNumber, plan.planNodeId, { creating: true })
+      const link = await resolvePlanNode(tx, plan.workOrderNumber, plan.planNodeId, { creating: true })
+      // A published procurement milestone controls unbatched demand at issue time.
+      if (link.node && (await tx.workOrderPlan.findUnique({ where: { workOrderNumber: plan.workOrderNumber } }))?.status === 'PUBLISHED') {
+        await tx.purchasePlanItem.updateMany({ where: { planId: id, planBatch: null, convertedLineId: null }, data: { needDate: new Date(link.node.planDay) } })
+      }
       let notified = 0
       if (items.some(i => i.convertedLineId === null)) {
         const heads = await tx.notifyRole.findMany({ where: { role: 'DEPT_HEAD', department: 'PURCHASE' }, select: { userId: true } })

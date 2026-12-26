@@ -29,7 +29,7 @@ export async function executePurchase(input: z.output<typeof executionBody>, act
         : input.action === 'READY' ? { readyAt: r.readyAt ?? now }
         : input.action === 'NOTICE' ? { notifiedAt: r.notifiedAt ?? now }
         : input.action === 'SEND' ? { dispatchedAt: input.date, tracking: input.tracking, stage: 'SHIPPED' as const }
-        : input.action === 'EXPECT' ? { promisedDate: input.date } : {}
+        : input.action === 'EXPECT' ? { forecastDate: input.date } : {}
       await tx.purchaseLine.update({ where: { id: r.id }, data: { ...data, checkedAt: now, checkedBy: actorId } })
       await recordAudit(tx, { action: 'purchase.execution', actorId, entityId: r.id, entityType: 'PurchaseLine', metadata: { operation: input.action } })
     }

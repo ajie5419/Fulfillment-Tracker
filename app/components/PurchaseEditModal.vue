@@ -231,7 +231,7 @@ async function submit() {
             <div v-if="form.supplier.trim()" class="ft-modal-hint">{{ matchedSupplier ? '已关联 QMS 供应商（进货检验自动到货时核对）' : '手填供应商' }}</div>
           </a-form-item>
           <a-form-item label="采购负责人">
-            <a-select v-model:value="form.buyerId" allow-clear show-search option-filter-prop="label" placeholder="不选 = 采购部负责人" :options="buyerOptions" />
+            <a-select v-model:value="form.buyerId" :disabled="line?.qmsManaged && !me?.can.purchasePlanConvert" :allow-clear="!line?.qmsManaged" show-search option-filter-prop="label" placeholder="不选 = 采购部负责人" :options="buyerOptions" />
           </a-form-item>
         </div>
       </div>

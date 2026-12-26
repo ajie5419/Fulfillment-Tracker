@@ -918,6 +918,7 @@ model ProcurementContract {
 }
 
 model PurchaseLine {
+  forecastDate DateTime?
   qualifiedQty Int @default(0)
   reportedAt DateTime?
   pickupPriority Int?
@@ -1010,6 +1011,9 @@ enum PaymentKind {
 /// 付款申请：不做审批。财务（notify_role FINANCE）或管理员改状态（待付 / 已付 / 暂缓）。
 /// 关联的采购行必须是同一工单（可见范围按工单判断）。
 model PaymentReceipt {
+  publishedAt DateTime?
+  publishedBy String? @db.VarChar(64)
+  @@index([paidDate])
   id String @id @default(cuid())
   requestId String
   request PaymentRequest @relation(fields:[requestId], references:[id], onDelete:Restrict)

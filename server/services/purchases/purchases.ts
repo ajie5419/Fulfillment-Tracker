@@ -256,12 +256,14 @@ export async function updateLine(id: string, input: PatchLineInput, actorId?: st
     if (input.materialName !== undefined) data.materialName = input.materialName.trim()
     if (input.spec !== undefined) data.spec = input.spec?.trim() || null
     if (input.quantity !== undefined) {
-      if (old.reportedAt && input.quantity !== Number(old.quantity)) throw new FlowError('已报检的物料不可修改需求数量')
+      if (input.quantity !== Number(old.quantity) && (old.reportedAt || old.planBatch || await tx.purchasePlanItem.count({ where: { convertedLineId: id } }))) throw new FlowError('由采购计划下发或已报检的物料不可修改需求数量')
       data.quantity = input.quantity
     }
     if (input.unit !== undefined) data.unit = input.unit?.trim() || null
     if (input.supplierId !== undefined || input.supplierName !== undefined) {
-      Object.assign(data, await resolveSupplier(tx, input.supplierId ?? null, input.supplierName ?? null))
+      const supplier = await resolveSupplier(tx, input.supplierId ?? null, input.supplierName ?? null)
+      if (old.contractNo && supplier.supplierName !== old.supplierName) throw new FlowError('已关联合同，供应商须与合同一致')
+      Object.assign(data, supplier)
     }
     if (input.needDate !== undefined) data.needDate = input.needDate
     if (input.promisedDate !== undefined) data.promisedDate = input.promisedDate
@@ -451,6 +453,8 @@ export interface LineFilter {
 export type AmountVisible = (workOrderNumber: string) => boolean
 
 type LineWithPayments = PurchaseLine & {
+  purchasePlanItem?: { id: string } | null
+  contract?: { signed: Date; total: Prisma.Decimal; terms: string } | null
   payments: { payment: { id: string; kind?: string; status: 'PENDING' | 'PAID' | 'ON_HOLD'; blocksDelivery: boolean; amount: Prisma.Decimal } }[]
 }
 
@@ -469,13 +473,15 @@ async function describeLines(rows: LineWithPayments[], now: Date, amountVisible:
     ? await prisma.alert.findMany({ where: { activeKey: { in: rows.map((r) => w6Key(r.id)) } }, select: { activeKey: true, level: true } })
     : []
   const levelOf = new Map(alerts.flatMap((a) => (a.activeKey ? [[a.activeKey, a.level] as const] : [])))
-  return rows.map(({ payments, ...r }) => {
+  return rows.map(({ payments, contract, purchasePlanItem, ...r }) => {
     const p = lineProgress(r, now)
     const unpaid = payments.map((x) => x.payment).filter((x) => x.status !== 'PAID')
     const part = r.partId ? partOf.get(r.partId) : undefined
     return {
       ...r,
       awaitingDispatch: awaitingDispatch({ ...r, payments }),
+      qmsManaged: !!(purchasePlanItem || r.planBatch || r.qualifiedQty),
+      contract: contract && amountVisible(r.workOrderNumber) ? { ...contract, total: Number(contract.total) } : null,
       unitPrice: amountVisible(r.workOrderNumber) ? num(r.unitPrice) : null,
       quantity: num(r.quantity),
       stageText: PURCHASE_STAGE_TEXT[r.stage],
@@ -507,7 +513,7 @@ async function describeLines(rows: LineWithPayments[], now: Date, amountVisible:
   })
 }
 
-const PAYMENTS_INCLUDE = { payments: { select: { payment: { select: { id: true, kind: true, status: true, blocksDelivery: true, amount: true } } } } } as const
+const PAYMENTS_INCLUDE = { purchasePlanItem: { select: { id: true } }, contract: { select: { signed: true, total: true, terms: true } }, payments: { select: { payment: { select: { id: true, kind: true, status: true, blocksDelivery: true, amount: true } } } } } as const
 
 /** 延误（与 lineProgress 的 late 一致；日期都存为当天 UTC 零点，可以直接比较） */
 function lateWhere(today: Date): Prisma.PurchaseLineWhereInput {

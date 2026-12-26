@@ -187,6 +187,7 @@ function hasMoreActions(r: PaymentRow) {
         />
         <a-segmented v-model:value="layout" :options="LAYOUT_OPTIONS" />
         <UiRefreshButton @click="refreshAll()" />
+        <DailyPayments v-if="me?.can.seeAmount" />
         <a-button v-if="canDoAny(me, 'payment')" type="primary" class="ft-btn-ink" @click="creating = true">申请付款</a-button>
       </div>
     </div>
@@ -221,7 +222,7 @@ function hasMoreActions(r: PaymentRow) {
               <template v-if="record.lines.length">
                 <template v-for="(l, idx) in record.lines" :key="l.id">
                   <span v-if="idx" class="muted">、</span>
-                  <NuxtLink :to="`/purchases?id=${encodeURIComponent(l.id)}`" class="pay-mat-link">{{ l.materialName }}</NuxtLink>
+                  <NuxtLink :to="`/purchases?id=${encodeURIComponent(l.id)}`" class="pay-mat-link">{{ l.planBatch ? '第' + l.planBatch + '批 · ' : '' }}{{ l.materialName }}</NuxtLink>
                 </template>
               </template>
               <span v-else class="muted">未关联物料</span>

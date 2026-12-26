@@ -37,10 +37,11 @@ export async function workOrderOfLines(ids: string[]): Promise<string> {
   const uniq = [...new Set(ids)]
   if (!uniq.length) throw new FlowError('请选择采购行')
   if (uniq.length > MAX_PAYMENT_LINES) throw new FlowError(`一张付款申请最多关联 ${MAX_PAYMENT_LINES} 项`)
-  const lines = await prisma.purchaseLine.findMany({ where: { id: { in: uniq } }, select: { workOrderNumber: true, status: true } })
+  const lines = await prisma.purchaseLine.findMany({ where: { id: { in: uniq } }, select: { workOrderNumber: true, status: true, planBatch: true } })
   if (lines.length !== uniq.length) throw new FlowError('有采购行不存在，请刷新')
   const wos = new Set(lines.map((l) => l.workOrderNumber))
   if (wos.size > 1) throw new FlowError('一张付款申请只能关联同一个工单的采购行')
+  if (new Set(lines.map(l => l.planBatch)).size > 1) throw new FlowError('请按设备批次分别申请付款')
   if (lines.some((l) => l.status === 'CANCELLED')) throw new FlowError('已取消的采购行不能申请付款')
   const [firstWo] = wos
   if (!firstWo) throw new FlowError('请选择采购行')

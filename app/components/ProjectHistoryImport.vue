@@ -63,7 +63,7 @@ async function importAll() {
 <template>
   <UiSectionCard
     title="历史 Excel 台账导入"
-    sub="支持导入项目部原 .xls / .xlsx 表格（履约台账、排产计划、车辆工序、验收计划）作为只读历史佐证，不覆盖线上计划与实绩。"
+    sub="支持导入项目部原 .xls / .xlsx 表格（履约台账、排产计划、车辆工序、验收计划、采购执行历史）作为只读历史佐证，不覆盖线上计划与实绩。"
   >
     <form class="import-bar" @submit.prevent>
       <label>
