@@ -1,5 +1,5 @@
 import { BUSINESS_DEPT_NAME, type BusinessDeptCode } from './business-depts'
-import { dayDiff } from './dates'
+import { addDays, dayDiff, nextFactoryWorkDay } from './dates'
 
 export const ARCHIVE_START_SOURCE_TEXT = {
   PLAN_PUBLISHED: '计划发布',
@@ -83,6 +83,7 @@ export interface ArchiveNodeInput {
   name: string
   dept: string
   summary: boolean
+  start?: string | null
   baseline: string | null
   planned: string
   expected: string | null
@@ -139,25 +140,55 @@ export function nodeDelayDays(node: ArchiveNodeInput): number {
 }
 
 /**
+ * 计算单个前置节点通过 FS 依赖边实际传导到本节点的延误天数（扣减计划开始与前置计划完成之间的连接余量）：
+ *   - 前置未延误时传导 0 天；
+ *   - 本节点有计划开始日 start 时，按前置完成次日起算最早完工日并计入本节点计划工期，
+ *     与本节点基准/计划完成日比对得出真实传导天数（不超过前置自身延误天数）；
+ *   - 缺少计划开始日的旧数据保守按前置延误天数上限折算。
+ */
+export function propagatedDelayFromPred(
+  pred: ArchiveNodeInput,
+  node: ArchiveNodeInput,
+  offDays: ReadonlySet<string> = new Set(),
+): number {
+  const predLate = nodeDelayDays(pred)
+  if (predLate <= 0) return 0
+  if (!node.start) return predLate
+  const predFinish = pred.actual ?? pred.expected
+  if (!predFinish) return predLate
+  const duration = Math.max(0, dayDiff(node.start, node.planned))
+  const earliestStart = nextFactoryWorkDay(predFinish, offDays)
+  const earliestFinish = addDays(earliestStart, duration)
+  const nodeRef = node.baseline ?? node.planned
+  const pushedLate = Math.max(0, dayDiff(nodeRef, earliestFinish))
+  return Math.min(predLate, pushedLate)
+}
+
+/**
  * 判定单个节点是否属于「源头延期」：
  *   - 未完成节点沿用预测引擎的 source 判定；
- *   - 已完成节点若其延误天数不超过任一前置节点已发生的延误天数，则归为下游顺延（不计入本部门源头责任）；
- *     若无延误前置或自身又额外多延误，则归为源头延期。
+ *   - 已完成节点按每条前置边扣除连接余量后的最大实际传导延误天数比对：
+ *     若本节点延误天数未超过任一前置实际传导的延误，则归为下游顺延（不计入本部门源头责任）；
+ *     否则归为本节点源头延期。
  */
-export function isSourceDelayedNode(node: ArchiveNodeInput, byId: ReadonlyMap<string, ArchiveNodeInput>): boolean {
+export function isSourceDelayedNode(
+  node: ArchiveNodeInput,
+  byId: ReadonlyMap<string, ArchiveNodeInput>,
+  offDays: ReadonlySet<string> = new Set(),
+): boolean {
   const late = nodeDelayDays(node)
   if (late <= 0) return false
   if (!node.actual) return node.source
   const preds = node.preds ?? []
   if (!preds.length) return true
-  let maxPredLate = 0
+  let maxPropagated = 0
   for (const predId of preds) {
     const pred = byId.get(predId)
     if (!pred) continue
-    const predLate = nodeDelayDays(pred)
-    if (predLate > maxPredLate) maxPredLate = predLate
+    const propagated = propagatedDelayFromPred(pred, node, offDays)
+    if (propagated > maxPropagated) maxPropagated = propagated
   }
-  return late > maxPredLate
+  return late > maxPropagated
 }
 
 export function summarizeFulfillment(input: {

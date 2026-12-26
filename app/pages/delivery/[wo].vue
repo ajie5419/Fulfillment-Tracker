@@ -403,5 +403,10 @@ const reasonOptions = [
 .risk { color: var(--ft-risk-text); }
 .empty-tip { font-size: 13px; color: var(--ft-text-3); padding: 4px 0; }
 @media (max-width: 960px) { .milestone-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media print { .no-print { display: none !important; } }
+@media print {
+  .no-print { display: none !important; }
+  .dossier-hero { box-shadow: none; break-inside: avoid; }
+  .kpi-cell, .ms-step, .dept-row, .detail-item, .check-item, .file-item { break-inside: avoid; }
+  .folder-grid { grid-template-columns: 1fr; }
+}
 </style>

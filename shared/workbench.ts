@@ -9,7 +9,13 @@ import { PURCHASE_PLAN_ISSUED, SIGN_RELEASE } from './todo-actions'
 
 /** Only rewrite destinations that have a mobile equivalent. */
 export function handoffLink(link: string, mobile = false) {
-  return mobile && /^\/(delivery|kitting)\?/.test(link) ? '/m' + link : link
+  if (!mobile) return link
+  if (/^\/(delivery|kitting)\?/.test(link)) return '/m' + link
+  const deliveryWo = /^\/delivery\/([^/?#]+)/.exec(link)
+  if (deliveryWo) return `/m/delivery?wo=${deliveryWo[1]}`
+  const scheduleWo = /^\/plan\?(?:[^#]*&)?scheduleWo=([^&#]+)/.exec(link)
+  if (scheduleWo) return `/m/delivery?wo=${scheduleWo[1]}`
+  return link
 }
 
 /** 仅移除标题开头的结构化前缀，保留正文中的工单引用。 */

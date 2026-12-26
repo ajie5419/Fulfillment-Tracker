@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildArchiveChecklist, summarizeFulfillment } from '../../shared/project-archive'
+import { buildArchiveChecklist, isSourceDelayedNode, propagatedDelayFromPred, summarizeFulfillment, type ArchiveNodeInput } from '../../shared/project-archive'
 
 describe('summarizeFulfillment', () => {
   it('computes delivery-based variance, source delay rate and blames only source-delayed departments', () => {
@@ -107,5 +107,31 @@ describe('summarizeFulfillment', () => {
       releaseCount: 1,
     })
     expect(complete.readyCount).toBe(6)
+  })
+
+  it('accounts for dependency slack before excusing a completed successor delay', () => {
+    // Predecessor due Jan 1, finished Jan 6 (+5d), but successor planned Jan 10-12 finishes Jan 15 (+3d).
+    // Predecessor finishes before successor planned start (Jan 10), so 0 days propagated -> successor IS source delay.
+    const pred: ArchiveNodeInput = {
+      id: 'p1', name: '前置', dept: 'PURCHASE', summary: false,
+      start: '2025-12-28', baseline: '2026-01-01', planned: '2026-01-01',
+      expected: '2026-01-06', actual: '2026-01-06', delayDays: 5, source: false, preds: [],
+    }
+    const independentLate: ArchiveNodeInput = {
+      id: 's1', name: '下游独立延误', dept: 'PRODUCTION', summary: false,
+      start: '2026-01-10', baseline: '2026-01-12', planned: '2026-01-12',
+      expected: '2026-01-15', actual: '2026-01-15', delayDays: 3, source: false, preds: ['p1'],
+    }
+    expect(propagatedDelayFromPred(pred, independentLate)).toBe(0)
+    expect(isSourceDelayedNode(independentLate, new Map([[pred.id, pred], [independentLate.id, independentLate]]))).toBe(true)
+
+    // Predecessor finishes Jan 11 (+10d), eating through 8d of slack and pushing successor Jan 10-12 by 2d to Jan 14.
+    const heavyPred: ArchiveNodeInput = { ...pred, actual: '2026-01-11', expected: '2026-01-11', delayDays: 10 }
+    const carriedOnly: ArchiveNodeInput = { ...independentLate, id: 's2', actual: '2026-01-14', expected: '2026-01-14', delayDays: 2 }
+    const addedOwnDelay: ArchiveNodeInput = { ...independentLate, id: 's3', actual: '2026-01-15', expected: '2026-01-15', delayDays: 3 }
+    const map = new Map([[heavyPred.id, heavyPred], [carriedOnly.id, carriedOnly], [addedOwnDelay.id, addedOwnDelay]])
+    expect(propagatedDelayFromPred(heavyPred, carriedOnly)).toBe(2)
+    expect(isSourceDelayedNode(carriedOnly, map)).toBe(false)
+    expect(isSourceDelayedNode(addedOwnDelay, map)).toBe(true)
   })
 })

@@ -134,6 +134,8 @@ const mobileOf = (link: string | null) => {
   if (!link) return null
   if (link.startsWith(followLink(''))) return '/m' + link
   if (link.startsWith('/projects')) return '/m' + link
+  const deliveryWo = /^\/delivery\/([^/?#]+)/.exec(link)
+  if (deliveryWo) return `/m/delivery?wo=${deliveryWo[1]}`
   if (link.startsWith('/delivery')) return '/m' + link
   if (link.startsWith('/issues')) return '/m' + link
   if (link.startsWith('/kitting')) return '/m/kitting'

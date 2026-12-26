@@ -218,6 +218,7 @@ export async function getProjectArchive(workOrderNumber: string, ctx?: RoleConte
       name: n.name,
       dept: n.dept,
       summary: parentIds.has(n.id),
+      start: n.startDate ? dateFieldDay(n.startDate) : null,
       baseline: n.baselineDate ? dateFieldDay(n.baselineDate) : null,
       planned: dateFieldDay(n.planDate),
       expected: published ? (fact?.expectedDay ?? null) : null,
