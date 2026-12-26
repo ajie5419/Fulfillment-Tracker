@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import dayjs from 'dayjs'
 import { batchLabel, isMilestone, MILESTONE_DEPT, milestoneOptions } from '#shared/batch-plan'
 import { BUSINESS_DEPT_OPTIONS } from '#shared/business-depts'
+import { factoryDay } from '#shared/mobile-todo'
 import type { PlanNodeRow } from '#shared/plan-view'
 import type { PlanNodeForm } from '../composables/usePlanNodeForm'
 
 /** 新增 / 编辑总计划节点的弹窗（PlanEditor 拆分）：表单状态由 usePlanNodeForm 持有，这里直接绑定同一个 reactive 表单；保存由父级提交。 */
-defineProps<{
+const props = defineProps<{
   batches: number[]
   editing: PlanNodeRow | null
   form: PlanNodeForm
@@ -23,6 +25,16 @@ const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ ok: [] }>()
 
 const DEPTS = BUSINESS_DEPT_OPTIONS
+function onHistoricalToggle(e: { target?: { checked?: boolean } }) {
+  const checked = Boolean(e?.target?.checked)
+  props.form.historicalDone = checked
+  if (checked && !props.form.historicalDoneDate) {
+    const today = factoryDay(new Date())
+    const planDay = props.form.planDate?.format('YYYY-MM-DD')
+    props.form.historicalDoneDate = dayjs(planDay && planDay <= today ? planDay : today)
+  }
+  if (!checked) props.form.historicalDoneDate = undefined
+}
 </script>
 
 <template>
@@ -56,7 +68,7 @@ const DEPTS = BUSINESS_DEPT_OPTIONS
           <a-select v-model:value="form.planBatch" allow-clear placeholder="共用" :options="batches.map(value => ({ value, label: batchLabel(value) }))" />
         </a-form-item>
         <a-form-item v-if="form.planBatch" label="联动业务">
-          <a-select v-model:value="form.milestone" allow-clear placeholder="普通节点" :options="milestoneOptions" @change="(value) => { if (isMilestone(value)) { form.dept = MILESTONE_DEPT[value]; form.completeOnPublish = false } }" />
+          <a-select v-model:value="form.milestone" allow-clear placeholder="普通节点" :options="milestoneOptions" @change="(value) => { if (isMilestone(value)) { form.dept = MILESTONE_DEPT[value]; form.completeOnPublish = false; form.historicalDone = false; form.historicalDoneDate = undefined } }" />
         </a-form-item>
       </div>
       <p v-if="form.planBatch" class="muted">默认仅跟随同批次一级节点。依赖共用图纸等任务时，请指定前置节点。联动节点根据业务实绩完成。</p>
@@ -90,10 +102,20 @@ const DEPTS = BUSINESS_DEPT_OPTIONS
         <span class="ft-title">
           <a-checkbox v-model:checked="form.requiresProcess">需要工艺处理</a-checkbox>
           <UiHelpTip label="工艺处理说明">开启后，本节点下的设计任务进入工艺工作台，关联工件开工前需要料单下发。关闭后保留原有任务和文档记录。重新开启时，原已下发的料单和工艺需复核后再下发。子节点各自设置。</UiHelpTip>
-          <a-checkbox v-if="!isSummary && !form.milestone" v-model:checked="form.completeOnPublish" style="margin-left: 16px">发布时自动完成</a-checkbox>
+          <a-checkbox v-if="!isSummary && !form.milestone" v-model:checked="form.completeOnPublish" style="margin-left: 16px" @change="() => { if (form.completeOnPublish) { form.historicalDone = false; form.historicalDoneDate = undefined } }">发布时自动完成</a-checkbox>
           <UiHelpTip v-if="!isSummary && !form.milestone" label="发布自动完成说明">开启后，总计划发布（审批生效）的那一刻自动确认并完成该节点，无需部门手动接收或标完成（如“开工通知”）。</UiHelpTip>
         </span>
         <div v-if="editing && form.requiresProcess !== editing.requiresProcess" class="muted field-hint">{{ form.requiresProcess ? '重新开启后，原已下发的料单和工艺将转为修改中，复核下发后才能开工。' : '保存后将同步调整工艺列表和关联工件的开工待办，保留历史记录。' }}</div>
+      </a-form-item>
+
+      <a-form-item v-if="!published && !isSummary && !form.milestone && !form.completeOnPublish">
+        <div class="historical-row">
+          <span class="ft-title">
+            <a-checkbox :checked="form.historicalDone" @change="onHistoricalToggle">上线前已完成（历史节点）</a-checkbox>
+            <UiHelpTip label="历史节点说明">适用于执行到一半的老工单：勾上并填实际完成日，发布总计划时直接落为已完成，不再向责任部门发送“待接收”待办。</UiHelpTip>
+          </span>
+          <a-date-picker v-if="form.historicalDone" v-model:value="form.historicalDoneDate" size="small" placeholder="历史完成日期" style="width: 150px" />
+        </div>
       </a-form-item>
     </div>
 
@@ -158,4 +180,5 @@ const DEPTS = BUSINESS_DEPT_OPTIONS
 .field-hint { margin-top: 4px; line-height: 1.4; }
 .form-tip { margin: -8px 0 12px; }
 .summary-date-box { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; background: var(--ft-fill); border: 1px solid var(--ft-border); border-radius: 8px; }
+.historical-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 </style>

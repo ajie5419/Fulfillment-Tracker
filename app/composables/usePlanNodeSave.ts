@@ -24,13 +24,20 @@ export function usePlanNodeSave(options: {
     if (!form.name.trim()) return message.warning('请填写节点名称')
     if (!form.planDate) return message.warning('请选择计划日期')
     if (startLate.value) return message.warning('计划开始日不能晚于计划完成日')
+    if (!published.value && form.historicalDone && !form.historicalDoneDate) return message.warning('请选择历史完成日期')
     if (isPlanAdjustmentReasonMissing(needReason.value, form.reason)) return message.warning('总计划已发布，请写调整原因')
+    const wasHistoricalDone = Boolean(editing.value?.done && editing.value?.doneBy === 'MANUAL' && !editing.value?.completeOnPublish)
+    const completeOnPublish = form.planBatch && form.milestone ? false : form.completeOnPublish
+    const allowHistorical = !published.value && !completeOnPublish && !(form.planBatch && form.milestone)
     const body = {
       name: form.name,
       ...(form.planBatch || editing.value?.planBatch ? { planBatch: form.planBatch ?? null, milestone: form.planBatch ? form.milestone ?? null : null } : {}),
       dept: form.dept,
       requiresProcess: form.requiresProcess,
-      completeOnPublish: form.planBatch && form.milestone ? false : form.completeOnPublish,
+      completeOnPublish,
+      ...(allowHistorical && (form.historicalDone || wasHistoricalDone)
+        ? { historicalDoneDate: form.historicalDone && form.historicalDoneDate ? form.historicalDoneDate.format('YYYY-MM-DD') : null }
+        : {}),
       phase: form.phase || null,
       startDate: form.startDate ? form.startDate.format('YYYY-MM-DD') : null,
       planDate: form.planDate.format('YYYY-MM-DD'),

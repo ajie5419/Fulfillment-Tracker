@@ -28,6 +28,8 @@ const nodeFields = {
   dept: businessDept,
   requiresProcess: z.boolean().optional(),
   completeOnPublish: z.boolean().optional(),
+  /** 仅草稿阶段：上线前已完成的历史节点完成日期（null = 清除） */
+  historicalDoneDate: day.nullish(),
   planDate: day,
   /** 阶段（分组显示） */
   phase,

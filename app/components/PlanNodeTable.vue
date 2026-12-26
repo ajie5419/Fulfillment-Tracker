@@ -20,7 +20,7 @@ const props = defineProps<{
   focusNode: string | null
 }>()
 const expanded = defineModel<string[]>('expanded', { required: true })
-const emit = defineEmits<{ toggleCollapse: [id: string]; edit: [node: PlanNodeRow]; addChild: [node: PlanNodeRow]; remove: [node: PlanNodeRow]; changed: [] }>()
+const emit = defineEmits<{ toggleCollapse: [id: string]; edit: [node: PlanNodeRow]; addChild: [node: PlanNodeRow]; remove: [node: PlanNodeRow]; toggleHistorical: [node: PlanNodeRow]; changed: [] }>()
 
 
 const isCollapsed = (id: string) => props.collapsed.includes(id)
@@ -120,6 +120,11 @@ const alertLevelOf = (n: PlanNodeRow): 'late' | 'risk' | null => {
       </template>
       <template v-else-if="column.key === 'ops'">
         <div v-if="data.canEdit" class="row-ops">
+          <a-button
+            v-if="!published && !record.childCount && !record.milestone && !record.completeOnPublish"
+            size="small"
+            @click="emit('toggleHistorical', record as PlanNodeRow)"
+          >{{ record.done && record.doneBy === 'MANUAL' ? '取消完成' : '标历史完成' }}</a-button>
           <a-button size="small" @click="emit('edit', record as PlanNodeRow)">调整</a-button>
           <a-button v-if="!record.parentId" size="small" @click="emit('addChild', record as PlanNodeRow)">加子节点</a-button>
           <a-button size="small" class="op-del" @click="emit('remove', record as PlanNodeRow)">删除</a-button>

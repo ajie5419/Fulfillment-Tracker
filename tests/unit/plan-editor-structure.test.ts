@@ -280,7 +280,7 @@ describe('PlanEditor 节点编辑表单与保存', () => {
     v.state.openEdit(null)
     expect(v.state.editOpen).toBe(true)
     expect(v.state.editing).toBeNull()
-    expect({ ...v.state.form }).toEqual({ name: '', dept: 'PROJECT', requiresProcess: true, completeOnPublish: false, phase: '', startDate: undefined, planDate: undefined, seq: undefined, parentId: undefined, depMode: 'default', preds: [], note: '', reason: '' })
+    expect({ ...v.state.form }).toEqual({ name: '', dept: 'PROJECT', requiresProcess: true, completeOnPublish: false, historicalDone: false, historicalDoneDate: undefined, phase: '', startDate: undefined, planDate: undefined, seq: undefined, parentId: undefined, depMode: 'default', preds: [], note: '', reason: '' })
     expect(v.state.predOptions.map((o: any) => o.value)).toEqual(['n1', 'n2', 'n3', 'n4', 'n5', 'n6'])
     expect(v.state.parentOptions).toEqual([1, 2, 5, 6].map((i) => ({ value: NODES[i - 1]!.id, label: `${NODES[i - 1]!.code} ${NODES[i - 1]!.name}` })).filter((o) => o.value !== 'n3'))
     expect(v.state.phaseOptions).toEqual([{ value: '设计' }, { value: '采购' }])
@@ -373,6 +373,15 @@ describe('PlanEditor 节点编辑表单与保存', () => {
     v.state.form.requiresProcess = true
     await v.state.saveNode()
     expect(planCalls().at(-1)?.body).toMatchObject({ requiresProcess: true })
+    v.unmount()
+  })
+
+  it('草稿一键标记/取消历史完成：提交 historicalDoneDate', async () => {
+    const v = await open()
+    await v.state.toggleHistorical({ ...NODES[0], planDate: '2026-11-05', done: false, doneBy: null })
+    expect(planCalls().at(-1)).toEqual({ url: '/api/plan/nodes/n1', method: 'PATCH', query: undefined, body: { historicalDoneDate: '2026-11-05' } })
+    await v.state.toggleHistorical({ ...NODES[0], done: true, doneBy: 'MANUAL' })
+    expect(planCalls().at(-1)).toEqual({ url: '/api/plan/nodes/n1', method: 'PATCH', query: undefined, body: { historicalDoneDate: null } })
     v.unmount()
   })
 })

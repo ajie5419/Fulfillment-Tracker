@@ -208,5 +208,5 @@ export async function listBoardDirectory(scope: string[] | undefined, ctx: RoleC
     total++
   }
 
-  return { rows, page, pageSize, total, available, totals, riskCount, focus, charts: buildBoardCharts(chartInputs) }
+  return { rows, page, pageSize, total, available, totals, riskCount, focus, canArchiveVerify: canCompilePlan(ctx), charts: buildBoardCharts(chartInputs) }
 }

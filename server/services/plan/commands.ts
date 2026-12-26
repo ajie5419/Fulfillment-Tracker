@@ -52,6 +52,21 @@ export async function deptHeads(db: Db, dept: BusinessDept): Promise<string[]> {
   return [...new Set(roles.map((r) => r.userId))]
 }
 
+/** 校验草稿阶段设置的历史完成日期 */
+function assertHistoricalDone(
+  date: Date,
+  published: boolean,
+  hasKids: boolean,
+  milestone: string | null | undefined,
+  completeOnPublish: boolean,
+) {
+  if (published) throw new FlowError('仅草稿总计划可设置历史完成日期')
+  if (hasKids) throw new FlowError('汇总节点随子节点自动完成，无需设历史完成日期')
+  if (milestone) throw new FlowError('联动节点根据业务实绩自动完成，无需设历史完成日期')
+  if (completeOnPublish) throw new FlowError('发布时自动完成的节点无需设历史完成日期')
+  if (day(date) > shanghaiDay(new Date())) throw new FlowError('完成日期不能晚于今天')
+}
+
 /** 发布时自动确认并完成节点（如开工通知），避免再发部门确认待办或等待手动标完成 */
 async function autoCompletePublishedNode(
   tx: Tx,
@@ -318,8 +333,11 @@ export async function createNode(workOrderNumber: string, input: NodeInput, acto
     const link = { workOrderNumber, planBatch: input.planBatch ?? null, milestone: input.milestone ?? null, dept: input.dept }
     const completeOnPublish = input.completeOnPublish ?? false
     if (completeOnPublish && link.milestone) throw new FlowError('联动节点不能同时设为发布时自动完成')
+    if (input.historicalDoneDate !== undefined && published) throw new FlowError('仅草稿总计划可设置历史完成日期')
+    if (input.historicalDoneDate) assertHistoricalDone(input.historicalDoneDate, published, false, link.milestone, completeOnPublish)
     if (parent?.planBatch && parent.planBatch !== link.planBatch) throw new FlowError('子节点批次须与上级一致')
     await checkBatchLink(tx, link)
+    const doneNow = input.historicalDoneDate ? new Date() : null
     const node = await tx.planNode.create({
       data: {
         ...link,
@@ -327,6 +345,7 @@ export async function createNode(workOrderNumber: string, input: NodeInput, acto
         name: input.name.trim(),
         requiresProcess: input.requiresProcess ?? true,
         completeOnPublish,
+        ...(input.historicalDoneDate ? { actualDate: input.historicalDoneDate, manualDoneBy: actorId, manualDoneAt: doneNow } : {}),
         parentId: parent?.id ?? null,
         // 子节点的阶段跟上级
         phase: parent ? parent.phase : input.phase?.trim() || null,
@@ -377,6 +396,8 @@ export async function updateNode(id: string, input: Partial<NodeInput> & { linke
     const completeOnPublish = input.completeOnPublish ?? old.completeOnPublish
     if (completeOnPublish && milestone) throw new FlowError('联动节点不能同时设为发布时自动完成')
     if (hasKids && completeOnPublish) throw new FlowError('汇总节点不能设为发布时自动完成')
+    if (input.historicalDoneDate !== undefined && published) throw new FlowError('仅草稿总计划可设置历史完成日期')
+    if (input.historicalDoneDate) assertHistoricalDone(input.historicalDoneDate, published, hasKids, milestone, completeOnPublish)
     if (hasKids && bindingChanged) throw new FlowError('汇总节点请在末级节点设置批次关联')
     summaryDateCheck(hasKids, dateChanged || startChanged, old.name)
     if (planAdjustmentNeedsReason(published, day(old.planDate), input.planDate ? day(input.planDate) : undefined, old.startDate ? day(old.startDate) : null, input.startDate === undefined ? undefined : input.startDate ? day(input.startDate) : null)) needReason(published, input.reason, '改计划日期')
@@ -386,6 +407,17 @@ export async function updateNode(id: string, input: Partial<NodeInput> & { linke
     if (input.dept !== undefined) data.dept = input.dept
     if (input.requiresProcess !== undefined) data.requiresProcess = input.requiresProcess
     if (input.completeOnPublish !== undefined) data.completeOnPublish = input.completeOnPublish
+    if (input.historicalDoneDate !== undefined) {
+      if (input.historicalDoneDate) {
+        data.actualDate = input.historicalDoneDate
+        data.manualDoneBy = actorId
+        data.manualDoneAt = new Date()
+      } else {
+        data.actualDate = null
+        data.manualDoneBy = null
+        data.manualDoneAt = null
+      }
+    }
     if (input.planDate !== undefined) data.planDate = input.planDate
     if (input.seq != null) data.seq = input.seq
     if (input.note !== undefined) data.note = input.note?.trim() || null
@@ -520,7 +552,7 @@ export async function publishPlan(workOrderNumber: string, actorId: string, oute
         await tx.planNode.update({ where: { id: n.id }, data: { baselineDate: n.planDate } })
         continue
       }
-      if (n.completeOnPublish) {
+      if (n.completeOnPublish || (n.manualDoneAt && n.actualDate)) {
         await autoCompletePublishedNode(tx, n, actorId, now, { baselineDate: n.planDate })
         continue
       }
