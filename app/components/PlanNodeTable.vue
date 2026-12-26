@@ -94,6 +94,7 @@ const alertLevelOf = (n: PlanNodeRow): 'late' | 'risk' | null => {
           <span class="node-main">
             <span :class="{ 'summary-name': record.childCount }">{{ record.name }}</span>
             <span v-if="record.planBatch" class="ft-muted"> · {{ batchLabel(record.planBatch) }}{{ isMilestone(record.milestone) ? ' · ' + MILESTONES[record.milestone as keyof typeof MILESTONES] : '' }}</span>
+            <span v-if="record.completeOnPublish" class="ft-muted"> · 发布即完成</span>
             <UiAlertMark :level="alertLevelOf(record as PlanNodeRow)" />
             <span v-if="record.childCount" class="muted">{{ record.childCount }} 个子节点</span>
             <span v-if="record.alertLevel" class="small" :class="record.alertLevel === 'RED' ? 'late' : 'warn'">W9 {{ record.alertLevel === 'RED' ? '红' : '黄' }}</span>

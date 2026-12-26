@@ -30,6 +30,7 @@ export function usePlanNodeSave(options: {
       ...(form.planBatch || editing.value?.planBatch ? { planBatch: form.planBatch ?? null, milestone: form.planBatch ? form.milestone ?? null : null } : {}),
       dept: form.dept,
       requiresProcess: form.requiresProcess,
+      completeOnPublish: form.planBatch && form.milestone ? false : form.completeOnPublish,
       phase: form.phase || null,
       startDate: form.startDate ? form.startDate.format('YYYY-MM-DD') : null,
       planDate: form.planDate.format('YYYY-MM-DD'),

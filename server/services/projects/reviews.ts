@@ -176,6 +176,7 @@ export function reviewText(row: ProjectReview) {
     f.startDate && dateFieldDay(f.startDate),
     f.planDate && dateFieldDay(f.planDate),
     f.requiresProcess === undefined ? null : f.requiresProcess ? '需要工艺' : '免工艺',
+    f.completeOnPublish === undefined ? null : f.completeOnPublish ? '发布即完成' : '取消发布即完成',
     f.seq != null ? '顺序 ' + f.seq : null,
     f.parentId && '上级 ' + nodes.find((n) => n.id === f.parentId)?.name,
     f.preds?.map((id) => nodes.find((n) => n.id === id)?.name).join('、'),

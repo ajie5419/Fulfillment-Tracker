@@ -56,7 +56,7 @@ const DEPTS = BUSINESS_DEPT_OPTIONS
           <a-select v-model:value="form.planBatch" allow-clear placeholder="共用" :options="batches.map(value => ({ value, label: batchLabel(value) }))" />
         </a-form-item>
         <a-form-item v-if="form.planBatch" label="联动业务">
-          <a-select v-model:value="form.milestone" allow-clear placeholder="普通节点" :options="milestoneOptions" @change="(value) => { if (isMilestone(value)) form.dept = MILESTONE_DEPT[value] }" />
+          <a-select v-model:value="form.milestone" allow-clear placeholder="普通节点" :options="milestoneOptions" @change="(value) => { if (isMilestone(value)) { form.dept = MILESTONE_DEPT[value]; form.completeOnPublish = false } }" />
         </a-form-item>
       </div>
       <p v-if="form.planBatch" class="muted">默认仅跟随同批次一级节点。依赖共用图纸等任务时，请指定前置节点。联动节点根据业务实绩完成。</p>
@@ -90,6 +90,8 @@ const DEPTS = BUSINESS_DEPT_OPTIONS
         <span class="ft-title">
           <a-checkbox v-model:checked="form.requiresProcess">需要工艺处理</a-checkbox>
           <UiHelpTip label="工艺处理说明">开启后，本节点下的设计任务进入工艺工作台，关联工件开工前需要料单下发。关闭后保留原有任务和文档记录。重新开启时，原已下发的料单和工艺需复核后再下发。子节点各自设置。</UiHelpTip>
+          <a-checkbox v-if="!isSummary && !form.milestone" v-model:checked="form.completeOnPublish" style="margin-left: 16px">发布时自动完成</a-checkbox>
+          <UiHelpTip v-if="!isSummary && !form.milestone" label="发布自动完成说明">开启后，总计划发布（审批生效）的那一刻自动确认并完成该节点，无需部门手动接收或标完成（如“开工通知”）。</UiHelpTip>
         </span>
         <div v-if="editing && form.requiresProcess !== editing.requiresProcess" class="muted field-hint">{{ form.requiresProcess ? '重新开启后，原已下发的料单和工艺将转为修改中，复核下发后才能开工。' : '保存后将同步调整工艺列表和关联工件的开工待办，保留历史记录。' }}</div>
       </a-form-item>

@@ -408,6 +408,7 @@ exports[`plan service 搬移前特征 > create 命令的完整副作用顺序 1`
       "planNode.create",
       {
         "data": {
+          "completeOnPublish": false,
           "dept": "TECH",
           "milestone": null,
           "name": "新节点",
@@ -1876,6 +1877,7 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
         {
           "actualDate": null,
           "baselineDate": null,
+          "completeOnPublish": false,
           "confirmStatus": "PENDING",
           "confirmedAt": null,
           "confirmedBy": null,
@@ -1899,6 +1901,7 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
         {
           "actualDate": null,
           "baselineDate": null,
+          "completeOnPublish": false,
           "confirmStatus": "PENDING",
           "confirmedAt": null,
           "confirmedBy": null,
@@ -2069,6 +2072,7 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
         "canSplit": false,
         "childCount": 1,
         "code": "1.1",
+        "completeOnPublish": false,
         "confirmAlertLevel": "YELLOW",
         "confirmStatus": "PENDING",
         "confirmText": "待接收",
@@ -2158,6 +2162,7 @@ exports[`plan service 搬移前特征 > 五种任务、层级排序、预测与�
         "canSplit": false,
         "childCount": 0,
         "code": "1.1.1",
+        "completeOnPublish": false,
         "confirmAlertLevel": null,
         "confirmStatus": "PENDING",
         "confirmText": "待接收",
@@ -2968,9 +2973,13 @@ exports[`plan service 搬移前特征 > 已发布节点改日期：锁、校验�
       "planNode.findMany",
       {
         "select": {
+          "actualDate": true,
+          "completeOnPublish": true,
           "confirmStatus": true,
           "dept": true,
           "id": true,
+          "manualDoneAt": true,
+          "manualDoneBy": true,
           "parentId": true,
           "planDate": true,
           "startDate": true,
@@ -3413,6 +3422,7 @@ exports[`plan service 搬移前特征 > 模板生成：取消旧任务、逐节�
       "planNode.create",
       {
         "data": {
+          "completeOnPublish": false,
           "customDeps": true,
           "dept": "TECH",
           "name": "A",
@@ -3429,6 +3439,7 @@ exports[`plan service 搬移前特征 > 模板生成：取消旧任务、逐节�
       "planNode.create",
       {
         "data": {
+          "completeOnPublish": false,
           "customDeps": true,
           "dept": "TECH",
           "name": "B",
@@ -3469,9 +3480,13 @@ exports[`plan service 搬移前特征 > 模板生成：取消旧任务、逐节�
       "planNode.findMany",
       {
         "select": {
+          "actualDate": true,
+          "completeOnPublish": true,
           "confirmStatus": true,
           "dept": true,
           "id": true,
+          "manualDoneAt": true,
+          "manualDoneBy": true,
           "parentId": true,
           "planDate": true,
           "startDate": true,

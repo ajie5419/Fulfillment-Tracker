@@ -170,6 +170,7 @@ export function projectPlan({ wo, data, plan, ext, logs, unlinked, names, mine, 
         name: n.name,
         dept: n.dept,
         requiresProcess: n.requiresProcess,
+        completeOnPublish: n.completeOnPublish,
         planBatch: n.planBatch,
         milestone: isMilestone(n.milestone) ? n.milestone : null,
         deptText: BUSINESS_DEPT_NAME[n.dept],
@@ -253,7 +254,7 @@ export function projectPlan({ wo, data, plan, ext, logs, unlinked, names, mine, 
         canSplit,
         canConfirm: published && n.confirmStatus !== null && (canOperate(ctx, 'planConfirm', { dept: n.dept }) || mine.has(n.id)),
         // Cancelled records remain visible but no longer own node completion.
-        canComplete: !e.taskCount && !e.children.length && canOperate(ctx, 'planNodeDone', { workOrderNumber, dept: n.dept }),
+        canComplete: !n.completeOnPublish && !e.taskCount && !e.children.length && canOperate(ctx, 'planNodeDone', { workOrderNumber, dept: n.dept }),
       }]
     }),
     changeLogs: logs.map((l) => ({
