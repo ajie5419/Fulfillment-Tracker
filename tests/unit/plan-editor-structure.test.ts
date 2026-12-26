@@ -250,6 +250,18 @@ describe('PlanEditor 生成 / 发布', () => {
     v.unmount()
   })
 
+  it('删除草稿：二次确认后调 DELETE /api/plan 并刷新', async () => {
+    const v = await open()
+    v.state.removeDraft()
+    expect(modals).toHaveLength(1)
+    expect(modals[0]).toMatchObject({ title: '删除草稿总计划？', okType: 'danger' })
+    await modals[0]?.onOk()
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([{ url: '/api/plan', method: 'DELETE', body: { workOrderNumber: 'WO1' }, query: undefined }])
+    expect(toasts.at(-1)).toEqual(['success', '已删除草稿计划'])
+    expect(v.events).toEqual([['changed']])
+    v.unmount()
+  })
+
   it('接口失败：提示错误，仍重载并通知 changed', async () => {
     const v = await open()
     failNext = '/api/plan/generate'

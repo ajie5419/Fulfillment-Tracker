@@ -29,7 +29,7 @@ const { focusNode, expanded, view, today, selectFromGantt } = focus
 
 // ───── 按模板生成 / 发布 ─────
 const { data: templates } = await useApiFetch<PlanTemplateOption[]>('/api/plan/templates', { default: () => [] })
-const { templateId, generate, publish } = usePlanGeneration({ wo, data, templates, act })
+const { templateId, generate, publish, removeDraft } = usePlanGeneration({ wo, data, templates, act })
 
 // ───── 新增 / 编辑节点 ─────
 const { editOpen, editing, form, openEdit, predOptions, phaseOptions, parentOptions, formParent, defaultPredText, isSummary } = usePlanNodeForm(data)
@@ -55,6 +55,7 @@ const { reasonOpen, reasonText, reasonFor, askDelete, submitReason } = usePlanNo
           <a-button @click="generate">按模板生成</a-button>
         </template>
         <a-button @click="openEdit(null)">新增节点</a-button>
+        <a-button v-if="!published && (data.plan || data.nodes.length)" danger @click="removeDraft">删除草稿</a-button>
         <a-button v-if="!published" type="primary" :disabled="!data.nodes.length || data.dateConflicts.some((conflict) => conflict.blocksPublish)" @click="publish">提交审批</a-button>
       </template>
     </div>

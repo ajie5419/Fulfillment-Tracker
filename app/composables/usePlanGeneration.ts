@@ -28,5 +28,19 @@ export function usePlanGeneration(options: { wo: Ref<string>; data: Ref<PlanData
     })
   }
 
-  return { templateId, generate, publish }
+  function removeDraft() {
+    Modal.confirm({
+      title: '删除草稿总计划？',
+      content: '将清空本工单所有草稿节点，并取消尚未审批的发布申请；已关联的部门记录会变为未挂节点，工单恢复为“未建计划”状态。',
+      okText: '确认删除',
+      okType: 'danger',
+      onOk: () =>
+        act(
+          () => clientRequest('/api/plan', { method: 'DELETE', body: { workOrderNumber: wo.value } }),
+          '已删除草稿计划',
+        ),
+    })
+  }
+
+  return { templateId, generate, publish, removeDraft }
 }

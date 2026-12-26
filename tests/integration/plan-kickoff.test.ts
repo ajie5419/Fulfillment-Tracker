@@ -15,7 +15,8 @@ describe.skipIf(!DB)('plan kickoff auto-complete on publish (MySQL)', () => {
   let projectCmd: typeof import('../../server/services/projects/commands')
   const woTpl = 'TEST-KICKOFF-TPL'
   const woFlag = 'TEST-KICKOFF-FLAG'
-  const wos = [woTpl, woFlag]
+  const woDraft = 'TEST-DRAFT-DELETE'
+  const wos = [woTpl, woFlag, woDraft]
   const plannerId = 'kickoff-planner'
   const leaderId = 'kickoff-leader'
   const techHeadId = 'kickoff-tech-head'
@@ -120,7 +121,7 @@ describe.skipIf(!DB)('plan kickoff auto-complete on publish (MySQL)', () => {
     const techNode = after.nodes.find((n) => n.dept === 'TECH' && !n.childCount)
     expect(techNode).toMatchObject({ confirmStatus: 'PENDING', done: false })
     if (!techNode) throw new Error('expected downstream tech node')
-    expect(await db.todo.count({ where: { refType: 'planNode', refId: techNode.id, action: CONFIRM_PLAN_NODE, status: 'OPEN' } })).toBe(1)
+    expect(await db.todo.count({ where: { refType: 'planNode', refId: techNode.id, action: CONFIRM_PLAN_NODE, ownerId: techHeadId, status: 'OPEN' } })).toBe(1)
 
     // Auto-completed publish node cannot be undone manually.
     await expect(plan.undoCompleteNode(kickoffDraft.id)).rejects.toThrow('发布时自动完成')
@@ -161,6 +162,27 @@ describe.skipIf(!DB)('plan kickoff auto-complete on publish (MySQL)', () => {
       canComplete: true,
     })
     expect(await db.todo.count({ where: { refType: 'planNode', refId: renamedAuto.id, action: CONFIRM_PLAN_NODE } })).toBe(0)
-    expect(await db.todo.count({ where: { refType: 'planNode', refId: namedManual.id, action: CONFIRM_PLAN_NODE, status: 'OPEN' } })).toBe(1)
+    expect(await db.todo.count({ where: { refType: 'planNode', refId: namedManual.id, action: CONFIRM_PLAN_NODE, ownerId: leaderId, status: 'OPEN' } })).toBe(1)
+  })
+
+  it('deletes a draft plan along with pending publish reviews and rejects published plans', async () => {
+    await expect(plan.deleteDraftPlan(woTpl, plannerId)).rejects.toThrow('总计划已发布，不能删除草稿')
+    await expect(plan.deleteDraftPlan(woDraft, plannerId)).rejects.toThrow('还没有草稿总计划')
+
+    await plan.generateFromTemplate(woDraft, 'plan-tpl-special-vehicle', plannerId)
+    const proposed = await reviews.proposePlan(plannerCtx, { type: 'PUBLISH' }, woDraft)
+    expect(proposed.pending).toBe(true)
+
+    const deleted = await plan.deleteDraftPlan(woDraft, plannerId)
+    expect(deleted.ok).toBe(true)
+    expect(deleted.deletedNodes).toBeGreaterThan(0)
+    expect(deleted.returnedReviews).toBe(1)
+
+    const after = await plan.getPlan(woDraft, plannerCtx)
+    expect(after.plan).toBeNull()
+    expect(after.nodes).toEqual([])
+
+    const review = await db.projectReview.findFirstOrThrow({ where: { workOrderNumber: woDraft } })
+    expect(review).toMatchObject({ state: 'RETURNED', decidedBy: plannerId, comment: '草稿已删除' })
   })
 })

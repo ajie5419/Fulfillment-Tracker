@@ -1,5 +1,5 @@
 import { checkBatchLink, ensureUnbound } from './batch-links'
-import { recordPlanChange } from '../audit/record'
+import { recordAudit, recordPlanChange } from '../audit/record'
 /** 总计划命令：各事务、加锁与副作用顺序按原服务整块保留。 */
 import { isPlanStartLate, planAdjustmentNeedsReason, isPlanAdjustmentReasonMissing } from '../../../shared/plan-validation'
 import { parseDay as parse } from '../../../shared/dates'
@@ -17,7 +17,7 @@ import { todayDate } from '../purchases/constants'
 import { lockProcessRequirementWork, settleProcessRequirementWork } from '../process/requirements'
 import { cancelTaskTodos } from './tasks'
 import { CONFIRM_PLAN_NODE, PLAN_REF, addDays, childrenOf, planLink, resolvePreds, topoOrder, treeOrder,
-  w9ConfirmKey, w9Key, w9SplitKey, waitsOn } from './constants'
+  w9ConfirmKey, w9Key, w9PlanKey, w9SplitKey, waitsOn } from './constants'
 import { loadPlans } from './queries'
 import { scheduleSnapshot, schedulePreview, SchedulePreviewRollback, type SchedulePreview } from './schedule-preview'
 
@@ -255,6 +255,51 @@ export async function generateFromTemplate(workOrderNumber: string, templateId: 
     await tx.workOrderPlan.update({ where: { workOrderNumber }, data: { templateName: tpl.name } })
     await settleProcessRequirementWork(tx, processWork, actorId, true)
     return { created: tpl.nodes.length, replaced: replaced.count, dateConflicts: (await loadPlans({ workOrderNumbers: [workOrderNumber] }, new Date(), tx)).get(workOrderNumber)?.forecast.dateConflicts ?? [] }
+  }, { isolationLevel: 'ReadCommitted' })
+}
+
+/**
+ * 删除草稿总计划：清空草稿节点、作废草稿下未处理的任务与待审批发布申请，并删除草稿计划头使工单回到“未建计划”状态。
+ * 挂在草稿节点上的部门记录外键自动置空，并同步重算工艺与开工前提。已发布计划禁止删除。
+ */
+export async function deleteDraftPlan(workOrderNumber: string, actorId: string) {
+  return prisma.$transaction(async (tx) => {
+    await assertWorkOrder(tx, workOrderNumber)
+    await tx.$queryRaw`SELECT workOrderNumber FROM work_order_plan WHERE workOrderNumber = ${workOrderNumber} FOR UPDATE`
+    const plan = await tx.workOrderPlan.findUnique({ where: { workOrderNumber } })
+    const nodes = await tx.planNode.findMany({ where: { workOrderNumber }, select: { id: true, requiresProcess: true } })
+    if (!plan && !nodes.length) throw new FlowError('当前工单还没有草稿总计划')
+    if (plan?.status === 'PUBLISHED') throw new FlowError('总计划已发布，不能删除草稿')
+    const now = new Date()
+    const nodeIds = nodes.map((n) => n.id)
+    const processWork = await lockProcessRequirementWork(
+      tx,
+      nodeIds,
+      nodes.filter((n) => !n.requiresProcess).map((n) => n.id),
+    )
+    await cancelTaskTodos(tx, (await tx.planTask.findMany({ where: { workOrderNumber }, select: { id: true } })).map((t) => t.id))
+    if (nodeIds.length) {
+      await tx.todo.updateMany({ where: { refType: PLAN_REF, refId: { in: nodeIds }, status: 'OPEN' }, data: { status: 'CANCELLED', doneAt: now } })
+    }
+    await clearAlertKeys(tx, [
+      w9PlanKey(workOrderNumber),
+      ...nodeIds.flatMap((id) => [w9Key(id), w9ConfirmKey(id), w9SplitKey(id)]),
+    ])
+    const returned = await tx.projectReview.updateMany({
+      where: { workOrderNumber, state: 'PENDING', kind: { not: 'SCHEDULE' } },
+      data: { state: 'RETURNED', decidedBy: actorId, decidedAt: now, comment: '草稿已删除' },
+    })
+    await tx.planNode.deleteMany({ where: { workOrderNumber } })
+    await tx.workOrderPlan.deleteMany({ where: { workOrderNumber } })
+    await settleProcessRequirementWork(tx, processWork, actorId, true)
+    await recordAudit(tx, {
+      entityType: 'WorkOrderPlan',
+      entityId: workOrderNumber,
+      action: 'plan.deleteDraft',
+      actorId,
+      metadata: { deletedNodes: nodes.length, returnedReviews: returned.count },
+    })
+    return { ok: true, deletedNodes: nodes.length, returnedReviews: returned.count }
   }, { isolationLevel: 'ReadCommitted' })
 }
 
