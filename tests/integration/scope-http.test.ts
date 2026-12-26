@@ -91,6 +91,7 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
     await db.qmsWorkOrder.deleteMany({ where: { workOrderNumber: { in: [MINE, OTHER] } } })
     await db.notifyRole.deleteMany({ where: { userId: { in: ['h-pm', 'h-pm2', 'h-lead', 'h-fin'] } } })
     // 采购行 / 付款申请（R10）
+    await db.paymentReceipt.deleteMany({ where: { request: { workOrderNumber: { in: [MINE, OTHER] } } } })
     await db.paymentRequest.deleteMany({ where: { workOrderNumber: { in: [MINE, OTHER] } } })
     await db.purchaseLine.deleteMany({ where: { workOrderNumber: { in: [MINE, OTHER] } } })
     await db.qmsWorkOrder.createMany({
@@ -179,6 +180,7 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
     await db?.assemblyNode.deleteMany({ where: { workOrderNumber: { in: [MINE, OTHER] } } })
     await db?.notifyRole.deleteMany({ where: { userId: 'h-worker' } })
     await db?.reminder.deleteMany({ where: { userId: { in: HTTP_USERS } } })
+    await db?.paymentReceipt.deleteMany({ where: { request: { workOrderNumber: { in: [MINE, OTHER] } } } })
     await db?.paymentRequest.deleteMany({ where: { workOrderNumber: { in: [MINE, OTHER] } } })
     await db?.purchaseLine.deleteMany({ where: { workOrderNumber: { in: [MINE, OTHER] } } })
     await db?.notifyRole.deleteMany({ where: { userId: 'h-fin' } })
@@ -710,7 +712,16 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
     expect((await send(pm, 'POST', `/api/payments/${otherPayId}/status`, { status: 'PAID' })).status).toBe(403)
     const finPays = (await readApiBody((await get('/api/payments', fin)))) as { id: string; permissions: { setStatus: boolean } }[]
     expect(finPays.map((p) => p.id)).toEqual(expect.arrayContaining([payId, otherPayId]))
-    expect((await send(fin, 'POST', `/api/payments/${payId}/status`, { status: 'PAID', note: '已电汇' })).status).toBe(200)
+    const date = new Date().toISOString().slice(0,10)
+    expect((await send(fin, 'POST', `/api/payments/${payId}/status`, { status: 'PAID', note: '已电汇', receipt: { date, amount: 1200.5, previous: 0 } })).status).toBe(200)
+    const daily = '/api/payments/daily?date=' + date
+    expect((await get(daily,worker)).status).toBe(403)
+    const result = await readApiBody(await get(daily,buyer)) as { rows: { requestId: string; id: string }[] }
+    const ids = result.rows.filter(x => x.requestId === payId).map(x => x.id)
+    expect(ids).toHaveLength(1)
+    expect((await send(fin,'POST','/api/payments/daily',{date,ids})).status).toBe(403)
+    expect((await send(buyer,'POST','/api/payments/daily',{date,ids})).status).toBe(200)
+    expect((await send(buyer,'POST','/api/payments/daily',{date,ids})).status).toBe(400)
     expect((await send(fin, 'POST', `/api/payments/${payId}/status`, { status: 'DONE' })).status).toBe(400)
     // 已付的不能删
     expect((await send(pm, 'DELETE', `/api/payments/${payId}`)).status).toBe(400)
@@ -1428,7 +1439,9 @@ describe.skipIf(!DB)('可见范围与照片（接口）', () => {
       expect((await send(tech, 'POST', `/api/purchase-plans/${p.id}/convert`, {})).status).toBe(403)
       expect((await get(`/api/purchase-plans/${p.id}`, pm)).status).toBe(403)
       expect((await send(pm, 'POST', `/api/purchase-plans/${p.id}/convert`, {})).status).toBe(403)
-      const converted = await send(buyer, 'POST', `/api/purchase-plans/${p.id}/convert`, { itemIds: [item.id] })
+      const assignment = { buyerId: 'h-buyer', itemIds: [item.id] }
+      expect((await send(buyer, 'POST', `/api/purchase-plans/${p.id}/convert`, assignment)).status).toBe(403)
+      const converted = await send(await login('h-admin'), 'POST', `/api/purchase-plans/${p.id}/convert`, assignment)
       expect(converted.status).toBe(200)
       expect(await readApiBody(converted)).toMatchObject({ succeeded: 1, failed: 0 })
       const detail = await readApiBody((await get(`/api/purchase-plans/${p.id}`, tech))) as { progress: object }

@@ -1,3 +1,4 @@
+import { awaitingDispatch } from '../../../shared/purchases'
 import { planMetrics } from '../plan/metrics'
 import {
   DEVICE_RECORD_KIND,
@@ -87,7 +88,8 @@ export async function ledger(ctx: RoleContext, visible?: string[]) {
     }),
     prisma.purchaseLine.findMany({
       where: { ...where, status: { not: 'CANCELLED' } },
-      select: { workOrderNumber: true, status: true },
+      select: { workOrderNumber: true, status: true, planBatch: true, stage: true, readyAt: true, dispatchedAt: true,
+        payments: { select: { payment: { select: { kind: true, status: true, blocksDelivery: true } } } } },
     }),
     prisma.assemblyNode.findMany({
       where,
@@ -381,6 +383,12 @@ export async function ledger(ctx: RoleContext, visible?: string[]) {
       design: tally(design(wo), 'DONE'),
       process: processSummary,
       purchase: tally(buy(wo), 'ARRIVED'),
+      procurement: [...new Set(buy(wo).map(l => l.planBatch))].map(batch => {
+        const lines = buy(wo).filter(l => l.planBatch === batch)
+        const pending = lines.filter(awaitingDispatch).length
+        const ready = lines.filter(l => l.status === 'OPEN' && l.readyAt && !l.dispatchedAt && !awaitingDispatch(l) && !['SHIPPED','ARRIVED_INSPECTING','ARRIVED_UNINSPECTED','UNQUALIFIED_REWORK'].includes(l.stage)).length
+        return { batch, pending, ready, progress: tally(lines,'ARRIVED') }
+      }),
       kitting: kittingSummary,
       production: tally(make(wo), 'DONE'),
       qualityCount,

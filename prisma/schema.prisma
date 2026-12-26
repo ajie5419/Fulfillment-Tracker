@@ -757,6 +757,7 @@ model ProjectUnit {
   assembled String? @db.VarChar(10)
   tested String? @db.VarChar(10)
   departed String? @db.VarChar(10)
+  planBatch Int?
   batch String?
   siteNote String?
   accepted String? @db.VarChar(10)
@@ -906,7 +907,31 @@ enum PurchaseStage {
 
 /// 采购跟踪行：只跟踪关键物料（长周期、进口、大件），采购员手工录入或 Excel 导入。不导入全 BOM。
 /// 责任人：buyerId（指定到人）；为空时是采购部负责人（notify_role 里 DEPT_HEAD + 部门"采购部"）。
+model ProcurementContract {
+  number String @id @db.VarChar(100)
+  supplier String @db.VarChar(191)
+  signed DateTime
+  total Decimal @db.Decimal(14,2)
+  terms String @db.VarChar(191)
+  lines PurchaseLine[]
+  @@map("procurement_contract")
+}
+
 model PurchaseLine {
+  forecastDate DateTime?
+  qualifiedQty Int @default(0)
+  reportedAt DateTime?
+  pickupPriority Int?
+  contractNo String? @db.VarChar(100)
+  contract ProcurementContract? @relation(fields:[contractNo], references:[number])
+  unitPrice Decimal? @db.Decimal(14,2)
+  readyAt DateTime?
+  notifiedAt DateTime?
+  dispatchedAt DateTime?
+  tracking String? @db.VarChar(191)
+  checkedAt DateTime?
+  checkedBy String? @db.VarChar(64)
+  planBatch Int?
   id              String                 @id @default(cuid())
   workOrderNumber String                 @db.VarChar(64)
   /// 用这批物料的工件（R8 工件，可空）。工件的关键物料全部到货时给第一道工序负责人发"可以开工"待办
@@ -985,7 +1010,24 @@ enum PaymentKind {
 
 /// 付款申请：不做审批。财务（notify_role FINANCE）或管理员改状态（待付 / 已付 / 暂缓）。
 /// 关联的采购行必须是同一工单（可见范围按工单判断）。
+model PaymentReceipt {
+  publishedAt DateTime?
+  publishedBy String? @db.VarChar(64)
+  @@index([paidDate])
+  id String @id @default(cuid())
+  requestId String
+  request PaymentRequest @relation(fields:[requestId], references:[id], onDelete:Restrict)
+  amount Decimal @db.Decimal(14,2)
+  paidDate DateTime
+  actorId String @db.VarChar(64)
+  createdAt DateTime @default(now())
+  @@index([requestId])
+  @@map("payment_receipt")
+}
+
 model PaymentRequest {
+  paidAmount Decimal @default(0) @db.Decimal(14,2)
+  receipts PaymentReceipt[]
   id              String        @id @default(cuid())
   workOrderNumber String        @db.VarChar(64)
   amount          Decimal       @db.Decimal(14, 2)
@@ -1470,6 +1512,7 @@ enum PurchasePlanSource {
 }
 
 model PurchasePlan {
+  revision Int @default(0)
   id              String             @id @default(cuid())
   workOrderNumber String             @db.VarChar(64)
   title           String             @db.VarChar(191)
@@ -1493,6 +1536,11 @@ model PurchasePlan {
 }
 
 model PurchasePlanItem {
+  planBatch Int?
+  standard String? @db.VarChar(191)
+  grade String? @db.VarChar(191)
+  material String? @db.VarChar(191)
+  brand String? @db.VarChar(191)
   id              String        @id @default(cuid())
   planId          String
   materialName    String        @db.VarChar(191)

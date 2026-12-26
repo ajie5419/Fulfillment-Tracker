@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { method, resetServiceDb, returns, serviceCalls } from '../helpers/service-db'
 vi.mock('../../server/utils/prisma', async () => ({ prisma: (await import('../helpers/service-db')).serviceDb }))
@@ -12,7 +13,7 @@ beforeEach(() => {
   returns('$queryRaw', [{ id: 'pay' }])
   returns('paymentRequest.update', { id: 'pay', status: 'PAID' })
   returns('purchaseLine.updateMany', { count: 1 })
-  returns('paymentRequest.findUniqueOrThrow', { id: 'pay', requesterId: 'actor', status: 'PENDING', amount: 10 })
+  returns('paymentRequest.findUniqueOrThrow', { id: 'pay', requesterId: 'actor', status: 'PENDING', amount: new Prisma.Decimal(10), paidAmount: new Prisma.Decimal(0) })
   returns('paymentRequest.delete', { id: 'pay' })
 })
 

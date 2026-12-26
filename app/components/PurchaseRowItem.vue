@@ -34,6 +34,10 @@ const variance = computed(() => {
   if (r.status === 'CANCELLED') return { text: r.progressText, tone: 'risk' }
   if (r.lateDays) return { text: purchaseDelayText(r), tone: 'late' }
   if (r.status === 'ARRIVED') return { text: r.progressText, tone: 'ok' }
+  if (r.forecastDate) {
+    const days = dayDiff(dayText(r.needDate), dayText(r.forecastDate))
+    return { text: days > 0 ? '预计晚 ' + days + ' 天' : '预计按期', tone: days > 0 ? 'risk' : 'ok' }
+  }
   if (!r.promisedDate) return { text: r.shortage ? r.progressText : '', tone: 'risk' }
   const diff = dayDiff(dayText(r.needDate), dayText(r.promisedDate))
   if (diff > 0) return { text: `预计晚于需求 ${diff} 天`, tone: 'risk' }
@@ -67,7 +71,11 @@ const isUrgent = computed(() => {
       <div class="pur-mat-top">
         <button v-if="canEdit" type="button" class="pur-name-btn" @click="emit('edit')">{{ row.materialName }}</button>
         <span v-else class="pur-name">{{ row.materialName }}</span>
+        <UiStatusTag v-if="row.pickupPriority" tone="risk">提货顺序 {{ row.pickupPriority }}</UiStatusTag>
+        <UiStatusTag v-if="row.awaitingDispatch" tone="late">已付未发</UiStatusTag>
+        <span v-if="row.planBatch"> · 第 {{ row.planBatch }} 批</span>
         <span class="pur-qty">{{ qtyText(row) }}</span>
+        <span v-if="row.reportedAt">报检 {{ dayText(row.reportedAt) }} · QMS 合格 {{ row.qualifiedQty }}/{{ row.quantity }}</span>
         <span v-if="row.spec" class="pur-spec" :title="row.spec">{{ row.spec }}</span>
         <UiAlertMark :level="row.alertLevel === 'RED' || row.late ? 'late' : row.alertLevel === 'YELLOW' ? 'risk' : null" />
       </div>
@@ -75,6 +83,15 @@ const isUrgent = computed(() => {
         <span>{{ row.supplierName ?? '未填供应商' }}</span>
         <span class="pur-dot">·</span>
         <span>{{ row.ownerText }}</span>
+        <a-popover v-if="row.contract" title="采购合同" trigger="click">
+          <template #content>签订 {{ shortDate(row.contract.signed) }} · 总额 {{ row.contract.total }} 元 · 单价 {{ row.unitPrice ?? '未填' }}<br />{{ row.contract.terms }}</template>
+          <button type="button" class="pur-name-btn">{{ row.contractNo }}</button>
+        </a-popover>
+        <span v-else-if="row.contractNo">{{ row.contractNo }}</span>
+        <span v-if="row.dispatchedAt">发货 {{ row.dispatchedAt.slice(0,10) }} {{ row.tracking }}</span>
+        <span v-else-if="row.notifiedAt">已通知供应商</span>
+        <span v-else-if="row.readyAt">可提货</span>
+        <span v-if="row.checkedAt">更新 {{ dayText(row.checkedAt) }}</span>
         <template v-if="row.planNode">
           <span class="pur-dot">·</span>
           <span class="pur-node">{{ row.planNode.seq }} {{ row.planNode.name }}</span>
@@ -91,6 +108,7 @@ const isUrgent = computed(() => {
           <span v-if="row.status === 'ARRIVED' && row.arrivedDate" class="pur-prom done">已入库 {{ shortDate(row.arrivedDate) }}</span>
           <span v-else-if="row.promisedDate" class="pur-prom" :class="{ late: variance.tone === 'late' }">承诺 {{ shortDate(row.promisedDate) }}</span>
           <span v-else class="pur-prom risk">待填承诺日</span>
+          <span v-if="row.forecastDate && row.status === 'OPEN'" :class="{ late: row.forecastDate > row.needDate }">预计 {{ shortDate(row.forecastDate) }}</span>
         </div>
         <span v-if="variance.text" class="pur-var" :class="variance.tone">{{ variance.text }}</span>
       </div>
@@ -124,6 +142,8 @@ const isUrgent = computed(() => {
     <!-- 右栏：核心操作 -->
     <div class="pur-ops">
       <a-button v-if="canTechConfirm" size="small" type="primary" class="ft-btn-ink" @click="emit('techConfirm')">确认技术协议</a-button>
+      <a-button v-else-if="row.manualReconciliation && row.status === 'OPEN' && canEdit" size="small" :disabled="busy" @click="emit('arrive')">{{ row.qmsInspectionId ? '重新确认入库' : '核对数量入库' }}</a-button>
+      <span v-else-if="row.qmsManaged && row.status === 'OPEN'" class="pur-link-hint">QMS 确认到货</span>
       <a-button
         v-else-if="canEdit && row.status === 'OPEN' && row.stage === 'SHIPPED'"
         size="small" type="primary" class="ft-btn-ink" :disabled="busy"
@@ -174,14 +194,14 @@ const isUrgent = computed(() => {
 .pur-row.is-cancelled { opacity: 0.62; }
 
 .pur-mat { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.pur-mat-top { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.pur-mat-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px; min-width: 0; }
 .pur-name, .pur-name-btn { font-size: 14.5px; font-weight: 600; color: var(--ft-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pur-name-btn { border: 0; background: transparent; padding: 0; text-align: left; cursor: pointer; }
 .pur-name-btn:hover { color: var(--ft-primary); }
 .pur-name-btn:focus-visible { outline: 2px solid var(--ft-primary); outline-offset: 2px; border-radius: 3px; }
 .pur-qty { font-size: 12.5px; font-weight: 600; color: var(--ft-text-2); flex-shrink: 0; }
 .pur-spec { font-size: 11.5px; color: var(--ft-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pur-mat-bot { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ft-text-3); overflow: hidden; white-space: nowrap; }
+.pur-mat-bot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--ft-text-3); overflow-wrap: anywhere; }
 .pur-dot { color: var(--ft-border-hover); flex-shrink: 0; }
 .pur-node { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -214,6 +234,7 @@ const isUrgent = computed(() => {
 
 .pur-dates {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
   white-space: nowrap;

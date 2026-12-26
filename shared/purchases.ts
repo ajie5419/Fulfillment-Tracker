@@ -1,3 +1,11 @@
+/** Payment eligibility is independent of physical dispatch. */
+export function awaitingDispatch(row: { status: string; stage: string; payments: { payment: { kind?: string; status: string; blocksDelivery: boolean } }[] }) {
+  return row.status === 'OPEN' && row.stage === 'DELIVERY_PAYMENT' &&
+    row.payments.some(({ payment: p }) => p.kind === 'DELIVERY_PAYMENT' && p.status === 'PAID') &&
+    !row.payments.some(({ payment: p }) => p.status !== 'PAID' && (p.blocksDelivery || p.kind === 'DELIVERY_PAYMENT'))
+}
+
+export const EXECUTION_ACTIONS = { CONTRACT: '关联合同', READY: '具备提货条件', NOTICE: '已通知供应商', SEND: '确认发货', EXPECT: '更新预计到货', CHECK: '今日无变化' } as const
 export const MAX_PAYMENT_LINES = 50
 
 /** 采购到货状态。 */

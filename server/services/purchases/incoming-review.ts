@@ -51,7 +51,7 @@ export async function incomingChoices(access: Access, id: string) {
   const exact = new Set(findPurchaseCandidates(ins, lines).map(l => l.id))
   return findPurchaseCandidates(ins, lines, true).map(l => ({
     id: l.id, workOrderNumber: l.workOrderNumber, materialName: l.materialName, spec: l.spec,
-    quantity: l.quantity.toString(), unit: l.unit, supplierName: l.supplierName, needDate: l.needDate, exact: exact.has(l.id),
+    planBatch: l.planBatch, qualifiedQty: l.qualifiedQty, quantity: l.quantity.toString(), unit: l.unit, supplierName: l.supplierName, needDate: l.needDate, exact: exact.has(l.id),
   })).sort((a, b) => Number(b.exact) - Number(a.exact))
 }
 

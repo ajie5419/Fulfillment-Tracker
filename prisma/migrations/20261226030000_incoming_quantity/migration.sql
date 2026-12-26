@@ -1,0 +1,1 @@
+ALTER TABLE purchase_line ADD COLUMN qualifiedQty INT NOT NULL DEFAULT 0, ADD COLUMN reportedAt DATETIME(3);

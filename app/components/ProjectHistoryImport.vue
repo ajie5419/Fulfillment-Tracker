@@ -63,16 +63,17 @@ async function importAll() {
 <template>
   <UiSectionCard
     title="历史 Excel 台账导入"
-    sub="支持导入项目部原 .xls / .xlsx 表格（履约台账、排产计划、车辆工序、验收计划）作为只读历史佐证，不覆盖线上计划与实绩。"
+    sub="支持导入项目部原 .xls / .xlsx 表格（履约台账、排产计划、车辆工序、验收计划、采购执行历史）作为只读历史佐证，不覆盖线上计划与实绩。"
   >
     <form class="import-bar" @submit.prevent>
       <label>
         表格类型
-        <select v-model="kind" :disabled="parsing || importing">
+        <select v-model="kind" @change="preview = null" :disabled="parsing || importing">
           <option v-for="(label, key) in HISTORY_TYPES" :key="key" :value="key">{{ label }}</option>
         </select>
       </label>
       <label>
+        <span v-if="kind === 'PROCUREMENT'">仅归档采购执行记录，不计入实付、到货和齐套。工单冲突的行留待核实。</span>
         选择表格文件（≤ {{ HISTORY_FILE_MB }}MB）
         <input type="file" accept=".xls,.xlsx" :disabled="parsing || importing" @change="onFile" />
       </label>

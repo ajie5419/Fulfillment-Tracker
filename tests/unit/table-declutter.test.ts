@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import * as Vue from 'vue'
+import * as dates from '../../shared/dates'
 import * as workbench from '../../shared/workbench'
 import { loadComponent } from '../helpers/vue-component'
 
@@ -89,7 +90,7 @@ it('付款申请分组表精简为 5 列，隐藏长串内部编号且次要操�
   vi.stubGlobal('useApiFetch', async (url: string) =>
     url === '/api/payments/stats' ? req({ pending: 1, blockingUnpaid: 1, onHold: 0, paid: 0 }) : req([row]),
   )
-  const component = loadComponent('app/pages/payments.vue', { '#shared/workbench': workbench })
+  const component = loadComponent('app/pages/payments.vue', { '#shared/workbench': workbench, '#shared/dates': dates })
   const wrapper = mount(Vue.defineComponent({ setup: () => () => Vue.h(Vue.Suspense, null, { default: () => Vue.h(component) }) }), {
     global: {
       plugins: [(app: Vue.App) => Object.assign(app.config.globalProperties, {

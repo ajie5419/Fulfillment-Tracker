@@ -1,3 +1,4 @@
+import { recordAudit } from '../audit/record'
 import { logEvent } from '../../observability/logger'
 import type { Prisma } from '@prisma/client'
 import type { z } from 'zod'
@@ -10,8 +11,8 @@ import type { newPlanBody, planHeadBody, planItemBody } from '../../schemas/purc
 import { DEFAULT_PAGE_SIZE } from '../../../shared/pagination'
 
 type Tx = Prisma.TransactionClient
-const itemInclude = { convertedLine: { select: { id: true, status: true } }, part: { select: { id: true, name: true, drawingNo: true } } } as const
-const include = { items: { include: itemInclude, orderBy: [{ sortOrder: 'asc' as const }, { id: 'asc' as const }] }, planNode: { select: { id: true, name: true, seq: true } } } satisfies Prisma.PurchasePlanInclude
+const itemInclude = { convertedLine: { select: { id: true, status: true, buyerId: true } }, part: { select: { id: true, name: true, drawingNo: true } } } as const
+const include = { items: { include: itemInclude, orderBy: [{ sortOrder: 'asc' as const }, { id: 'asc' as const }] }, planNode: { select: { id: true, name: true, seq: true, planDate: true } } } satisfies Prisma.PurchasePlanInclude
 
 async function lockPlan(tx: Tx, id: string) {
   await tx.$queryRaw`SELECT id FROM purchase_plan WHERE id = ${id} FOR UPDATE`
@@ -52,7 +53,25 @@ export async function savePurchasePlanItem(planId: string, id: string | null, in
     if (id && !old) throw new FlowError('计划明细不存在')
     if (old?.convertedLineId) throw new FlowError('已转采购行的明细不可修改')
     if (input.partId && !await tx.part.findFirst({ where: { id: input.partId, workOrderNumber: plan.workOrderNumber } })) throw new FlowError('工件不存在或不属于该工单')
-    const data = { ...input, needDate: input.needDate ?? null, partId: input.partId || null }
+    const { allocations, ...fields } = input
+    const data = { ...fields, needDate: input.needDate ?? null, partId: input.partId || null }
+    if (allocations?.length) {
+      const wo = plan.workOrderNumber
+      await tx.$queryRaw`SELECT workOrderNumber FROM project_profile WHERE workOrderNumber = ${wo} FOR UPDATE`
+      const units = await tx.projectUnit.findMany({ where: { workOrderNumber: wo } })
+      const batches = new Set(allocations.map(x => x.batch))
+      if (batches.size !== allocations.length || allocations.some(x => !units.some(u => u.planBatch === x.batch)))
+        throw new FlowError('批次重复或不属于当前工单')
+      const scale = 1000
+      if (allocations.some(x => Math.abs(x.quantity * scale - Math.round(x.quantity * scale)) > 1e-6) ||
+          allocations.reduce((n,x) => n + Math.round(x.quantity * scale), 0) !== Math.round(input.quantity * scale))
+        throw new FlowError('每批最多三位小数，合计必须等于需求数量')
+      // Persist one independently assignable line per batch in the same transaction.
+      const lines = allocations.map(x => ({ ...data, planBatch: x.batch, quantity: x.quantity, needDate: x.date }))
+      if (lines.length > 1) await tx.purchasePlanItem.createMany({ data: lines.slice(1).map(line => ({ ...line, planId })) })
+      Object.assign(data, lines[0])
+    }
+    if (allocations && !allocations.length) Object.assign(data, { planBatch: null })
     return id ? tx.purchasePlanItem.update({ where: { id }, data }) : tx.purchasePlanItem.create({ data: { ...data, planId } })
   })
 }
@@ -77,7 +96,11 @@ export async function changePurchasePlanStatus(id: string, action: 'issue' | 'wi
       if (!items.length) throw new FlowError('请先添加计划明细')
       if (items.some(i => !i.needDate || Number(i.quantity) <= 0)) throw new FlowError('请补齐每行需求日和大于 0 的数量再下发')
       // BOM 自动草稿可以暂不挂节点，下发时执行采购行的新建口径。
-      await resolvePlanNode(tx, plan.workOrderNumber, plan.planNodeId, { creating: true })
+      const link = await resolvePlanNode(tx, plan.workOrderNumber, plan.planNodeId, { creating: true })
+      // A published procurement milestone controls unbatched demand at issue time.
+      if (link.node && (await tx.workOrderPlan.findUnique({ where: { workOrderNumber: plan.workOrderNumber } }))?.status === 'PUBLISHED') {
+        await tx.purchasePlanItem.updateMany({ where: { planId: id, planBatch: null, convertedLineId: null }, data: { needDate: new Date(link.node.planDay) } })
+      }
       let notified = 0
       if (items.some(i => i.convertedLineId === null)) {
         const heads = await tx.notifyRole.findMany({ where: { role: 'DEPT_HEAD', department: 'PURCHASE' }, select: { userId: true } })
@@ -85,7 +108,7 @@ export async function changePurchasePlanStatus(id: string, action: 'issue' | 'wi
         await tx.todo.createMany({ data: owners.map(ownerId => ({ ownerId, action: PURCHASE_PLAN_ISSUED, refType: 'purchasePlan', refId: id })) })
         notified = owners.length
       }
-      await tx.purchasePlan.update({ where: { id }, data: { status, issuedBy: actorId, issuedAt: now } })
+      await tx.purchasePlan.update({ where: { id }, data: { status, revision: { increment: 1 }, issuedBy: actorId, issuedAt: now } })
       return { status, notified }
     }
     await tx.purchasePlan.update({ where: { id }, data: { status } })
@@ -93,7 +116,7 @@ export async function changePurchasePlanStatus(id: string, action: 'issue' | 'wi
     return { status, notified: 0 }
   })
 }
-export async function convertPurchasePlan(id: string, itemIds: string[] | undefined, actorId: string) {
+export async function convertPurchasePlan(id: string, itemIds: string[] | undefined, actorId: string, buyerId = actorId) {
   const current = await prisma.purchasePlan.findUnique({ where: { id }, select: { status: true } })
   if (!current) throw new FlowError('采购计划不存在')
   if (current.status !== 'ISSUED') throw new FlowError('只有已下发的计划可以转入采购行')
@@ -111,7 +134,8 @@ export async function convertPurchasePlan(id: string, itemIds: string[] | undefi
         const item = await tx.purchasePlanItem.findFirstOrThrow({ where: { id: itemId, planId: id } })
         if (item.convertedLineId) throw new FlowError('这一行已转采购行，不可重复转入')
         if (!item.needDate || Number(item.quantity) <= 0) throw new FlowError('需求日或数量不完整')
-        const line = await createLine({ workOrderNumber: plan.workOrderNumber, materialName: item.materialName, spec: item.spec, quantity: Number(item.quantity), unit: item.unit, needDate: item.needDate, partId: item.partId, supplierName: item.supplierName, planNodeId: plan.planNodeId, buyerId: actorId, note: item.note }, actorId, tx)
+        const line = await createLine({ workOrderNumber: plan.workOrderNumber, materialName: item.materialName, spec: item.spec, quantity: Number(item.quantity), unit: item.unit, needDate: item.needDate, partId: item.partId, supplierName: item.supplierName, planNodeId: plan.planNodeId, buyerId, planBatch: item.planBatch, note: item.note }, actorId, tx)
+        await recordAudit(tx, { action: 'purchase.assign', entityType: 'PurchaseLine', entityId: line.id, actorId, metadata: { buyerId, itemId } })
         await tx.purchasePlanItem.update({ where: { id: itemId }, data: { convertedLineId: line.id } })
         if (!await tx.purchasePlanItem.count({ where: { planId: id, convertedLineId: null } })) {
           await tx.todo.updateMany({ where: { refType: 'purchasePlan', refId: id, action: PURCHASE_PLAN_ISSUED, status: 'OPEN' }, data: { status: 'DONE', doneAt: new Date() } })
@@ -133,7 +157,8 @@ function describe(plan: Prisma.PurchasePlanGetPayload<{ include: typeof include 
 export async function getPurchasePlan(id: string) {
   const plan = await prisma.purchasePlan.findUnique({ where: { id }, include })
   if (!plan) throw new FlowError('采购计划不存在')
-  return describe(plan)
+  const units = await prisma.projectUnit.findMany({ where: { workOrderNumber: plan.workOrderNumber, planBatch: { not: null } }, select: { ordinal: true, serial: true, planBatch: true }, orderBy: { ordinal: 'asc' } })
+  return { ...describe(plan), units }
 }
 export async function listPurchasePlans(filter: { workOrderNumber?: string; status?: 'DRAFT' | 'ISSUED' | 'WITHDRAWN'; page?: number; pageSize?: number; visibleWorkOrders?: string[] }) {
   const where: Prisma.PurchasePlanWhereInput = { AND: [filter.visibleWorkOrders ? { workOrderNumber: { in: filter.visibleWorkOrders } } : {}, filter.workOrderNumber ? { workOrderNumber: filter.workOrderNumber } : {}, filter.status ? { status: filter.status } : {}] }

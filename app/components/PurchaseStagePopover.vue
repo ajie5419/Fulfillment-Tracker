@@ -26,6 +26,8 @@ watch(open, (v) => {
 })
 
 function pickStage(stage: PurchaseStageKey) {
+  if (props.row.qmsManaged && stage === 'SHIPPED') return message.info('请勾选物料，通过批量更新登记发货日和物流')
+  if (props.row.qmsManaged && !(props.row.manualReconciliation && stage === 'QUALIFIED_STORED') && ['ARRIVED_UNINSPECTED','ARRIVED_INSPECTING','QUALIFIED_STORED','UNQUALIFIED_REWORK'].includes(stage)) return message.info('到货与检验由 QMS 更新')
   if (stage === 'TECH_ALIGNMENT') {
     pickingTech.value = true
     selectedTechOwner.value = props.row.techOwnerId ?? undefined

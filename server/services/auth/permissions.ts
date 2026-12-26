@@ -106,7 +106,7 @@ export interface OperationTarget {
 
 export const OPERATION_DENIED: Record<Operation, string> = {
   purchasePlan: '只有技术部或管理员可以编辑、下发、撤回采购计划',
-  purchasePlanConvert: '只有采购部或管理员可以转入采购行',
+  purchasePlanConvert: '只有采购部负责人或管理员可以分配采购任务',
   drawing: '只有技术部或管理员可以编辑设计任务',
   processDoc: '只有工艺部或管理员可以修改料单、工艺状态',
   release: '只有技术部、管理员可以发放图纸和设计变更；工艺部可以发放工艺文件',
@@ -131,7 +131,7 @@ export function canOperate(ctx: RoleContext, op: Operation, target: OperationTar
     case 'purchasePlan':
       return inDept(ctx, 'TECH')
     case 'purchasePlanConvert':
-      return inDept(ctx, 'PURCHASE')
+      return isDeptHead(ctx, 'PURCHASE')
     case 'drawing':
       return inDept(ctx, 'TECH')
     case 'processDoc':

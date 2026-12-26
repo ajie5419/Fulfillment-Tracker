@@ -35,11 +35,76 @@ describe.skipIf(!DB)('采购计划下发集成', () => {
     await db.qmsUser.deleteMany({ where: { id: { in: ['pp-tech', 'pp-buyer', 'pp-head'] } } })
     await db.$disconnect()
   })
+  it('splits a single demand into independent batches, preserving quantity and buyer', async () => {
+    await db.projectUnit.deleteMany({ where: { workOrderNumber: WO } })
+    await db.projectUnit.createMany({ data: [1,2,3,4].map(ordinal => ({ workOrderNumber: WO, ordinal, planBatch: ordinal <= 2 ? 1 : 2 })) })
+    try {
+      const p = await plans.createPurchasePlan(head(), 'pp-tech')
+      const allocations = [1,2].map(batch => ({ batch, quantity: 2, date: new Date('2026-12-0' + batch) }))
+      await expect(plans.savePurchasePlanItem(p.id, null, { ...item(), allocations })).rejects.toThrow('合计')
+      expect((await plans.getPurchasePlan(p.id)).items).toHaveLength(0)
+      await plans.savePurchasePlanItem(p.id, null, { ...item(), quantity: 4, allocations })
+      await plans.changePurchasePlanStatus(p.id, 'issue', 'pp-tech')
+      const detail = await plans.getPurchasePlan(p.id)
+      expect(detail.revision).toBe(1)
+      const first = detail.items.find(i => i.planBatch === 1)!
+      expect((await plans.convertPurchasePlan(p.id, [first.id], 'pp-head', 'pp-buyer')).succeeded).toBe(1)
+      const lines = await db.purchaseLine.findMany({ where: { purchasePlanItem: { planId: p.id } } })
+      expect(lines).toHaveLength(1)
+      expect(lines[0]).toMatchObject({ planBatch: 1, buyerId: 'pp-buyer', needDate: allocations[0]!.date })
+      expect(Number(lines[0]!.quantity)).toBe(2)
+      await plans.convertPurchasePlan(p.id, undefined, 'pp-head', 'pp-buyer')
+      const all = await db.purchaseLine.findMany({ where: { purchasePlanItem: { planId: p.id } } })
+      const { workOrderOfLines } = await import('../../server/services/purchases/payments')
+      await expect(workOrderOfLines(all.map(l => l.id))).rejects.toThrow('批次')
+    } finally {
+      await db.projectUnit.deleteMany({ where: { workOrderNumber: WO } })
+    }
+  })
+  it('executes assigned materials without overwriting shared contracts', async () => {
+    const { executePurchase } = await import('../../server/services/purchases/execution')
+    const plan = await plans.createPurchasePlan(head(), 'pp-tech')
+    await plans.savePurchasePlanItem(plan.id, null, item())
+    await plans.changePurchasePlanStatus(plan.id, 'issue', 'pp-tech')
+    const id = (await plans.convertPurchasePlan(plan.id, undefined, 'pp-buyer')).results[0]?.lineId
+    if (!id) throw new Error('missing assignment')
+    const contract = { ids: [id], action: 'CONTRACT' as const, number: plan.id, supplier: '测试', signed: new Date('2026-01-01'), terms: '通知后5天', total: 100 }
+    await expect(executePurchase(contract, 'pp-tech', false)).rejects.toThrow('本人')
+    await executePurchase(contract, 'pp-buyer', false)
+    await expect(executePurchase({ ...contract, total: 200 }, 'pp-buyer', false)).rejects.toThrow('不一致')
+    await executePurchase({ ids: [id], action: 'EXPECT', date: new Date('2026-01-06') }, 'pp-buyer', false)
+    expect(await purchases.getLine(id)).toMatchObject({ promisedDate: null, contract: { total: 100 } })
+    expect(await purchases.getLine(id, new Date(), () => false)).toMatchObject({ contract: null, unitPrice: null })
+    await executePurchase({ ids: [id], action: 'READY' }, 'pp-buyer', false)
+    await executePurchase({ ids: [id], action: 'NOTICE' }, 'pp-buyer', false)
+    expect((await db.purchaseLine.findUniqueOrThrow({ where: { id } })).stage).toBe('CONTRACT_SIGNED')
+    await executePurchase({ ids: [id], action: 'SEND', date: new Date('2026-01-02'), tracking: '物流' }, 'pp-buyer', false)
+    expect((await db.purchaseLine.findUniqueOrThrow({ where: { id } })).stage).toBe('SHIPPED')
+    await db.procurementContract.delete({ where: { number: plan.id } })
+  })
+  it('records installments once and keeps paid goods unshipped', async () => {
+    const { createPayment, setPaymentStatus } = await import('../../server/services/purchases/payments')
+    const line = await purchases.createLine({ ...item(), workOrderNumber: WO }, 'pp-buyer')
+    const date = new Date('2026-01-01')
+    const actor = { userId: 'pp-head', isAdmin: true }
+    const p = await createPayment({ purchaseLineIds: [line.id], amount: 100, requestDate: date, kind: 'DELIVERY_PAYMENT', blocksDelivery: true }, 'pp-buyer')
+    try {
+      const pay = (amount: number, previous: number) => setPaymentStatus(p.id,'PAID',null,actor,{ amount, previous, date })
+      expect((await pay(40,0)).status).toBe('PENDING')
+      await expect(pay(40,0)).rejects.toThrow('刷新')
+      await expect(pay(61,40)).rejects.toThrow('剩余')
+      expect((await pay(60,40)).status).toBe('PAID')
+      expect(await purchases.getLine(line.id)).toMatchObject({ stage: 'DELIVERY_PAYMENT', awaitingDispatch: true })
+    } finally {
+      await db.paymentReceipt.deleteMany({ where: { requestId: p.id } })
+      await db.paymentRequest.delete({ where: { id: p.id } })
+    }
+  })
   const head = () => ({ workOrderNumber: WO, title: '第一批外购件', category: '主要外购件' })
   const item = (name = '减速机') => ({ materialName: name, spec: 'X1', quantity: 2.5, unit: '套', needDate: new Date('2026-12-01'), supplierName: '手填供应商', sortOrder: 0 })
   it('建计划→下发→负责人待办→逐行转入回链→到货完成度', async () => {
     const p = await plans.createPurchasePlan(head(), 'pp-tech')
-    const i = await plans.savePurchasePlanItem(p.id, null, item())
+    const i = await plans.savePurchasePlanItem(p.id, null, { ...item('独立减速机'), quantity: 2 })
     const j = await plans.savePurchasePlanItem(p.id, null, item('电机'))
     expect((await plans.changePurchasePlanStatus(p.id, 'issue', 'pp-tech')).notified).toBeGreaterThan(0)
     expect(await db.todo.count({ where: { ownerId: 'pp-head', action: 'PURCHASE_PLAN_ISSUED', refId: p.id, status: 'OPEN' } })).toBe(1)
@@ -50,17 +115,44 @@ describe.skipIf(!DB)('采购计划下发集成', () => {
     expect(r).toMatchObject({ succeeded: 1, failed: 0 })
     const lineId = r.results[0]!.lineId!
     expect(await db.purchasePlanItem.findUnique({ where: { id: i.id } })).toMatchObject({ convertedLineId: lineId })
-    expect(await db.purchaseLine.findUnique({ where: { id: lineId } })).toMatchObject({ materialName: '减速机', supplierName: '手填供应商', supplierId: null, buyerId: 'pp-buyer', workOrderNumber: WO })
+    expect(await db.purchaseLine.findUnique({ where: { id: lineId } })).toMatchObject({ materialName: '独立减速机', supplierName: '手填供应商', supplierId: null, buyerId: 'pp-buyer', workOrderNumber: WO })
     expect((await plans.getPurchasePlan(p.id)).progress).toEqual({ total: 2, converted: 1, arrived: 0 })
-    await purchases.confirmArrival(lineId, { source: 'PC' }, 'pp-buyer')
+    await expect(purchases.confirmArrival(lineId, { source: 'PC' }, 'pp-buyer')).rejects.toThrow('QMS')
+    const incoming = await import('../../server/services/purchases/incoming')
+    const now = new Date()
+    await db.qmsInspection.create({ data: { id: lineId, requestNo: lineId, workOrderNumber: WO, partName: '独立减速机', processName: '进货检验', category: 'INCOMING', quantity: 2, status: 'CLOSED', inspectionResult: 'PASS', submittedAt: now, updatedAt: now } })
+    try {
+      expect(await incoming.matchIncoming(lineId)).toMatchObject({ result: 'MATCHED', purchaseLineId: lineId })
+    } finally {
+      await db.incomingCheck.deleteMany({ where: { qmsInspectionId: lineId } })
+      await db.qmsInspection.delete({ where: { id: lineId } })
+    }
     expect((await plans.getPurchasePlan(p.id)).progress).toEqual({ total: 2, converted: 1, arrived: 1 })
     expect((await plans.listPurchasePlans({ workOrderNumber: WO })).rows.find(x => x.id === p.id)?.progress.arrived).toBe(1)
     await purchases.undoArrival(lineId)
     expect((await plans.getPurchasePlan(p.id)).progress.arrived).toBe(0)
+    expect(await purchases.getLine(lineId)).toMatchObject({ manualReconciliation: true, qmsInspectionId: lineId })
+    const { updatePurchaseStage } = await import('../../server/services/purchases/stage')
+    await updatePurchaseStage(lineId, { stage: 'QUALIFIED_STORED' }, 'pp-buyer')
+    expect((await plans.getPurchasePlan(p.id)).progress.arrived).toBe(1)
     expect((await plans.convertPurchasePlan(p.id, [i.id], 'pp-buyer')).failed).toBe(1)
     expect((await plans.convertPurchasePlan(p.id, [j.id], 'pp-buyer')).succeeded).toBe(1)
     expect(await db.todo.count({ where: { refId: p.id, status: 'OPEN' } })).toBe(0)
     await expect(purchases.deleteLine(lineId)).rejects.toThrow()
+  })
+  it('allows explicit reconciliation of a fractional plan line without rounding QMS counts', async () => {
+    const plan = await plans.createPurchasePlan(head(), 'pp-tech')
+    await plans.savePurchasePlanItem(plan.id, null, item('小数线缆'))
+    await plans.changePurchasePlanStatus(plan.id, 'issue', 'pp-tech')
+    const id = (await plans.convertPurchasePlan(plan.id, undefined, 'pp-buyer')).results[0]?.lineId
+    if (!id) throw new Error('missing line')
+    expect(await purchases.getLine(id)).toMatchObject({ manualReconciliation: true, quantity: 2.5 })
+    await db.incomingCheck.create({ data: { qmsInspectionId: id, purchaseLineId: id, result: 'TRACKING' } })
+    try {
+      await expect(purchases.confirmArrival(id, { source: 'PC' }, 'pp-buyer')).rejects.toThrow('待检')
+    } finally { await db.incomingCheck.delete({ where: { qmsInspectionId: id } }) }
+    await purchases.confirmArrival(id, { source: 'PC' }, 'pp-buyer')
+    expect(await purchases.getLine(id)).toMatchObject({ status: 'ARRIVED', quantity: 2.5, qualifiedQty: 0 })
   })
   it('撤回作废未处理待办，再下发保留已转项且不重复转入', async () => {
     const p = await plans.createPurchasePlan(head(), 'pp-tech')

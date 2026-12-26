@@ -89,7 +89,7 @@ export function renderReport(data: Awaited<ReturnType<typeof ledger>>, query: Qu
         : []),
       ...rows.slice(0, 60).map(
         (r) =>
-          `  · ${title(r)} · ${PROJECT_STATUS[r.status]} · 合同 ${r.due} · 预计 ${r.expected ?? '待核实'} · 设计 ${r.design} · 工艺 ${r.process} · 采购 ${r.purchase} · 齐套 ${r.kitting} · 离厂 ${r.shipped}/${r.quantity} · 验收 ${r.accepted}/${r.quantity}`,
+          `  · ${title(r)} · ${PROJECT_STATUS[r.status]} · 合同 ${r.due} · 预计 ${r.expected ?? '待核实'} · 设计 ${r.design} · 工艺 ${r.process} · 采购 ${r.purchase} ${r.procurement.map(b => (b.batch ? '第' + b.batch + '批' : '未分批') + '入库' + b.progress + '、可提货' + b.ready + '、已付未发' + b.pending).join('，')} · 齐套 ${r.kitting} · 离厂 ${r.shipped}/${r.quantity} · 验收 ${r.accepted}/${r.quantity}`,
       ),
     ],
   )

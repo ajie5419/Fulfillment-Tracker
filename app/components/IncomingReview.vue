@@ -52,7 +52,7 @@ async function choose(row: Row) {
 }
 const options = computed(() => choices.value.map(l => ({
   value: l.id,
-  label: [l.exact ? '同名' : '名称不同', l.workOrderNumber, l.materialName, l.spec, l.quantity + (l.unit ?? ''), l.supplierName, dayText(l.needDate), l.id].filter(Boolean).join(' · '),
+  label: [l.exact ? '同名' : '名称不同', l.workOrderNumber, l.planBatch ? '第' + l.planBatch + '批' : '', l.materialName, l.qualifiedQty ? '已合格' + l.qualifiedQty : '', l.spec, l.quantity + (l.unit ?? ''), l.supplierName, dayText(l.needDate), l.id].filter(Boolean).join(' · '),
 })))
 const line = computed(() => choices.value.find(l => l.id === lineId.value))
 async function submit(action: 'retry' | 'link' | 'dismiss') {

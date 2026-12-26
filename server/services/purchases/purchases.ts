@@ -1,5 +1,6 @@
 import { recordSplit } from '../plan/split-submission'
-import { PURCHASE_STAGE_GROUPS, PURCHASE_STAGE_TEXT, type PurchaseStageGroupKey } from '../../../shared/purchases'
+import { recordAudit } from '../audit/record'
+import { awaitingDispatch, PURCHASE_STAGE_GROUPS, PURCHASE_STAGE_TEXT, type PurchaseStageGroupKey } from '../../../shared/purchases'
 import { CONFIRM_TECH_AGREEMENT } from '../../../shared/todo-actions'
 import { PROJECT_READY_REMINDER } from '../../../shared/project-center'
 import { requiresProcessForNode } from '../../../shared/process'
@@ -46,6 +47,7 @@ export type Tx = Prisma.TransactionClient
 
 export interface LineInput {
   splitReason?: string
+  planBatch?: number | null
   partId?: string | null
   materialName: string
   spec?: string | null
@@ -214,6 +216,7 @@ async function createLineInTx(tx: Tx, input: NewLineInput, actorId: string, manu
   const line = await tx.purchaseLine.create({
     data: {
       workOrderNumber: wo.workOrderNumber,
+      planBatch: input.planBatch,
       partId: input.partId || null,
       materialName: input.materialName.trim(),
       spec: input.spec?.trim() || null,
@@ -253,10 +256,15 @@ export async function updateLine(id: string, input: PatchLineInput, actorId?: st
     }
     if (input.materialName !== undefined) data.materialName = input.materialName.trim()
     if (input.spec !== undefined) data.spec = input.spec?.trim() || null
-    if (input.quantity !== undefined) data.quantity = input.quantity
+    if (input.quantity !== undefined) {
+      if (input.quantity !== Number(old.quantity) && (old.reportedAt || old.planBatch || await tx.purchasePlanItem.count({ where: { convertedLineId: id } }))) throw new FlowError('由采购计划下发或已报检的物料不可修改需求数量')
+      data.quantity = input.quantity
+    }
     if (input.unit !== undefined) data.unit = input.unit?.trim() || null
     if (input.supplierId !== undefined || input.supplierName !== undefined) {
-      Object.assign(data, await resolveSupplier(tx, input.supplierId ?? null, input.supplierName ?? null))
+      const supplier = await resolveSupplier(tx, input.supplierId ?? null, input.supplierName ?? null)
+      if (old.contractNo && supplier.supplierName !== old.supplierName) throw new FlowError('已关联合同，供应商须与合同一致')
+      Object.assign(data, supplier)
     }
     if (input.needDate !== undefined) data.needDate = input.needDate
     if (input.promisedDate !== undefined) data.promisedDate = input.promisedDate
@@ -326,11 +334,26 @@ export interface ArrivalInput {
   qmsInspectionId?: string | null
 }
 
+/** QMS reports integer counts only. Fractional demand needs an explicit reconciliation.
+ * A retained inspection ID means the operator undid an arrival and automatic matching is disabled.
+ */
+function manualReconciliation(line: PurchaseLine) {
+  return !!line.qmsInspectionId || !Number.isInteger(Number(line.quantity))
+}
+
 /** 在已锁住的采购行上记到货（手工确认、进货检验自动确认共用） */
 export async function applyArrival(tx: Tx, line: PurchaseLine, input: ArrivalInput, actorId: string | null) {
   if (line.status === 'ARRIVED') throw new FlowError('这一项已经确认到货了，请刷新')
   if (line.status === 'CANCELLED') throw new FlowError('这一项已取消，不用确认到货')
   const now = new Date()
+  if (!input.qmsInspectionId && !line.qmsInspectionId) {
+    if (manualReconciliation(line)) {
+      if (line.stage === 'UNQUALIFIED_REWORK' || await tx.incomingCheck.count({ where: { purchaseLineId: line.id, result: { in: ['TRACKING', 'MANUAL_TRACKING'] } } }))
+        throw new FlowError('仍有待检或返修的报检单，请先在 QMS 完成检验')
+    } else if (line.planBatch || line.qualifiedQty || await tx.purchasePlanItem.count({ where: { convertedLineId: line.id } })) {
+      throw new FlowError('分批或已报检物料须由 QMS 检验完成后确认')
+    }
+  }
   const arrivedDate = input.arrivedDate ?? todayDate(now)
   assertNotFuture(arrivedDate, now)
   const late = lineProgress({ ...line, status: 'ARRIVED', arrivedDate }, now).late
@@ -405,6 +428,10 @@ export async function confirmArrival(id: string, input: ArrivalInput, actorId: s
   return purchaseTx(async (tx) => {
     const line = await lockLine(tx, id)
     const r = await applyArrival(tx, line, { ...input, qmsInspectionId: null }, actorId)
+    if (manualReconciliation(line)) {
+      await recordAudit(tx, { action: 'purchase.reconcile', actorId, entityType: 'PurchaseLine', entityId: id,
+        metadata: { quantity: String(line.quantity), qualifiedQty: line.qualifiedQty, restored: !!line.qmsInspectionId } })
+    }
     return { id, late: r.late, readySent: r.readySent }
   })
 }
@@ -444,7 +471,9 @@ export interface LineFilter {
 export type AmountVisible = (workOrderNumber: string) => boolean
 
 type LineWithPayments = PurchaseLine & {
-  payments: { payment: { id: string; status: 'PENDING' | 'PAID' | 'ON_HOLD'; blocksDelivery: boolean; amount: Prisma.Decimal } }[]
+  purchasePlanItem?: { id: string } | null
+  contract?: { signed: Date; total: Prisma.Decimal; terms: string } | null
+  payments: { payment: { id: string; kind?: string; status: 'PENDING' | 'PAID' | 'ON_HOLD'; blocksDelivery: boolean; amount: Prisma.Decimal } }[]
 }
 
 async function describeLines(rows: LineWithPayments[], now: Date, amountVisible: AmountVisible = () => true) {
@@ -462,12 +491,17 @@ async function describeLines(rows: LineWithPayments[], now: Date, amountVisible:
     ? await prisma.alert.findMany({ where: { activeKey: { in: rows.map((r) => w6Key(r.id)) } }, select: { activeKey: true, level: true } })
     : []
   const levelOf = new Map(alerts.flatMap((a) => (a.activeKey ? [[a.activeKey, a.level] as const] : [])))
-  return rows.map(({ payments, ...r }) => {
+  return rows.map(({ payments, contract, purchasePlanItem, ...r }) => {
     const p = lineProgress(r, now)
     const unpaid = payments.map((x) => x.payment).filter((x) => x.status !== 'PAID')
     const part = r.partId ? partOf.get(r.partId) : undefined
     return {
       ...r,
+      awaitingDispatch: awaitingDispatch({ ...r, payments }),
+      manualReconciliation: manualReconciliation(r),
+      qmsManaged: !!(purchasePlanItem || r.planBatch || r.qualifiedQty),
+      contract: contract && amountVisible(r.workOrderNumber) ? { ...contract, total: Number(contract.total) } : null,
+      unitPrice: amountVisible(r.workOrderNumber) ? num(r.unitPrice) : null,
       quantity: num(r.quantity),
       stageText: PURCHASE_STAGE_TEXT[r.stage],
       techOwnerName: r.techOwnerId ? (names.user.get(r.techOwnerId) ?? r.techOwnerId) : null,
@@ -498,7 +532,7 @@ async function describeLines(rows: LineWithPayments[], now: Date, amountVisible:
   })
 }
 
-const PAYMENTS_INCLUDE = { payments: { select: { payment: { select: { id: true, status: true, blocksDelivery: true, amount: true } } } } } as const
+const PAYMENTS_INCLUDE = { purchasePlanItem: { select: { id: true } }, contract: { select: { signed: true, total: true, terms: true } }, payments: { select: { payment: { select: { id: true, kind: true, status: true, blocksDelivery: true, amount: true } } } } } as const
 
 /** 延误（与 lineProgress 的 late 一致；日期都存为当天 UTC 零点，可以直接比较） */
 function lateWhere(today: Date): Prisma.PurchaseLineWhereInput {
